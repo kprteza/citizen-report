@@ -1,0 +1,15 @@
+node_modules
+**/node_modules
+dist
+**/dist
+.expo
+.git
+.github
+terraform
+**/*.db
+**/*.db-*
+mobile/node_modules
+.cursor
+*.log
+.env
+.env.*

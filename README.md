@@ -1,82 +1,89 @@
 # Citizen Report
 
 A civic issue–reporting platform for residents to report local problems and track
-them to resolution. The repository contains four parts:
+them to resolution. The repository contains:
 
 - **`mobile/`** — Cross-platform (iOS + Android) Expo / React Native app for
   reporting civic nuisances (illegal garbage dumping, noise, biker gangs,
   accidents, illegal barbecues, bear sightings) with location and optional photo.
-- **`service/`** — Clean-architecture backend for the mobile app (Express + ports
-  & adapters). Stores reports (RDS/Postgres, swappable to DynamoDB), correlates
-  related reports, and posts a map to X tagging local police. Japan-first.
-- **`server/`** — Express + TypeScript REST API backed by SQLite (`better-sqlite3`)
-  for the web view.
-- **`client/`** — React + Vite + TypeScript single-page web app with a modern UI.
+- **`service/`** — Backend API for the mobile app (Express + clean architecture).
+  Stores reports in Postgres, correlates related reports, pre-aggregates heat-map
+  counts, and posts a map to X tagging local police when a pattern is found.
+  Japan-first.
 
-`server`, `client`, and `service` form an npm workspaces monorepo; `mobile` is a
-standalone Expo package (its own dependencies). See `service/README.md` and
-`mobile/README.md` for details.
+`service/` is an npm workspace; `mobile/` is a standalone Expo package. See
+`service/README.md` and `mobile/README.md` for details.
 
 ## Requirements
 
 - Node.js >= 20 (developed on Node 22)
 - npm >= 10
+- Docker (optional, recommended for Postgres-backed local testing)
 
 ## Getting started
 
 ```bash
-npm ci            # install all workspace dependencies
-npm run dev       # start API (http://localhost:3001) and web app (http://localhost:5173)
+npm ci                 # install workspace dependencies
+npm run dev:service    # API on http://localhost:4000 (in-memory unless DATABASE_URL is set)
 ```
 
-`npm run dev` runs both dev servers together. You can also run them separately:
+### Docker (recommended)
 
 ```bash
-npm run dev:server   # API only, on port 3001
-npm run dev:client   # Vite dev server only, on port 5173 (proxies /api to the API)
+docker compose up --build    # Postgres :5432, mobile API :4000
+docker compose exec postgres psql -U citizen -d citizen_report -c "SELECT * FROM reports;"
 ```
 
-Open http://localhost:5173 in your browser. The API auto-creates a local SQLite
-database at `server/data/citizen-report.db` and seeds a few sample reports on first run.
+Optional secrets (X OAuth, etc.) go in **`.env.docker`** at the repo root
+(gitignored; copy from `.env.docker.example`). To (re)generate X access tokens:
+
+```bash
+set -a && source .env.docker && set +a
+node service/scripts/x-oauth-setup.mjs
+docker compose up -d --build
+```
+
+See `service/README.md` for X OAuth details.
+
+See `docs/REQUIREMENTS.md` for the full local mobile-testing workflow.
+
+## Backend URL
+
+| Environment | URL |
+| --- | --- |
+| **Production** | `https://api.citizen-report-japan.com` |
+| **Local (Docker / dev)** | `http://localhost:4000` |
+
+Set `EXPO_PUBLIC_API_BASE_URL` in the mobile app to match your environment.
+
+## Health check
+
+```bash
+curl http://localhost:4000/health
+curl http://localhost:4000/api/v1/health
+```
+
+Returns JSON with `status`, `service`, `version`, `time`, and (when Postgres is
+configured) `checks.database: ok`.
 
 ## Common commands
 
 | Command | Description |
 | --- | --- |
-| `npm run dev` | Run API and web dev servers together |
-| `npm run build` | Type-check and build both server and client for production |
-| `npm run typecheck` | Type-check both workspaces |
-| `npm run lint` | Lint both workspaces (ESLint) |
-| `npm run test` | Run the server API test suite (`node:test`) |
-| `npm start` | Run the compiled API from `server/dist` (after `npm run build`) |
+| `npm run dev` | Run the service dev server |
+| `npm run docker:up` | Start Postgres + API via Docker Compose |
+| `npm run build` | Type-check and build the service |
+| `npm run typecheck` | Type-check the service |
+| `npm run lint` | Lint the service (ESLint) |
+| `npm run test` | Run service tests (`node:test`) |
+| `npm start` | Run the compiled service (after `npm run build`) |
 
 ## API overview
 
-| Method | Endpoint | Description |
-| --- | --- | --- |
-| `GET` | `/api/health` | Health check |
-| `GET` | `/api/reports` | List reports (optional `?status=` and `?category=` filters) |
-| `GET` | `/api/reports/:id` | Fetch a single report |
-| `POST` | `/api/reports` | Create a report |
-| `PATCH` | `/api/reports/:id/status` | Update a report's status |
-| `GET` | `/api/stats` | Aggregate counts by status and category |
-
-### Data model
-
-A report has: `title`, `description`, `category` (`pothole` \| `streetlight` \|
-`graffiti` \| `trash` \| `water` \| `other`), `severity` (`low` \| `medium` \|
-`high`), `status` (`open` \| `in_progress` \| `resolved`), `address`, optional
-`latitude`/`longitude`, and `reporter_name`.
-
-### Configuration
-
-| Variable | Default | Description |
-| --- | --- | --- |
-| `PORT` | `3001` | API port |
-| `DB_FILE` | `data/citizen-report.db` | SQLite database path (`:memory:` for tests) |
-| `VITE_API_TARGET` | `http://localhost:3001` | API target the Vite dev proxy forwards `/api` to |
+The mobile API lives under `/api/v1/`. See `service/README.md` for the full
+endpoint list, auth headers, and request/response shapes.
 
 ## Cloud Agent environment
 
 `.cursor/environment.json` configures the Cloud Agent dev environment: `npm ci`
-installs dependencies, and two terminals (`api`, `web`) run the dev servers.
+installs dependencies, and a `service` terminal runs the API on port 4000.

@@ -8,12 +8,15 @@ export interface HistoryEntry {
   longitude: number;
   note?: string;
   hasPhoto: boolean;
-  /** ISO-8601 timestamp of when the report was submitted. */
+  /** Small JPEG data URI for history list preview. */
+  photoThumb?: string;
+  /** When the incident was observed (ISO-8601). Used for server correlation. */
+  observedAt: string;
+  /** When the entry was created on device (ISO-8601). */
   createdAt: string;
-  /** Server outcome. */
-  status: "accepted" | "duplicate_discarded";
-  /** True when the backend correlated this report with others. */
+  status: "accepted" | "duplicate_discarded" | "pending_sync" | "sync_failed";
   correlated: boolean;
-  /** Link to the social media (X) post, if one was created for this report. */
   postUrl?: string;
+  /** Hidden from History UI after "clear local cache" (entry kept for dedupe). */
+  hidden?: boolean;
 }

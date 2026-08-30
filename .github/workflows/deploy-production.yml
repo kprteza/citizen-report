@@ -1,0 +1,63 @@
+name: Deploy production
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'ap-northeast-1' }}
+  ECR_REPOSITORY_SERVICE: citizen-report-service
+  EKS_CLUSTER_NAME: ${{ vars.PRODUCTION_EKS_CLUSTER_NAME || 'citizen-report-prod-eks' }}
+
+jobs:
+  deploy:
+    name: Build, push, deploy to production
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - run: npm ci
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push service image
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          docker build -f service/Dockerfile -t $REGISTRY/$ECR_REPOSITORY_SERVICE:$IMAGE_TAG .
+          docker push $REGISTRY/$ECR_REPOSITORY_SERVICE:$IMAGE_TAG
+          docker tag $REGISTRY/$ECR_REPOSITORY_SERVICE:$IMAGE_TAG $REGISTRY/$ECR_REPOSITORY_SERVICE:production
+          docker push $REGISTRY/$ECR_REPOSITORY_SERVICE:production
+
+      - name: Update kubeconfig
+        run: aws eks update-kubeconfig --name "$EKS_CLUSTER_NAME" --region "$AWS_REGION"
+
+      - name: Deploy to EKS
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          kubectl set image deployment/citizen-report-service \
+            service=$REGISTRY/$ECR_REPOSITORY_SERVICE:$IMAGE_TAG -n citizen-report
+          kubectl rollout status deployment/citizen-report-service -n citizen-report

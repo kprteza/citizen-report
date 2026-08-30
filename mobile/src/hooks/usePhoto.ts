@@ -9,7 +9,6 @@ export interface AttachedPhoto {
 
 export interface PhotoState {
   photo: AttachedPhoto | null;
-  pickFromLibrary: () => Promise<void>;
   takePhoto: () => Promise<void>;
   clear: () => void;
 }
@@ -19,18 +18,9 @@ function toAttached(asset: ImagePicker.ImagePickerAsset | undefined): AttachedPh
   return { uri: asset.uri, base64: asset.base64, contentType: "image/jpeg" };
 }
 
-/** Optional photo attachment via camera or library. */
+/** Optional live camera photo for reports (library picker is not allowed). */
 export function usePhoto(): PhotoState {
   const [photo, setPhoto] = useState<AttachedPhoto | null>(null);
-
-  const pickFromLibrary = useCallback(async () => {
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      base64: true,
-      quality: 0.6,
-    });
-    if (!result.canceled) setPhoto(toAttached(result.assets[0]));
-  }, []);
 
   const takePhoto = useCallback(async () => {
     const perm = await ImagePicker.requestCameraPermissionsAsync();
@@ -44,5 +34,5 @@ export function usePhoto(): PhotoState {
 
   const clear = useCallback(() => setPhoto(null), []);
 
-  return { photo, pickFromLibrary, takePhoto, clear };
+  return { photo, takePhoto, clear };
 }

@@ -11,7 +11,12 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint \"src/**/*.ts\"",
     "test": "node --import tsx --test \"src/**/*.test.ts\"",
-    "test:integration": "RUN_DB_TESTS=1 node --import tsx --test \"src/**/*.integration.test.ts\""
+    "pretest": "node scripts/build-region-index.mjs",
+    "test:integration": "RUN_DB_TESTS=1 node --import tsx --test \"src/**/*.integration.test.ts\"",
+    "db:seed": "tsx scripts/seed-db.ts",
+    "build:regions": "node scripts/build-region-index.mjs",
+    "x:oauth": "node scripts/x-oauth-setup.mjs",
+    "x:test-post": "tsx scripts/x-test-post.ts"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.726.0",
@@ -19,6 +24,7 @@
     "cors": "^2.8.5",
     "express": "^4.21.2",
     "pg": "^8.13.1",
+    "sharp": "^0.35.4",
     "zod": "^3.24.1"
   },
   "devDependencies": {

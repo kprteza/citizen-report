@@ -1,9 +1,13 @@
-import { DEFAULT_DEDUPE_POLICY, isDuplicate, type DedupePolicy } from "../domain/dedupe.js";
+import { dedupePolicyFor, isDuplicate } from "../domain/dedupe.js";
 import type { GeoPoint } from "../domain/geo.js";
 import type { IssueType } from "../domain/issueType.js";
 import type { Report, ReportInput } from "../domain/report.js";
+import { resolveRegion } from "../infrastructure/regions/resolveRegion.js";
 import type { ProcessOutcome, ProcessReportUseCase } from "./processReport.js";
+import { incrementHeatForReport } from "./getHeatMap.js";
+import type { HeatCountRepository } from "./heatCounts.js";
 import type { Clock, IdGenerator, ImageStore, ReportRepository } from "./ports.js";
+import { logger } from "../infrastructure/logging/logger.js";
 
 export interface SubmitReportInput extends ReportInput {
   photo?: { data: Buffer; contentType: string };
@@ -15,30 +19,32 @@ export type SubmitResult =
 
 export interface SubmitReportDeps {
   repository: ReportRepository;
+  heatCounts?: HeatCountRepository;
   imageStore?: ImageStore;
   clock: Clock;
   idGenerator: IdGenerator;
   processor: ProcessReportUseCase;
   country: string;
-  dedupePolicy?: DedupePolicy;
 }
 
 export class SubmitReportUseCase {
-  private readonly dedupePolicy: DedupePolicy;
-
-  constructor(private readonly deps: SubmitReportDeps) {
-    this.dedupePolicy = deps.dedupePolicy ?? DEFAULT_DEDUPE_POLICY;
-  }
+  constructor(private readonly deps: SubmitReportDeps) {}
 
   async execute(input: SubmitReportInput): Promise<SubmitResult> {
     const now = this.deps.clock.now();
 
     if (await this.isDuplicate(input, input.location, now)) {
-      // Silently discard duplicates from the same device at the same location.
+      logger.submit("duplicate discarded", {
+        deviceId: input.deviceId,
+        issueType: input.issueType,
+        lat: input.location.latitude,
+        lng: input.location.longitude,
+      });
       return { status: "discarded_duplicate" };
     }
 
     const photoKey = await this.storePhoto(input);
+    const region = resolveRegion(input.location);
     const report: Report = {
       id: this.deps.idGenerator.next(),
       deviceId: input.deviceId,
@@ -51,18 +57,51 @@ export class SubmitReportUseCase {
       createdAt: now.toISOString(),
       country: this.deps.country,
       isCorrelated: false,
+      macroRegionCode: region.macroRegionCode,
+      prefectureCode: region.prefectureCode,
+      municipalityLgCode: region.municipalityLgCode,
     };
 
     await this.deps.repository.save(report);
+    logger.submit("report saved", {
+      reportId: report.id,
+      deviceId: report.deviceId,
+      issueType: report.issueType,
+      prefectureCode: report.prefectureCode,
+      municipalityLgCode: report.municipalityLgCode,
+      hasPhoto: Boolean(report.photoKey),
+    });
+
     const processing = await this.deps.processor.execute(report);
 
     // Any report that correlated with an earlier one (biker-gang follow-on or an
     // additional report of the same stationary issue) is not a unique issue, so
     // dashboards ignore it. The first report of an issue stays isCorrelated=false.
-    if (processing.kind === "correlated") {
+    if (processing.kind === "posted" && processing.phase !== "suspected") {
       report.isCorrelated = true;
       await this.deps.repository.markCorrelated(report.id);
+      logger.submit("report correlated", {
+        reportId: report.id,
+        phase: processing.phase,
+        matchedReportIds: processing.matchedReportIds,
+      });
+    } else if (this.deps.heatCounts) {
+      await incrementHeatForReport(this.deps.heatCounts, report);
     }
+
+    if (processing.kind === "posted" && processing.phase === "suspected") {
+      logger.submit("suspected post created", {
+        reportId: report.id,
+        postUrl: processing.post.url,
+      });
+    }
+
+    logger.submit("report accepted", {
+      reportId: report.id,
+      issueType: report.issueType,
+      isCorrelated: report.isCorrelated,
+      processing: processing.kind,
+    });
 
     return { status: "accepted", report, processing };
   }
@@ -72,14 +111,15 @@ export class SubmitReportUseCase {
     center: GeoPoint,
     now: Date,
   ): Promise<boolean> {
-    const since = new Date(now.getTime() - this.dedupePolicy.windowMs);
+    const policy = dedupePolicyFor(input.issueType as IssueType);
+    const since = new Date(now.getTime() - policy.windowMs);
     const candidates = await this.deps.repository.findCandidates({
       issueType: input.issueType as IssueType,
       center,
-      radiusKm: Math.max(this.dedupePolicy.radiusMeters / 1000, 0.05),
+      radiusKm: Math.max(policy.radiusMeters / 1000, 0.05),
       since,
     });
-    return isDuplicate(input, candidates, now, this.dedupePolicy);
+    return isDuplicate(input, candidates, now, policy);
   }
 
   /** Trust a client-provided observation time only if it is a valid, non-future date. */

@@ -34,6 +34,15 @@ export interface Report {
    * first reports (isCorrelated === false) so they measure unique issues.
    */
   isCorrelated: boolean;
+  /** Resolved at ingest — drives pre-aggregated heat-map counts. */
+  macroRegionCode?: string | null;
+  prefectureCode?: string | null;
+  municipalityLgCode?: string | null;
+  /** X post id when this report started or received a social thread. */
+  socialPostId?: string | null;
+  socialPostUrl?: string | null;
+  /** True after the one allowed correlation reply (bear / arson). */
+  socialFollowUpPosted?: boolean;
 }
 
 export function reportLocation(report: Report): GeoPoint {

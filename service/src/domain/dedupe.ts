@@ -1,22 +1,38 @@
+import type { IssueType } from "./issueType.js";
 import { isWithinMeters } from "./geo.js";
 import type { Report, ReportInput } from "./report.js";
 
 export interface DedupePolicy {
-  /** Two reports at the same place are within this many metres. */
   radiusMeters: number;
-  /** Only consider prior reports newer than this window (milliseconds). */
   windowMs: number;
 }
 
+const ONE_HOUR_MS = 60 * 60 * 1000;
+
 export const DEFAULT_DEDUPE_POLICY: DedupePolicy = {
-  radiusMeters: 30,
-  windowMs: 6 * 60 * 60 * 1000, // 6 hours
+  radiusMeters: 100,
+  windowMs: ONE_HOUR_MS,
 };
+
+export function dedupePolicyFor(issueType: IssueType): DedupePolicy {
+  switch (issueType) {
+    case "noise_nuisance":
+    case "biker_gang":
+      return { radiusMeters: 100, windowMs: ONE_HOUR_MS };
+    case "illegal_garbage_dumping":
+    case "barbecue_without_following_rules":
+      return { radiusMeters: 80, windowMs: ONE_HOUR_MS };
+    case "accident":
+    case "bear_sighting":
+      return { radiusMeters: 150, windowMs: ONE_HOUR_MS };
+    default:
+      return DEFAULT_DEDUPE_POLICY;
+  }
+}
 
 /**
  * A candidate report is a duplicate when the SAME device reports the SAME issue
- * type at effectively the SAME location within the dedupe time window. Duplicates
- * are silently discarded by the submit use case.
+ * type at effectively the SAME location within the dedupe time window.
  */
 export function isDuplicate(
   candidate: ReportInput,

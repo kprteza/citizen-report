@@ -14,11 +14,36 @@ export const historyStore = {
     return parseHistory(raw);
   },
 
+  async visible(): Promise<HistoryEntry[]> {
+    const entries = await this.all();
+    return entries.filter((e) => !e.hidden);
+  },
+
   async add(entry: HistoryEntry): Promise<HistoryEntry[]> {
     const current = await this.all();
     const next = [entry, ...current].slice(0, MAX_ENTRIES);
     await AsyncStorage.setItem(KEY, JSON.stringify(next));
     return next;
+  },
+
+  async update(id: string, patch: Partial<HistoryEntry>): Promise<HistoryEntry[]> {
+    const current = await this.all();
+    const next = current.map((e) => (e.id === id ? { ...e, ...patch } : e));
+    await AsyncStorage.setItem(KEY, JSON.stringify(next));
+    return next;
+  },
+
+  /** Hide all entries and strip local photo thumbnails (reports retained for dedupe). */
+  async hideAllAndStripPhotos(): Promise<void> {
+    const current = await this.all();
+    if (current.length === 0) return;
+    const next = current.map((e) => ({
+      ...e,
+      hidden: true,
+      photoThumb: undefined,
+      hasPhoto: false,
+    }));
+    await AsyncStorage.setItem(KEY, JSON.stringify(next));
   },
 
   async clear(): Promise<void> {

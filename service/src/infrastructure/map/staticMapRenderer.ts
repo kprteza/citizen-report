@@ -4,6 +4,7 @@ import type {
   RenderedImage,
 } from "../../application/ports.js";
 import type { GeoPoint } from "../../domain/geo.js";
+import { logger } from "../logging/logger.js";
 
 export interface HttpFetcher {
   (url: string): Promise<{ ok: boolean; status: number; arrayBuffer(): Promise<ArrayBuffer> }>;
@@ -38,6 +39,12 @@ export class StaticMapRenderer implements MapRenderer {
       throw new Error(`Map render failed with status ${res.status}`);
     }
     const data = Buffer.from(await res.arrayBuffer());
+    logger.map("rendered", {
+      pointCount: request.points.length,
+      drawPath: request.drawPath ?? false,
+      bytes: data.length,
+      url: url.split("?")[0],
+    });
     return { data, contentType: "image/png", url };
   }
 }

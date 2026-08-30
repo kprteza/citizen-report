@@ -1,7 +1,10 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  BackHandler,
   Image,
+  Modal,
+  Pressable,
   StyleSheet,
   Text,
   TextInput,
@@ -9,113 +12,232 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { useTranslation } from "react-i18next";
 import { IssueTypeList } from "../components/IssueTypeList";
-import { submitReport } from "../api/reportClient";
 import { clientConfig } from "../config";
 import { issueTypeDef, type IssueType } from "../domain/issueTypes";
 import { useDeviceId } from "../hooks/useDeviceId";
 import { useLocation } from "../hooks/useLocation";
 import { usePhoto } from "../hooks/usePhoto";
-import { isLocalDuplicate, type RecentSubmission } from "../dedupe/localDedupe";
-import type { HistoryEntry } from "../history/types";
+import { isLocalDuplicate } from "../dedupe/localDedupe";
+import { historyToRecentSubmissions } from "../history/dedupeHistory";
+import { historyStore } from "../history/historyStore";
+import { makePhotoThumb } from "../photos/thumbnail";
+import { NetworkError, submitReportOrThrow, toQueuedReport } from "../queue/flushQueue";
+import { reportError } from "../errors/reportError";
+import { reportQueueStore } from "../queue/reportQueueStore";
 import { theme } from "../theme";
+import type { HistoryEntry } from "../history/types";
 
 type Banner = { tone: "success" | "info" | "error"; text: string } | null;
 
 interface Props {
-  recentSubmissions: RecentSubmission[];
-  onSubmitted: (entry: HistoryEntry) => void;
+  onSubmitted: (entry: HistoryEntry) => Promise<void>;
+  onUpdateEntry: (id: string, patch: Partial<HistoryEntry>) => Promise<void>;
 }
 
 function randomId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export function ReportFlowScreen({ recentSubmissions, onSubmitted }: Props) {
+export function ReportFlowScreen({ onSubmitted, onUpdateEntry }: Props) {
+  const { t } = useTranslation();
   const deviceId = useDeviceId();
   const { permission, coordinate, error: locError, refresh } = useLocation();
-  const { photo, pickFromLibrary, takePhoto, clear } = usePhoto();
+  const { photo, takePhoto, clear } = usePhoto();
 
   const [selected, setSelected] = useState<IssueType | null>(null);
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [banner, setBanner] = useState<Banner>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const locationReady = permission === "granted" && !!coordinate;
   const canSubmit = !!deviceId && locationReady && !!selected && !submitting;
 
-  const reset = useCallback(() => {
+  const goBackToTypes = useCallback(() => {
     setSelected(null);
     setNote("");
     clear();
+    setConfirmOpen(false);
   }, [clear]);
 
-  const handleSubmit = useCallback(async () => {
+  useEffect(() => {
+    if (!selected) return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (confirmOpen) {
+        setConfirmOpen(false);
+        return true;
+      }
+      goBackToTypes();
+      return true;
+    });
+    return () => sub.remove();
+  }, [selected, confirmOpen, goBackToTypes]);
+
+  const performSubmit = useCallback(async () => {
     if (!deviceId || !coordinate || !selected) return;
     setBanner(null);
-    const now = Date.now();
+    setConfirmOpen(false);
+    const observedAt = new Date().toISOString();
+    const historyId = randomId();
+    const issueType = selected;
+    const latitude = coordinate.latitude;
+    const longitude = coordinate.longitude;
+    const noteText = note.trim() || undefined;
+    const photoThumb = photo ? await makePhotoThumb(photo.uri) : undefined;
+    const storedHistory = await historyStore.all();
 
-    if (isLocalDuplicate({ issueType: selected, location: coordinate }, recentSubmissions, now)) {
-      setBanner({ tone: "info", text: "You already reported this here recently." });
-      reset();
+    if (
+      isLocalDuplicate(
+        { issueType, location: coordinate },
+        historyToRecentSubmissions(storedHistory),
+        Date.now(),
+      )
+    ) {
+      await onSubmitted({
+        id: historyId,
+        issueType,
+        latitude,
+        longitude,
+        note: noteText,
+        hasPhoto: !!photo,
+        photoThumb,
+        observedAt,
+        createdAt: observedAt,
+        status: "duplicate_discarded",
+        correlated: false,
+      });
+      setBanner({ tone: "info", text: t("report.duplicateRecent") });
+      goBackToTypes();
       return;
     }
 
+    const pendingEntry: HistoryEntry = {
+      id: historyId,
+      issueType,
+      latitude,
+      longitude,
+      note: noteText,
+      hasPhoto: !!photo,
+      photoThumb,
+      observedAt,
+      createdAt: observedAt,
+      status: "pending_sync",
+      correlated: false,
+    };
+
     setSubmitting(true);
+    const payload = {
+      issueType,
+      latitude,
+      longitude,
+      note: noteText,
+      observedAt,
+      photoBase64: photo?.base64,
+      photoContentType: photo?.contentType,
+    };
+
     try {
-      const result = await submitReport(clientConfig(deviceId), {
-        issueType: selected,
-        latitude: coordinate.latitude,
-        longitude: coordinate.longitude,
-        note: note.trim() || undefined,
-        observedAt: new Date(now).toISOString(),
-        photoBase64: photo?.base64,
-        photoContentType: photo?.contentType,
-      });
+      await onSubmitted(pendingEntry);
+      const result = await submitReportOrThrow(clientConfig(deviceId), payload);
 
       if (result.status === "accepted" || result.status === "duplicate_discarded") {
-        onSubmitted({
-          id: randomId(),
-          issueType: selected,
-          latitude: coordinate.latitude,
-          longitude: coordinate.longitude,
-          note: note.trim() || undefined,
-          hasPhoto: !!photo,
-          createdAt: new Date(now).toISOString(),
+        await onUpdateEntry(historyId, {
           status: result.status,
           correlated: !!result.correlation?.correlated,
           postUrl: result.correlation?.postUrl,
         });
         if (result.status === "duplicate_discarded") {
-          setBanner({ tone: "info", text: "You already reported this here recently." });
+          setBanner({ tone: "info", text: t("report.duplicateRecent") });
         } else if (result.correlation?.correlated) {
-          setBanner({ tone: "success", text: "Report sent. A related pattern was detected and local police were alerted." });
+          setBanner({ tone: "success", text: t("report.sentCorrelated") });
         } else {
-          setBanner({ tone: "success", text: "Report sent. Thank you." });
+          setBanner({ tone: "success", text: t("report.sentThanks") });
         }
-        reset();
+        goBackToTypes();
       } else if (result.status === "unauthorized") {
-        setBanner({ tone: "error", text: "Authentication failed. Please update the app." });
+        await onUpdateEntry(historyId, { status: "sync_failed" });
+        setBanner({ tone: "error", text: t("report.authFailed") });
       } else if (result.status === "invalid") {
-        setBanner({ tone: "error", text: "The report was rejected as invalid." });
+        await onUpdateEntry(historyId, { status: "sync_failed" });
+        setBanner({ tone: "error", text: t("report.invalid") });
       } else {
-        setBanner({ tone: "error", text: "Could not send the report. Try again." });
+        await onUpdateEntry(historyId, { status: "sync_failed" });
+        setBanner({ tone: "error", text: t("report.sendFailed") });
       }
-    } catch {
-      setBanner({ tone: "error", text: "Network error. Please try again." });
+    } catch (err) {
+      if (err instanceof NetworkError) {
+        reportError(
+          err,
+          { area: "report", action: "submit", extra: { issueType, queued: true } },
+          "warning",
+        );
+        const prior = historyToRecentSubmissions(await historyStore.all(), historyId);
+        if (
+          isLocalDuplicate(
+            { issueType, location: { latitude, longitude } },
+            prior,
+            Date.now(),
+          )
+        ) {
+          await onUpdateEntry(historyId, { status: "duplicate_discarded" });
+          setBanner({ tone: "info", text: t("report.duplicateRecent") });
+        } else {
+          await reportQueueStore.add(
+            toQueuedReport({
+              id: historyId,
+              historyEntryId: historyId,
+              issueType,
+              latitude,
+              longitude,
+              note: noteText,
+              observedAt,
+              photoBase64: photo?.base64,
+              photoContentType: photo?.contentType,
+            }),
+          );
+          setBanner({ tone: "info", text: t("report.networkError") });
+        }
+        goBackToTypes();
+      } else {
+        reportError(err, { area: "report", action: "submit", extra: { issueType } });
+        await onUpdateEntry(historyId, { status: "sync_failed" });
+        setBanner({ tone: "error", text: t("report.sendFailed") });
+      }
     } finally {
       setSubmitting(false);
     }
-  }, [deviceId, coordinate, selected, recentSubmissions, note, photo, onSubmitted, reset]);
+  }, [
+    deviceId,
+    coordinate,
+    selected,
+    note,
+    photo,
+    onSubmitted,
+    onUpdateEntry,
+    goBackToTypes,
+    t,
+  ]);
+
+  const chipLabel = useMemo(
+    () => (selected ? t(`issueTypes.${selected}`) : ""),
+    [selected, t],
+  );
 
   if (!selected) {
     return (
       <View style={styles.root}>
         <View style={styles.header}>
-          <Text style={styles.title}>Report</Text>
-          <Text style={styles.subtitle}>What are you reporting?</Text>
+          <Text style={styles.title}>{t("report.title")}</Text>
+          <Text style={styles.subtitle}>{t("report.subtitle")}</Text>
         </View>
-        <LocationStatus permission={permission} ready={locationReady} error={locError} onRetry={refresh} />
+        <LocationStatus
+          permission={permission}
+          ready={locationReady}
+          error={locError}
+          onRetry={refresh}
+        />
         {banner && <BannerView banner={banner} />}
         <View style={styles.listWrap}>
           <IssueTypeList onSelect={setSelected} />
@@ -128,71 +250,93 @@ export function ReportFlowScreen({ recentSubmissions, onSubmitted }: Props) {
   return (
     <View style={styles.root}>
       <View style={styles.detailHeader}>
-        <TouchableOpacity onPress={reset} accessibilityLabel="Back to report types" style={styles.backBtn}>
+        <Pressable
+          onPress={goBackToTypes}
+          accessibilityRole="button"
+          accessibilityLabel={t("report.backToTypes")}
+          style={styles.backBtn}
+          hitSlop={12}
+        >
           <Ionicons name="chevron-back" size={22} color={theme.colors.text} />
-        </TouchableOpacity>
+        </Pressable>
         <View style={[styles.chip, { backgroundColor: def.color }]}>
           <Ionicons name={def.icon as never} size={16} color="#fff" />
-          <Text style={styles.chipText}>{def.label}</Text>
+          <Text style={styles.chipText}>{chipLabel}</Text>
         </View>
       </View>
 
-      {/* Top half: photo preview */}
       <View style={styles.photoHalf}>
         {photo ? (
           <>
             <Image source={{ uri: photo.uri }} style={styles.photo} resizeMode="cover" />
             <TouchableOpacity style={styles.photoOverlayBtn} onPress={clear}>
               <Ionicons name="close" size={16} color="#fff" />
-              <Text style={styles.photoOverlayText}>Remove</Text>
+              <Text style={styles.photoOverlayText}>{t("report.removePhoto")}</Text>
             </TouchableOpacity>
           </>
         ) : (
           <View style={styles.photoPlaceholder}>
             <Ionicons name="camera-outline" size={40} color={theme.colors.textMuted} />
-            <Text style={styles.placeholderText}>Add a photo (optional)</Text>
-            <View style={styles.photoBtns}>
-              <TouchableOpacity style={styles.secondaryBtn} onPress={takePhoto}>
-                <Ionicons name="camera" size={16} color={theme.colors.text} />
-                <Text style={styles.secondaryBtnText}>Camera</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.secondaryBtn} onPress={pickFromLibrary}>
-                <Ionicons name="images" size={16} color={theme.colors.text} />
-                <Text style={styles.secondaryBtnText}>Library</Text>
-              </TouchableOpacity>
-            </View>
+            <Text style={styles.placeholderText}>{t("report.addPhoto")}</Text>
+            <TouchableOpacity style={styles.secondaryBtn} onPress={takePhoto}>
+              <Ionicons name="camera" size={16} color={theme.colors.text} />
+              <Text style={styles.secondaryBtnText}>{t("report.camera")}</Text>
+            </TouchableOpacity>
           </View>
         )}
       </View>
 
-      {/* Bottom half: text */}
       <View style={styles.textHalf}>
-        <Text style={styles.sectionLabel}>Add details (optional)</Text>
+        <Text style={styles.sectionLabel}>{t("report.detailsLabel")}</Text>
         <TextInput
           style={styles.input}
-          placeholder="Describe what you saw"
+          placeholder={t("report.detailsPlaceholder")}
           placeholderTextColor={theme.colors.textMuted}
           value={note}
           onChangeText={setNote}
           multiline
         />
-        <LocationStatus permission={permission} ready={locationReady} error={locError} onRetry={refresh} />
+        <LocationStatus
+          permission={permission}
+          ready={locationReady}
+          error={locError}
+          onRetry={refresh}
+        />
         {banner && <BannerView banner={banner} />}
       </View>
 
-      {/* Full-width red submit, sits just above the bottom tab bar */}
       <TouchableOpacity
         accessibilityRole="button"
         style={[styles.submitBtn, !canSubmit && styles.submitBtnDisabled]}
         disabled={!canSubmit}
-        onPress={handleSubmit}
+        onPress={() => setConfirmOpen(true)}
       >
         {submitting ? (
           <ActivityIndicator color="#fff" />
         ) : (
-          <Text style={styles.submitText}>Submit report</Text>
+          <Text style={styles.submitText}>{t("report.submit")}</Text>
         )}
       </TouchableOpacity>
+
+      <Modal visible={confirmOpen} transparent animationType="fade" onRequestClose={() => setConfirmOpen(false)}>
+        <Pressable style={styles.modalBackdrop} onPress={() => setConfirmOpen(false)} />
+        <View style={styles.modalCard}>
+          <Ionicons name="warning" size={32} color={theme.colors.danger} />
+          <Text style={styles.modalTitle}>{t("report.confirmTitle")}</Text>
+          <Text style={styles.modalWarning}>{t("report.confirmWarning")}</Text>
+          <Text style={styles.modalBody}>{t("report.confirmBody")}</Text>
+          <TouchableOpacity style={styles.confirmBtn} onPress={performSubmit} disabled={submitting}>
+            {submitting ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <Text style={styles.confirmBtnText}>{t("report.confirmSubmit")}</Text>
+            )}
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.cancelBtn} onPress={() => setConfirmOpen(false)}>
+            <Text style={styles.cancelBtnText}>{t("report.confirmCancel")}</Text>
+          </TouchableOpacity>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -213,25 +357,31 @@ function LocationStatus({
 }: {
   permission: string;
   ready: boolean;
-  error: string | null;
+  error: "failed" | null;
   onRetry: () => void;
 }) {
+  const { t } = useTranslation();
+
   if (ready) {
     return (
       <View style={[styles.locChip, styles.locOk]}>
         <Ionicons name="location" size={14} color={theme.colors.text} />
-        <Text style={styles.locText}>Location ready</Text>
+        <Text style={styles.locText}>{t("report.locationReady")}</Text>
       </View>
     );
   }
   const message =
     permission === "denied"
-      ? "Location permission is required to report."
-      : error ?? "Getting your location…";
+      ? t("report.locationDenied")
+      : error === "failed"
+        ? t("report.locationFailed")
+        : t("report.locationLoading");
   return (
     <TouchableOpacity style={[styles.locChip, styles.locWarn]} onPress={onRetry}>
       <Ionicons name="location-outline" size={14} color={theme.colors.text} />
-      <Text style={styles.locText}>{message} Tap to retry.</Text>
+      <Text style={styles.locText}>
+        {message} {t("report.locationRetry")}
+      </Text>
     </TouchableOpacity>
   );
 }
@@ -243,6 +393,8 @@ const styles = StyleSheet.create({
   subtitle: { color: theme.colors.textMuted, fontSize: 14, marginTop: 2, marginBottom: theme.spacing(1) },
   listWrap: { flex: 1, paddingHorizontal: theme.spacing(2.5) },
   detailHeader: {
+    flexShrink: 0,
+    zIndex: 2,
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing(1),
@@ -261,7 +413,7 @@ const styles = StyleSheet.create({
   },
   chipText: { color: "#fff", fontWeight: "700" },
   photoHalf: {
-    flex: 1,
+    flex: 0.9,
     margin: theme.spacing(2),
     borderRadius: theme.radius,
     overflow: "hidden",
@@ -285,8 +437,7 @@ const styles = StyleSheet.create({
   photoOverlayText: { color: "#fff", fontWeight: "600", fontSize: 12 },
   photoPlaceholder: { flex: 1, alignItems: "center", justifyContent: "center", gap: theme.spacing(1) },
   placeholderText: { color: theme.colors.textMuted },
-  photoBtns: { flexDirection: "row", gap: theme.spacing(1.5), marginTop: theme.spacing(1) },
-  textHalf: { flex: 1, paddingHorizontal: theme.spacing(2) },
+  textHalf: { flex: 0.75, paddingHorizontal: theme.spacing(2) },
   sectionLabel: { color: theme.colors.text, fontWeight: "700", marginBottom: theme.spacing(1) },
   input: {
     flex: 1,
@@ -337,4 +488,30 @@ const styles = StyleSheet.create({
   },
   submitBtnDisabled: { backgroundColor: theme.colors.surfaceAlt },
   submitText: { color: "#fff", fontSize: 18, fontWeight: "800" },
+  modalBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.6)" },
+  modalCard: {
+    position: "absolute",
+    left: theme.spacing(2),
+    right: theme.spacing(2),
+    top: "28%",
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.radius,
+    padding: theme.spacing(2.5),
+    alignItems: "center",
+    gap: theme.spacing(1),
+  },
+  modalTitle: { color: theme.colors.text, fontSize: 18, fontWeight: "800", textAlign: "center" },
+  modalWarning: { color: theme.colors.danger, fontSize: 16, fontWeight: "800", textAlign: "center" },
+  modalBody: { color: theme.colors.textMuted, textAlign: "center", lineHeight: 20 },
+  confirmBtn: {
+    width: "100%",
+    backgroundColor: theme.colors.danger,
+    borderRadius: 12,
+    paddingVertical: theme.spacing(1.5),
+    alignItems: "center",
+    marginTop: theme.spacing(1),
+  },
+  confirmBtnText: { color: "#fff", fontWeight: "800" },
+  cancelBtn: { paddingVertical: theme.spacing(1) },
+  cancelBtnText: { color: theme.colors.textMuted, fontWeight: "700" },
 });

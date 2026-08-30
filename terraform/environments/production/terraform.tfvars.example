@@ -1,0 +1,7 @@
+aws_region         = "ap-northeast-1"
+name_prefix        = "citizen-report-prod"
+vpc_cidr           = "10.20.0.0/16"
+availability_zones = ["ap-northeast-1a", "ap-northeast-1c", "ap-northeast-1d"]
+rds_instance_class = "db.t4g.small"
+eks_desired_nodes  = 2
+eks_max_nodes      = 6

@@ -124,6 +124,33 @@ export class DynamoReportRepository implements ReportRepository {
     );
   }
 
+  async recordSocialPost(
+    id: string,
+    post: { postId: string; postUrl: string; followUp?: boolean },
+  ): Promise<void> {
+    const expr = post.followUp
+      ? "SET social_follow_up_posted = :t, social_post_url = :url"
+      : "SET social_post_id = :pid, social_post_url = :url";
+    await this.client.send(
+      new UpdateCommand({
+        TableName: this.config.tableName,
+        Key: { id },
+        UpdateExpression: expr,
+        ExpressionAttributeValues: post.followUp
+          ? { ":t": true, ":url": post.postUrl }
+          : { ":pid": post.postId, ":url": post.postUrl },
+      }),
+    );
+  }
+
+  async findSocialThreadOrigin(query: CandidateQuery): Promise<Report | null> {
+    const candidates = await this.findCandidates(query);
+    const origin = candidates
+      .filter((r) => r.socialPostId)
+      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())[0];
+    return origin ?? null;
+  }
+
   async list(query: ListReportsQuery): Promise<Report[]> {
     // A scan with in-memory filtering keeps the adapter simple; a production
     // deployment would use a GSI/partition strategy for the dashboard queries.

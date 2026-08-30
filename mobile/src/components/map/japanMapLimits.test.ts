@@ -1,0 +1,92 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  clampMapRegion,
+  JAPAN_MAX_ZOOM_OUT,
+  JAPAN_NATIONAL_CENTER,
+  JAPAN_VIEW_PADDING,
+  mapRegionNeedsSnap,
+  mapRegionsEqual,
+  regionExceedsJapanZoomLimit,
+  japanNativeMinZoomLevel,
+} from "./japanMapLimits";
+
+test("national max zoom uses landmass padding", () => {
+  const landLatSpan = 46.2 - 24.0;
+  const landLngSpan = 154.5 - 122.0;
+  assert.ok(Math.abs(JAPAN_MAX_ZOOM_OUT.latitudeDelta - landLatSpan * JAPAN_VIEW_PADDING) < 0.01);
+  assert.ok(Math.abs(JAPAN_MAX_ZOOM_OUT.longitudeDelta - landLngSpan * JAPAN_VIEW_PADDING) < 0.01);
+});
+
+test("clampMapRegion limits maximum zoom out", () => {
+  const clamped = clampMapRegion({
+    latitude: 37.5,
+    longitude: 137,
+    latitudeDelta: 40,
+    longitudeDelta: 50,
+  });
+  assert.equal(clamped.latitudeDelta, JAPAN_MAX_ZOOM_OUT.latitudeDelta);
+  assert.equal(clamped.longitudeDelta, JAPAN_MAX_ZOOM_OUT.longitudeDelta);
+  assert.equal(clamped.latitude, JAPAN_NATIONAL_CENTER.latitude);
+  assert.equal(clamped.longitude, JAPAN_NATIONAL_CENTER.longitude);
+});
+
+test("clampMapRegion keeps center near Japan when panned far away", () => {
+  const clamped = clampMapRegion({
+    latitude: 10,
+    longitude: 80,
+    latitudeDelta: 10,
+    longitudeDelta: 10,
+  });
+  assert.ok(clamped.latitude >= 19);
+  assert.ok(clamped.longitude > 110);
+});
+
+test("clampMapRegion leaves regional zoom unchanged", () => {
+  const view = {
+    latitude: 35.69,
+    longitude: 139.69,
+    latitudeDelta: 0.5,
+    longitudeDelta: 0.5,
+  };
+  const clamped = clampMapRegion(view);
+  assert.ok(mapRegionsEqual(clamped, view));
+});
+
+test("mapRegionNeedsSnap ignores tiny floating-point drift", () => {
+  const raw = {
+    latitude: 35.69,
+    longitude: 139.69,
+    latitudeDelta: 0.5,
+    longitudeDelta: 0.5,
+  };
+  const clamped = clampMapRegion(raw);
+  assert.equal(mapRegionNeedsSnap(raw, clamped), false);
+});
+
+test("mapRegionNeedsSnap triggers on zoom-out past limit", () => {
+  const raw = {
+    latitude: 35.1,
+    longitude: 138.25,
+    latitudeDelta: 35,
+    longitudeDelta: 45,
+  };
+  const clamped = clampMapRegion(raw);
+  assert.equal(mapRegionNeedsSnap(raw, clamped), true);
+});
+
+test("regionExceedsJapanZoomLimit detects world-scale zoom", () => {
+  assert.equal(
+    regionExceedsJapanZoomLimit({
+      latitude: 0,
+      longitude: 0,
+      latitudeDelta: 120,
+      longitudeDelta: 180,
+    }),
+    true,
+  );
+});
+
+test("japanNativeMinZoomLevel blocks national frame zoom-out", () => {
+  assert.ok(japanNativeMinZoomLevel() >= 4);
+});

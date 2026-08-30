@@ -7,8 +7,9 @@ export const ISSUE_TYPES = [
   "noise_nuisance",
   "biker_gang",
   "accident",
-  "illegal_barbecue",
+  "barbecue_without_following_rules",
   "bear_sighting",
+  "arson",
 ] as const;
 
 export type IssueType = (typeof ISSUE_TYPES)[number];
@@ -35,9 +36,10 @@ export const CORRELATION_STRATEGY: Record<IssueType, CorrelationStrategy> = {
   biker_gang: "movement",
   illegal_garbage_dumping: "colocation",
   noise_nuisance: "colocation",
-  illegal_barbecue: "colocation",
-  accident: "none",
+  barbecue_without_following_rules: "colocation",
+  accident: "colocation",
   bear_sighting: "colocation",
+  arson: "colocation",
 };
 
 /** Human-readable labels (English). Localized labels live in the mobile client. */
@@ -46,10 +48,12 @@ export const ISSUE_LABEL: Record<IssueType, string> = {
   noise_nuisance: "Loud music / noise nuisance",
   biker_gang: "Loud biker gang",
   accident: "Accident",
-  illegal_barbecue: "Illegal barbecue",
+  barbecue_without_following_rules: "Barbecue without following rules",
   bear_sighting: "Bear sighting",
+  arson: "Suspected arson",
 };
 
+import { correlationStrategyFor as strategyFromRegistry } from "./issueTypeRegistry.js";
 export function correlationStrategyFor(type: IssueType): CorrelationStrategy {
-  return CORRELATION_STRATEGY[type];
+  return strategyFromRegistry(type);
 }

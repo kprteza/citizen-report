@@ -8,6 +8,8 @@ export interface SavedRegion {
   source: "gps" | "manual";
   /** Prefecture code when added manually. */
   prefectureCode?: string;
+  /** City code when added via region picker. */
+  cityCode?: string;
 }
 
 /** Maximum number of regions a user can save (and dashboard scopes). */

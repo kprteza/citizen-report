@@ -1,0 +1,10 @@
+{
+  "bundledInApp": true,
+  "municipalitySource": "niiyz/JapanCityGeoJson (MLIT N03)",
+  "prefectureSource": "smartnews-smri/japan-topography s0010 (MLIT N03)",
+  "municipalityCount": 1916,
+  "missingMunicipalities": 0,
+  "missingCodes": [],
+  "maxRingPoints": 120,
+  "regenerate": "npm run build:boundaries"
+}

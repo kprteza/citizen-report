@@ -31,6 +31,14 @@ test("does not add a 4th region", () => {
   assert.ok(!after.some((r) => r.id === "d"));
 });
 
+test("dedupes by city code", () => {
+  const list = [
+    region("c1", { cityCode: "132055", prefectureCode: "tokyo", id: "city-132055" }),
+  ];
+  const after = addRegion(list, region("c2", { cityCode: "132055", prefectureCode: "tokyo", id: "city-132055-2" }));
+  assert.equal(after.length, 1);
+});
+
 test("dedupes by prefecture code", () => {
   const list = [region("tokyo")];
   const after = addRegion(list, region("tokyo2", { prefectureCode: "tokyo" }));

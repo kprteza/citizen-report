@@ -5,14 +5,13 @@ import type {
   ImageStore,
   MapRenderer,
   MapRenderRequest,
-  PoliceDirectory,
   RenderedImage,
   SocialPost,
   SocialPoster,
   SocialPostResult,
   StoredImage,
 } from "../application/ports.js";
-import type { GeoPoint } from "../domain/geo.js";
+import { logger } from "./logging/logger.js";
 
 /** Deterministic clock for tests and reproducible behaviour. */
 export class FixedClock implements Clock {
@@ -56,6 +55,7 @@ export class InMemoryImageStore implements ImageStore {
     this.n += 1;
     const key = `img-${this.n}`;
     this.blobs.set(key, { data, contentType });
+    logger.image("stored", { key, contentType, bytes: data.length });
     return { key, url: this.urlFor(key) };
   }
 
@@ -74,6 +74,11 @@ export class FakeMapRenderer implements MapRenderer {
 
   async render(request: MapRenderRequest): Promise<RenderedImage> {
     this.requests.push(request);
+    logger.map("rendered", {
+      pointCount: request.points.length,
+      drawPath: request.drawPath ?? false,
+      bytes: 0,
+    });
     return {
       data: Buffer.from(`map:${JSON.stringify(request.points)}`),
       contentType: "image/png",
@@ -87,27 +92,18 @@ export class FakeSocialPoster implements SocialPoster {
   readonly posts: SocialPost[] = [];
   private n = 0;
 
-  constructor(private readonly log = false) {}
-
   async post(post: SocialPost): Promise<SocialPostResult> {
     this.n += 1;
     this.posts.push(post);
     const id = `post-${this.n}`;
     const url = `https://x.com/citizenreport/status/${id}`;
-    if (this.log) {
-      console.log(
-        `[social:fake] would post to X${post.image ? " (with map image)" : ""}: ` +
-          `${post.text} -> ${url}`,
-      );
-    }
+    logger.social("posted", {
+      postId: id,
+      url,
+      hasImage: Boolean(post.image),
+      textLength: post.text.length,
+      imageBytes: post.image?.data.length,
+    });
     return { id, url };
-  }
-}
-
-/** Fixed police handle, useful in tests. */
-export class StaticPoliceDirectory implements PoliceDirectory {
-  constructor(private readonly handle: string | null) {}
-  async handleFor(_point: GeoPoint): Promise<string | null> {
-    return this.handle;
   }
 }

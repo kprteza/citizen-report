@@ -12,12 +12,16 @@ export function canAddRegion(regions: SavedRegion[]): boolean {
  */
 export function addRegion(regions: SavedRegion[], region: SavedRegion): SavedRegion[] {
   if (!canAddRegion(regions)) return regions;
-  const duplicate = regions.some((r) =>
-    region.prefectureCode
-      ? r.prefectureCode === region.prefectureCode
-      : Math.abs(r.latitude - region.latitude) < 0.01 &&
-        Math.abs(r.longitude - region.longitude) < 0.01,
-  );
+  const duplicate = regions.some((r) => {
+    if (region.cityCode) return r.cityCode === region.cityCode;
+    if (region.prefectureCode && !region.cityCode) {
+      return r.prefectureCode === region.prefectureCode && !r.cityCode;
+    }
+    return (
+      Math.abs(r.latitude - region.latitude) < 0.01 &&
+      Math.abs(r.longitude - region.longitude) < 0.01
+    );
+  });
   if (duplicate) return regions;
   return [...regions, region];
 }

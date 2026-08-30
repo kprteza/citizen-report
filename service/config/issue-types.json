@@ -1,0 +1,65 @@
+[
+  {
+    "value": "illegal_garbage_dumping",
+    "correlation": "colocation",
+    "color": "#16a34a",
+    "icon": "trash",
+    "labelEn": "Illegal garbage dumping",
+    "labelJa": "不法投棄ゴミ",
+    "posting": { "pattern": "correlation_map" }
+  },
+  {
+    "value": "noise_nuisance",
+    "correlation": "colocation",
+    "color": "#7c3aed",
+    "icon": "musical-notes",
+    "labelEn": "Loud music / noise nuisance",
+    "labelJa": "騒音・騒音被害",
+    "posting": { "pattern": "correlation_map" }
+  },
+  {
+    "value": "biker_gang",
+    "correlation": "movement",
+    "color": "#dc2626",
+    "icon": "speedometer",
+    "labelEn": "Loud biker gang",
+    "labelJa": "暴走族・バイカー集団",
+    "posting": { "pattern": "correlation_map", "useRoadRoute": true }
+  },
+  {
+    "value": "accident",
+    "correlation": "colocation",
+    "color": "#ea580c",
+    "icon": "warning",
+    "labelEn": "Accident",
+    "labelJa": "事故",
+    "posting": { "pattern": "photo_or_pair" }
+  },
+  {
+    "value": "barbecue_without_following_rules",
+    "correlation": "colocation",
+    "color": "#d97706",
+    "icon": "flame",
+    "labelEn": "Barbecue without following rules",
+    "labelJa": "ルール無視のバーベキュー",
+    "posting": { "pattern": "photo_or_pair" }
+  },
+  {
+    "value": "bear_sighting",
+    "correlation": "colocation",
+    "color": "#92400e",
+    "icon": "paw",
+    "labelEn": "Bear sighting",
+    "labelJa": "クマ目撃",
+    "posting": { "pattern": "immediate_thread", "maxReplyPosts": 1 }
+  },
+  {
+    "value": "arson",
+    "correlation": "colocation",
+    "color": "#b91c1c",
+    "icon": "bonfire",
+    "labelEn": "Suspected arson",
+    "labelJa": "放火の疑い",
+    "posting": { "pattern": "suspected_confirm", "maxReplyPosts": 1 }
+  }
+]

@@ -5,6 +5,7 @@ import type { Server } from "node:http";
 import { ProcessReportUseCase } from "../../application/processReport.js";
 import { SubmitReportUseCase } from "../../application/submitReport.js";
 import { ListReportsUseCase } from "../../application/listReports.js";
+import { GetHeatMapUseCase } from "../../application/getHeatMap.js";
 import { ApiKeyAuthenticator } from "../../infrastructure/auth/apiKeyAuthenticator.js";
 import {
   FakeMapRenderer,
@@ -13,27 +14,33 @@ import {
   RandomIdGenerator,
   SystemClock,
 } from "../../infrastructure/fakes.js";
-import { JapanPoliceDirectory } from "../../infrastructure/police/japanPoliceDirectory.js";
 import { InMemoryReportRepository } from "../../infrastructure/repositories/inMemoryReportRepository.js";
+import { InMemoryHeatCountRepository } from "../../infrastructure/repositories/inMemoryHeatCountRepository.js";
 import { createHttpApp } from "./server.js";
+import { SubmitContactUseCase } from "../../application/submitContact.js";
+import {
+  InMemoryContactMessageRepository,
+} from "../../infrastructure/repositories/postgresContactRepository.js";
 
 const TOKEN = "test-token";
 let server: Server;
 let baseUrl: string;
 let repo: InMemoryReportRepository;
+let heat: InMemoryHeatCountRepository;
 let poster: FakeSocialPoster;
 
 function buildApp() {
   repo = new InMemoryReportRepository();
+  heat = new InMemoryHeatCountRepository();
   poster = new FakeSocialPoster();
   const processor = new ProcessReportUseCase({
     repository: repo,
     mapRenderer: new FakeMapRenderer(),
     socialPoster: poster,
-    policeDirectory: new JapanPoliceDirectory(),
   });
   const submit = new SubmitReportUseCase({
     repository: repo,
+    heatCounts: heat,
     imageStore: new InMemoryImageStore(),
     clock: new SystemClock(),
     idGenerator: new RandomIdGenerator(),
@@ -41,8 +48,14 @@ function buildApp() {
     country: "JP",
   });
   const listReports = new ListReportsUseCase(repo);
+  const getHeatMap = new GetHeatMapUseCase(heat);
+  const submitContact = new SubmitContactUseCase({
+    repository: new InMemoryContactMessageRepository(),
+    clock: new SystemClock(),
+    idGenerator: new RandomIdGenerator(),
+  });
   const authenticator = new ApiKeyAuthenticator({ [TOKEN]: "mobile-app" });
-  return createHttpApp({ submit, listReports, authenticator });
+  return createHttpApp({ submit, listReports, getHeatMap, submitContact, authenticator });
 }
 
 async function jsonBody<T>(res: Response): Promise<T> {
@@ -81,6 +94,28 @@ before(() => {
 });
 
 after(() => server.close());
+
+test("GET /health returns service status", async () => {
+  const res = await fetch(`${baseUrl}/health`);
+  assert.equal(res.status, 200);
+  const body = await jsonBody<{
+    status: string;
+    service: string;
+    version: string;
+    time: string;
+  }>(res);
+  assert.equal(body.status, "ok");
+  assert.equal(body.service, "citizen-report-api");
+  assert.equal(body.version, "v1");
+  assert.ok(body.time);
+});
+
+test("GET /api/v1/health mirrors /health", async () => {
+  const res = await fetch(`${baseUrl}/api/v1/health`);
+  assert.equal(res.status, 200);
+  const body = await jsonBody<{ status: string }>(res);
+  assert.equal(body.status, "ok");
+});
 
 test("rejects unauthenticated requests", async () => {
   const res = await fetch(`${baseUrl}/api/v1/reports`, {
@@ -162,7 +197,30 @@ test("GET /api/v1/reports returns unique issues (collapses correlated)", async (
 test("lists issue types without authentication", async () => {
   const res = await fetch(`${baseUrl}/api/v1/issue-types`);
   assert.equal(res.status, 200);
-  const types = await jsonBody<{ value: string }[]>(res);
-  assert.equal(types.length, 6);
-  assert.ok(types.some((t) => t.value === "biker_gang"));
+  const body = await jsonBody<{ types: { value: string }[] }>(res);
+  assert.equal(body.types.length, 7);
+  assert.ok(body.types.some((t) => t.value === "biker_gang"));
+});
+
+test("GET /api/v1/reports/heatmap requires auth", async () => {
+  const res = await fetch(`${baseUrl}/api/v1/reports/heatmap?layer=prefecture`);
+  assert.equal(res.status, 401);
+});
+
+test("GET /api/v1/reports/heatmap returns pre-aggregated counts", async () => {
+  await postReport(garbageAt(35.7883, 139.2944), { "x-device-id": "heat-1" });
+  await postReport(garbageAt(35.6812, 139.7671), { "x-device-id": "heat-2" });
+
+  const res = await fetch(
+    `${baseUrl}/api/v1/reports/heatmap?layer=prefecture&issueType=illegal_garbage_dumping`,
+    { headers: { authorization: `Bearer ${TOKEN}` } },
+  );
+  assert.equal(res.status, 200);
+  const body = await jsonBody<{
+    layer: string;
+    cells: { regionId: string; count: number }[];
+  }>(res);
+  assert.equal(body.layer, "prefecture");
+  const tokyo = body.cells.find((c) => c.regionId === "tokyo");
+  assert.ok(tokyo && tokyo.count >= 2, "Tokyo should include Ōme and Shinjuku garbage reports");
 });

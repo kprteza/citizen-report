@@ -6,6 +6,7 @@ export interface UseHistory {
   entries: HistoryEntry[];
   loading: boolean;
   add: (entry: HistoryEntry) => Promise<void>;
+  update: (id: string, patch: Partial<HistoryEntry>) => Promise<void>;
   reload: () => Promise<void>;
 }
 
@@ -15,7 +16,7 @@ export function useHistory(): UseHistory {
   const [loading, setLoading] = useState(true);
 
   const reload = useCallback(async () => {
-    setEntries(await historyStore.all());
+    setEntries(await historyStore.visible());
     setLoading(false);
   }, []);
 
@@ -24,9 +25,14 @@ export function useHistory(): UseHistory {
   }, [reload]);
 
   const add = useCallback(async (entry: HistoryEntry) => {
-    const next = await historyStore.add(entry);
-    setEntries(next);
+    await historyStore.add(entry);
+    setEntries(await historyStore.visible());
   }, []);
 
-  return { entries, loading, add, reload };
+  const update = useCallback(async (id: string, patch: Partial<HistoryEntry>) => {
+    await historyStore.update(id, patch);
+    setEntries(await historyStore.visible());
+  }, []);
+
+  return { entries, loading, add, update, reload };
 }

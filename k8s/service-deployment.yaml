@@ -1,0 +1,71 @@
+# Example Kubernetes manifests — apply after EKS cluster is provisioned.
+#   kubectl create namespace citizen-report
+#   kubectl apply -f k8s/
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: citizen-report-service
+  namespace: citizen-report
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: citizen-report-service
+  template:
+    metadata:
+      labels:
+        app: citizen-report-service
+    spec:
+      containers:
+        - name: service
+          image: ACCOUNT_ID.dkr.ecr.ap-northeast-1.amazonaws.com/citizen-report-service:staging
+          ports:
+            - containerPort: 4000
+          env:
+            - name: SERVICE_PORT
+              value: "4000"
+            - name: REPORT_BACKEND
+              value: postgres
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: citizen-report-secrets
+                  key: database_url
+            - name: API_TOKENS
+              valueFrom:
+                secretKeyRef:
+                  name: citizen-report-secrets
+                  key: api_tokens
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 4000
+            initialDelaySeconds: 5
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: citizen-report-service
+  namespace: citizen-report
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: citizen-report-service
+  minReplicas: 1
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70

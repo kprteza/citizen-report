@@ -3,6 +3,7 @@ import type {
   SocialPoster,
   SocialPostResult,
 } from "../../application/ports.js";
+import { logger } from "../logging/logger.js";
 
 /**
  * Thin transport abstraction over the X (Twitter) API. Splitting media upload
@@ -11,8 +12,11 @@ import type {
  */
 export interface XClient {
   uploadMedia(data: Buffer, contentType: string): Promise<string>;
-  createPost(input: { text: string; mediaIds: string[] }): Promise<{ id: string }>;
-  /** Username used to build the public status URL. */
+  createPost(input: {
+    text: string;
+    mediaIds: string[];
+    replyToPostId?: string;
+  }): Promise<{ id: string }>;
   username: string;
 }
 
@@ -27,8 +31,24 @@ export class XSocialPoster implements SocialPoster {
         post.image.contentType,
       );
       mediaIds.push(mediaId);
+      logger.social("media uploaded", {
+        mediaId,
+        bytes: post.image.data.length,
+        contentType: post.image.contentType,
+      });
     }
-    const { id } = await this.client.createPost({ text: post.text, mediaIds });
-    return { id, url: `https://x.com/${this.client.username}/status/${id}` };
+    const { id } = await this.client.createPost({
+      text: post.text,
+      mediaIds,
+      replyToPostId: post.replyToPostId,
+    });
+    const url = `https://x.com/${this.client.username}/status/${id}`;
+    logger.social("posted", {
+      postId: id,
+      url,
+      hasImage: mediaIds.length > 0,
+      textLength: post.text.length,
+    });
+    return { id, url };
   }
 }

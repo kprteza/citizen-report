@@ -54,6 +54,19 @@ export interface FetchReportsFilter {
   limit?: number;
 }
 
+export type HeatMapLayer = "macro" | "prefecture" | "municipality";
+
+export interface FetchHeatMapFilter {
+  layer: HeatMapLayer;
+  issueType?: IssueType;
+  bbox?: [number, number, number, number];
+}
+
+export interface HeatMapCell {
+  regionId: string;
+  count: number;
+}
+
 function statusFromHttp(http: number): SubmitStatus {
   if (http === 201) return "accepted";
   if (http === 202) return "duplicate_discarded";
@@ -109,4 +122,63 @@ export async function fetchReports(
   );
   if (!res.ok) throw new Error(`Failed to load reports (${res.status})`);
   return (await res.json()) as MapReport[];
+}
+
+/** Fetches pre-aggregated unique-issue counts for the heat-map overlay. */
+export async function fetchHeatMap(
+  config: ReportClientConfig,
+  filter: FetchHeatMapFilter,
+  fetchImpl: typeof fetch = fetch,
+): Promise<HeatMapCell[]> {
+  const params = new URLSearchParams({ layer: filter.layer });
+  if (filter.issueType) params.set("issueType", filter.issueType);
+  if (filter.bbox) params.set("bbox", filter.bbox.join(","));
+  const res = await fetchImpl(
+    `${config.baseUrl}/api/v1/reports/heatmap?${params.toString()}`,
+    { headers: { authorization: `Bearer ${config.token}` } },
+  );
+  if (!res.ok) throw new Error(`Failed to load heat map (${res.status})`);
+  const body = (await res.json()) as { cells: HeatMapCell[] };
+  return body.cells;
+}
+
+export interface RemoteIssueType {
+  value: string;
+  labelEn: string;
+  labelJa: string;
+  color: string;
+  icon: string;
+}
+
+export async function fetchIssueTypes(
+  config: Pick<ReportClientConfig, "baseUrl" | "token">,
+  fetchImpl: typeof fetch = fetch,
+): Promise<RemoteIssueType[]> {
+  const res = await fetchImpl(`${config.baseUrl}/api/v1/issue-types`);
+  if (!res.ok) throw new Error(`Failed to load issue types (${res.status})`);
+  const body = (await res.json()) as { types: RemoteIssueType[] };
+  return body.types ?? [];
+}
+
+export interface SubmitContactRequest {
+  name?: string;
+  subject: string;
+  message: string;
+}
+
+export async function submitContact(
+  config: ReportClientConfig,
+  request: SubmitContactRequest,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ id: string }> {
+  const res = await fetchImpl(`${config.baseUrl}/api/v1/contact`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-device-id": config.deviceId,
+    },
+    body: JSON.stringify(request),
+  });
+  if (!res.ok) throw new Error(`Contact submit failed (${res.status})`);
+  return (await res.json()) as { id: string };
 }

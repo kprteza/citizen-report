@@ -7,7 +7,6 @@ import {
   FixedClock,
   InMemoryImageStore,
   SequentialIdGenerator,
-  StaticPoliceDirectory,
 } from "../infrastructure/fakes.js";
 import { ProcessReportUseCase } from "./processReport.js";
 import { SubmitReportUseCase, type SubmitReportInput } from "./submitReport.js";
@@ -21,12 +20,12 @@ let renderer: FakeMapRenderer;
 let images: InMemoryImageStore;
 let clock: FixedClock;
 
-function buildSubmit() {
+function buildSubmit(includeMapLinksInPosts = false) {
   const processor = new ProcessReportUseCase({
     repository: repo,
     mapRenderer: renderer,
     socialPoster: poster,
-    policeDirectory: new StaticPoliceDirectory("@KeishichoPR"),
+    includeMapLinksInPosts,
   });
   return new SubmitReportUseCase({
     repository: repo,
@@ -109,9 +108,13 @@ test("colocated garbage reports get correlated and posted to X", async () => {
 
   assert.equal(second.status, "accepted");
   if (second.status !== "accepted") return;
-  assert.equal(second.processing.kind, "correlated");
+  assert.equal(second.processing.kind, "posted");
+  if (second.processing.kind !== "posted") return;
+  assert.equal(second.processing.phase, "confirmed");
   assert.equal(poster.posts.length, 1);
-  assert.match(poster.posts[0].text, /2 reports of Illegal garbage dumping/);
+  assert.match(poster.posts[0].text, /不法投棄ゴミ/);
+  assert.match(poster.posts[0].text, /添付地図/);
+  assert.doesNotMatch(poster.posts[0].text, /https?:\/\//);
   assert.ok(poster.posts[0].image, "map image should be attached");
 });
 
@@ -124,7 +127,7 @@ test("a single garbage report is not correlated", async () => {
   assert.equal(poster.posts.length, 0);
 });
 
-test("biker gang sightings within travel range are correlated and tag police", async () => {
+test("biker gang sightings within travel range are correlated", async () => {
   const submit = buildSubmit();
   // Sighting 1 at 11:30.
   clock.set(new Date("2026-08-29T11:30:00Z"));
@@ -143,11 +146,32 @@ test("biker gang sightings within travel range are correlated and tag police", a
 
   assert.equal(second.status, "accepted");
   if (second.status !== "accepted") return;
-  assert.equal(second.processing.kind, "correlated");
+  assert.equal(second.processing.kind, "posted");
+  if (second.processing.kind !== "posted") return;
+  assert.equal(second.processing.phase, "confirmed");
   assert.equal(poster.posts.length, 1);
-  assert.match(poster.posts[0].text, /Loud biker gang/);
-  assert.match(poster.posts[0].text, /@KeishichoPR/);
+  assert.match(poster.posts[0].text, /暴走族/);
+  assert.match(poster.posts[0].text, /添付地図/);
+  assert.doesNotMatch(poster.posts[0].text, /https?:\/\//);
+  assert.doesNotMatch(poster.posts[0].text, /@/);
   assert.equal(renderer.requests[0].drawPath, true);
+});
+
+test("correlated posts include map links when enabled", async () => {
+  const submit = buildSubmit(true);
+  clock.set(new Date("2026-08-29T11:30:00Z"));
+  await submit.execute(
+    input({ deviceId: "device-A", issueType: "biker_gang", location: TOKYO }),
+  );
+  clock.set(new Date("2026-08-29T12:00:00Z"));
+  await submit.execute(
+    input({
+      deviceId: "device-B",
+      issueType: "biker_gang",
+      location: { latitude: 35.7262, longitude: 139.7671 },
+    }),
+  );
+  assert.match(poster.posts[0].text, /google\.com\/maps\/dir\//);
 });
 
 test("biker gang sightings too far apart in time are not correlated", async () => {

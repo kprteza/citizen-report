@@ -39,6 +39,12 @@ export interface ReportRepository {
   list(query: ListReportsQuery): Promise<Report[]>;
   /** Marks `id` as a correlated follow-on (not a unique issue). */
   markCorrelated(id: string): Promise<void>;
+  recordSocialPost(
+    id: string,
+    post: { postId: string; postUrl: string; followUp?: boolean },
+  ): Promise<void>;
+  /** Oldest report in area that started a social thread. */
+  findSocialThreadOrigin(query: CandidateQuery): Promise<Report | null>;
 }
 
 export interface StoredImage {
@@ -64,6 +70,8 @@ export interface MapRenderRequest {
   points: GeoPoint[];
   /** When true, draw a path connecting the points in order. */
   drawPath?: boolean;
+  /** Optional dense polyline (e.g. OSRM road geometry) for path drawing. */
+  routePoints?: GeoPoint[];
 }
 
 /** Renders a static map image (markers and optional route path). */
@@ -74,6 +82,8 @@ export interface MapRenderer {
 export interface SocialPost {
   text: string;
   image?: RenderedImage;
+  /** When set, posts as a reply (thread) instead of a new top-level tweet. */
+  replyToPostId?: string;
 }
 
 export interface SocialPostResult {
@@ -84,11 +94,6 @@ export interface SocialPostResult {
 /** Posts to a social network (X/Twitter). Fakeable and swappable. */
 export interface SocialPoster {
   post(post: SocialPost): Promise<SocialPostResult>;
-}
-
-/** Resolves the local police social handle responsible for a location. */
-export interface PoliceDirectory {
-  handleFor(point: GeoPoint): Promise<string | null>;
 }
 
 export interface Clock {

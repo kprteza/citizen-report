@@ -17,3 +17,7 @@ export const API_TOKEN: string =
 export function clientConfig(deviceId: string): ReportClientConfig {
   return { baseUrl: API_BASE_URL, token: API_TOKEN, deviceId };
 }
+
+export function apiConfig(deviceId = ""): ReportClientConfig {
+  return { baseUrl: API_BASE_URL, token: API_TOKEN, deviceId };
+}

@@ -1,5 +1,5 @@
-import type { PoliceDirectory } from "../../application/ports.js";
 import type { GeoPoint } from "../../domain/geo.js";
+import type { PoliceDirectory } from "./postMentions.js";
 
 export interface PoliceRegion {
   name: string;

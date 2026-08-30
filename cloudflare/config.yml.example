@@ -1,0 +1,17 @@
+# Copy to ~/.cloudflared/config.yml after running scripts/setup-cloudflare-tunnel.sh
+# Or merge these ingress rules into your existing cloudflared config.
+
+tunnel: REPLACE_WITH_TUNNEL_UUID
+credentials-file: /Users/REPLACE_USER/.cloudflared/REPLACE_WITH_TUNNEL_UUID.json
+
+ingress:
+  # Mobile API
+  - hostname: api.citizen-report-japan.com
+    service: http://localhost:4000
+  # Public website (landing + privacy policy for X Developer Portal, stores, etc.)
+  - hostname: citizen-report-japan.com
+    service: http://localhost:4000
+  - hostname: www.citizen-report-japan.com
+    service: http://localhost:4000
+  # Catch-all
+  - service: http_status:404

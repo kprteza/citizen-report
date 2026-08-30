@@ -1,62 +1,96 @@
-// Issue types must stay in sync with the backend service wire values.
-export const ISSUE_TYPES = [
-  "illegal_garbage_dumping",
-  "noise_nuisance",
-  "biker_gang",
-  "accident",
-  "illegal_barbecue",
-  "bear_sighting",
-] as const;
-
-export type IssueType = (typeof ISSUE_TYPES)[number];
-
+/** Bundled fallback when the API is unreachable. Server catalog is authoritative. */
 export interface IssueTypeDef {
-  value: IssueType;
-  /** English label. */
-  label: string;
-  /** Japanese label (Japan-first rollout). */
-  labelJa: string;
-  /** Accent color used by the selection tile. */
+  value: string;
   color: string;
-  /** Ionicons glyph name. */
   icon: string;
+  labelEn: string;
+  labelJa: string;
 }
 
-export const ISSUE_TYPE_DEFS: IssueTypeDef[] = [
+export type IssueType = string;
+
+export const BUNDLED_ISSUE_TYPES: IssueTypeDef[] = [
   {
     value: "illegal_garbage_dumping",
-    label: "Illegal garbage dumping",
-    labelJa: "不法投棄",
     color: "#16a34a",
     icon: "trash",
+    labelEn: "Illegal garbage dumping",
+    labelJa: "不法投棄ゴミ",
   },
   {
     value: "noise_nuisance",
-    label: "Loud music / noise",
-    labelJa: "騒音",
     color: "#7c3aed",
     icon: "musical-notes",
+    labelEn: "Loud music / noise nuisance",
+    labelJa: "騒音・騒音被害",
   },
   {
     value: "biker_gang",
-    label: "Loud biker gang",
-    labelJa: "暴走族",
     color: "#dc2626",
     icon: "speedometer",
+    labelEn: "Loud biker gang",
+    labelJa: "暴走族・バイカー集団",
   },
-  { value: "accident", label: "Accident", labelJa: "事故", color: "#ea580c", icon: "warning" },
   {
-    value: "illegal_barbecue",
-    label: "Illegal barbecue",
-    labelJa: "無許可バーベキュー",
+    value: "accident",
+    color: "#ea580c",
+    icon: "warning",
+    labelEn: "Accident",
+    labelJa: "事故",
+  },
+  {
+    value: "barbecue_without_following_rules",
     color: "#d97706",
     icon: "flame",
+    labelEn: "Barbecue without following rules",
+    labelJa: "ルール無視のバーベキュー",
   },
-  { value: "bear_sighting", label: "Bear sighting", labelJa: "クマ目撃", color: "#92400e", icon: "paw" },
+  {
+    value: "bear_sighting",
+    color: "#92400e",
+    icon: "paw",
+    labelEn: "Bear sighting",
+    labelJa: "クマ目撃",
+  },
+  {
+    value: "arson",
+    color: "#b91c1c",
+    icon: "bonfire",
+    labelEn: "Suspected arson",
+    labelJa: "放火の疑い",
+  },
 ];
 
-export function issueTypeDef(value: IssueType): IssueTypeDef {
-  const def = ISSUE_TYPE_DEFS.find((d) => d.value === value);
-  if (!def) throw new Error(`Unknown issue type: ${value}`);
+export const DEFAULT_ISSUE_ICON = "ellipse";
+export const DEFAULT_ISSUE_COLOR = "#64748b";
+
+export function issueTypeLabel(def: IssueTypeDef, locale: string): string {
+  return locale === "ja" ? def.labelJa : def.labelEn;
+}
+
+export function findIssueTypeDef(
+  defs: IssueTypeDef[],
+  value: string,
+): IssueTypeDef | undefined {
+  return defs.find((d) => d.value === value);
+}
+
+/** @deprecated Use useIssueTypes().defs */
+export const ISSUE_TYPE_DEFS = BUNDLED_ISSUE_TYPES;
+
+/** @deprecated Use dynamic catalog */
+export const ISSUE_TYPES = BUNDLED_ISSUE_TYPES.map((d) => d.value);
+
+export function issueTypeDef(value: string, defs = BUNDLED_ISSUE_TYPES): IssueTypeDef {
+  const def = findIssueTypeDef(defs, value);
+  if (!def) {
+    return {
+      value,
+      color: DEFAULT_ISSUE_COLOR,
+      icon: DEFAULT_ISSUE_ICON,
+      labelEn: value,
+      labelJa: value,
+    };
+  }
   return def;
 }

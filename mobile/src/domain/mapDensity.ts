@@ -1,0 +1,329 @@
+import type { MapRegionView } from "../components/map/types";
+import {
+  getMunicipalityBoundary,
+  getPrefectureBoundary,
+  municipalityCodeForPoint,
+  municipalityCodesInView,
+  prefectureCodeForPoint,
+  prefectureCodesInView,
+} from "../regions/boundaries";
+import { getCity, nearestMunicipality } from "../regions/cities";
+import { JAPAN_PREFECTURES } from "../regions/catalog";
+import { MACRO_REGIONS, macroRegionForPrefecture } from "../regions/macroRegions";
+import { distanceMeters } from "./geo";
+
+/** Switch from heat cells to individual pins when the viewport is this small or smaller. */
+export const PIN_VIEW_MAX_SQ_KM = 100;
+
+/** Above this viewport area, bin by prefecture instead of municipality. */
+export const PREFECTURE_HEAT_MIN_AREA_SQ_KM = 55_000;
+
+/** Very wide views use macro-region (地方) bins. */
+export const MACRO_HEAT_MIN_AREA_SQ_KM = 1_000_000;
+
+/** Hysteresis — zooming in leaves macro when area drops below this. */
+export const MACRO_HEAT_OFF_MIN_SQ_KM = 900_000;
+/** Hysteresis — zooming out enters macro when area exceeds this. */
+export const MACRO_HEAT_ON_MAX_SQ_KM = 1_100_000;
+
+/** Hysteresis — zooming in leaves prefecture when area drops below this. */
+export const PREFECTURE_HEAT_OFF_MIN_SQ_KM = 45_000;
+/** Hysteresis — zooming out leaves municipality when area exceeds this. */
+export const PREFECTURE_HEAT_ON_MAX_SQ_KM = 55_000;
+
+export interface DensityBucket {
+  min: number;
+  max: number;
+  color: string;
+  label: string;
+}
+
+export const ZERO_COUNT_COLOR = "#22c55e";
+
+export const DENSITY_BUCKETS: DensityBucket[] = [
+  { min: 0, max: 0, color: ZERO_COUNT_COLOR, label: "zero" },
+  { min: 1, max: 10, color: "#3b82f6", label: "1_10" },
+  { min: 11, max: 100, color: "#06b6d4", label: "11_100" },
+  { min: 101, max: 1000, color: "#f59e0b", label: "101_1000" },
+  { min: 1001, max: 10000, color: "#ef4444", label: "1001_10000" },
+  { min: 10001, max: Infinity, color: "#991b1b", label: "10000plus" },
+];
+
+export type HeatCellLayer = "macro" | "prefecture" | "municipality";
+
+const HEAT_LAYER_RANK: Record<HeatCellLayer, number> = {
+  macro: 0,
+  prefecture: 1,
+  municipality: 2,
+};
+
+/** Lightweight heat bin — polygon geometry loaded from bundled boundaries at render time. */
+export interface HeatCell {
+  id: string;
+  layer: HeatCellLayer;
+  count: number;
+  color: string;
+}
+
+export interface MapPoint {
+  latitude: number;
+  longitude: number;
+}
+
+/** Approximate visible map area in square kilometres. */
+export function viewportAreaSqKm(view: MapRegionView): number {
+  const latKm = view.latitudeDelta * 111.32;
+  const lngKm =
+    view.longitudeDelta * 111.32 * Math.cos((view.latitude * Math.PI) / 180);
+  return Math.abs(latKm * lngKm);
+}
+
+/** Hysteresis thresholds — avoids flip-flopping pin/heat mode at ~100 km². */
+export const PIN_MODE_ON_MAX_SQ_KM = 90;
+export const PIN_MODE_OFF_MIN_SQ_KM = 110;
+
+export function shouldShowPins(view: MapRegionView): boolean {
+  return viewportAreaSqKm(view) <= PIN_VIEW_MAX_SQ_KM;
+}
+
+/** Pin mode with hysteresis; pass previous value to get stable next state. */
+export function nextPinMode(currentPinMode: boolean, view: MapRegionView): boolean {
+  const area = viewportAreaSqKm(view);
+  if (!currentPinMode && area <= PIN_MODE_ON_MAX_SQ_KM) return true;
+  if (currentPinMode && area >= PIN_MODE_OFF_MIN_SQ_KM) return false;
+  return currentPinMode;
+}
+
+export function countToColor(count: number): string {
+  if (count <= 0) return DENSITY_BUCKETS[0].color;
+  if (count <= 10) return DENSITY_BUCKETS[1].color;
+  if (count <= 100) return DENSITY_BUCKETS[2].color;
+  if (count <= 1000) return DENSITY_BUCKETS[3].color;
+  if (count <= 10000) return DENSITY_BUCKETS[4].color;
+  return DENSITY_BUCKETS[5].color;
+}
+
+function nearestPrefectureForPoint(point: MapPoint) {
+  let best = JAPAN_PREFECTURES[0]!;
+  let bestDistance = Infinity;
+  for (const prefecture of JAPAN_PREFECTURES) {
+    const d = distanceMeters(point, prefecture);
+    if (d < bestDistance) {
+      bestDistance = d;
+      best = prefecture;
+    }
+  }
+  return best;
+}
+
+function prefectureForPoint(point: MapPoint) {
+  const code = prefectureCodeForPoint(point);
+  if (code) {
+    const match = JAPAN_PREFECTURES.find((p) => p.code === code);
+    if (match) return match;
+  }
+  return nearestPrefectureForPoint(point);
+}
+
+function municipalityForPoint(point: MapPoint) {
+  const code = municipalityCodeForPoint(point);
+  if (code) {
+    const city = getCity(code);
+    if (city) return city;
+  }
+  return nearestMunicipality(point);
+}
+
+/** Prefecture polygon overlays for all-Japan (or other very wide) views. */
+export function buildPrefectureHeatCells(reports: MapPoint[]): HeatCell[] {
+  const counts = new Map<string, number>();
+  for (const report of reports) {
+    const prefecture = prefectureForPoint(report);
+    counts.set(prefecture.code, (counts.get(prefecture.code) ?? 0) + 1);
+  }
+
+  const cells: HeatCell[] = [];
+  for (const prefecture of JAPAN_PREFECTURES) {
+    if (!getPrefectureBoundary(prefecture.code)) continue;
+    const count = counts.get(prefecture.code) ?? 0;
+    cells.push({
+      id: prefecture.code,
+      layer: "prefecture",
+      count,
+      color: countToColor(count),
+    });
+  }
+  return cells;
+}
+
+/** Municipality polygon overlays — same units as the region picker. */
+export function buildMunicipalityHeatCells(
+  reports: MapPoint[],
+  view: MapRegionView,
+): HeatCell[] {
+  const counts = new Map<string, number>();
+  for (const report of reports) {
+    const city = municipalityForPoint(report);
+    counts.set(city.code, (counts.get(city.code) ?? 0) + 1);
+  }
+
+  const cells: HeatCell[] = [];
+  for (const code of municipalityCodesInView(view)) {
+    if (!getMunicipalityBoundary(code)) continue;
+    const count = counts.get(code) ?? 0;
+    cells.push({
+      id: code,
+      layer: "municipality",
+      count,
+      color: countToColor(count),
+    });
+  }
+  return cells;
+}
+
+export function usesPrefectureHeat(view: MapRegionView): boolean {
+  return viewportAreaSqKm(view) >= PREFECTURE_HEAT_MIN_AREA_SQ_KM;
+}
+
+export function usesMacroHeat(view: MapRegionView): boolean {
+  return viewportAreaSqKm(view) >= MACRO_HEAT_MIN_AREA_SQ_KM;
+}
+
+/** Heat layer for a viewport without hysteresis (scope changes, tests). */
+export function heatLayerForView(view: MapRegionView): HeatCellLayer {
+  const area = viewportAreaSqKm(view);
+  if (area >= MACRO_HEAT_MIN_AREA_SQ_KM) return "macro";
+  if (area >= PREFECTURE_HEAT_MIN_AREA_SQ_KM) return "prefecture";
+  return "municipality";
+}
+
+/**
+ * Stable heat layer while pinching — hysteresis avoids flip-flopping at tier boundaries
+ * when zooming in or out.
+ */
+export function nextHeatLayer(current: HeatCellLayer, view: MapRegionView): HeatCellLayer {
+  const area = viewportAreaSqKm(view);
+  if (current === "macro") {
+    if (area < MACRO_HEAT_OFF_MIN_SQ_KM) return "prefecture";
+    return "macro";
+  }
+  if (current === "prefecture") {
+    if (area >= MACRO_HEAT_ON_MAX_SQ_KM) return "macro";
+    if (area < PREFECTURE_HEAT_OFF_MIN_SQ_KM) return "municipality";
+    return "prefecture";
+  }
+  if (area >= PREFECTURE_HEAT_ON_MAX_SQ_KM) return "prefecture";
+  return "municipality";
+}
+
+/**
+ * Layer used for borders + heat fetch. Never shows a finer tier than the viewport
+ * warrants (fixes zoom-out staying on municipality while the bbox grows).
+ */
+export function effectiveHeatLayer(stored: HeatCellLayer, view: MapRegionView): HeatCellLayer {
+  const hysteresis = nextHeatLayer(stored, view);
+  const instantaneous = heatLayerForView(view);
+  return HEAT_LAYER_RANK[instantaneous] < HEAT_LAYER_RANK[hysteresis]
+    ? instantaneous
+    : hysteresis;
+}
+
+function reportCountsForLayer(reports: MapPoint[], layer: HeatCellLayer): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const report of reports) {
+    if (layer === "macro") {
+      const prefecture = prefectureForPoint(report);
+      const macro = macroRegionForPrefecture(prefecture.code);
+      if (macro) counts.set(macro.code, (counts.get(macro.code) ?? 0) + 1);
+    } else if (layer === "prefecture") {
+      const prefecture = prefectureForPoint(report);
+      counts.set(prefecture.code, (counts.get(prefecture.code) ?? 0) + 1);
+    } else {
+      const city = municipalityForPoint(report);
+      counts.set(city.code, (counts.get(city.code) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+/** Client-side heat aggregates (fallback when /heatmap is unavailable). */
+export function heatAggregatesFromReports(
+  reports: MapPoint[],
+  view: MapRegionView,
+  layer: HeatCellLayer,
+): HeatAggregateCell[] {
+  const counts = reportCountsForLayer(reports, layer);
+  return heatCellsForLayer(counts, layer, view).map((cell) => ({
+    regionId: cell.id,
+    count: cell.count,
+  }));
+}
+
+/** Prefecture polygons when zoomed out; municipality polygons otherwise. */
+export function buildHeatCellsForView(reports: MapPoint[], view: MapRegionView): HeatCell[] {
+  const layer = heatLayerForView(view);
+  return heatCellsForLayer(reportCountsForLayer(reports, layer), layer, view);
+}
+
+export type HeatApiLayer = HeatCellLayer;
+
+/** Server heat-map layer — mirrors the stable client heat tier. */
+export function heatApiLayerForView(view: MapRegionView): HeatApiLayer {
+  return heatLayerForView(view);
+}
+
+export interface HeatAggregateCell {
+  regionId: string;
+  count: number;
+}
+
+function heatCellsForLayer(
+  counts: Map<string, number>,
+  layer: HeatCellLayer,
+  view: MapRegionView,
+): HeatCell[] {
+  if (layer === "macro") {
+    return MACRO_REGIONS.map((macro) => ({
+      id: macro.code,
+      layer: "macro" as const,
+      count: counts.get(macro.code) ?? 0,
+      color: countToColor(counts.get(macro.code) ?? 0),
+    }));
+  }
+  if (layer === "prefecture") {
+    const cells: HeatCell[] = [];
+    for (const code of prefectureCodesInView(view)) {
+      if (!getPrefectureBoundary(code)) continue;
+      const count = counts.get(code) ?? 0;
+      cells.push({
+        id: code,
+        layer: "prefecture",
+        count,
+        color: countToColor(count),
+      });
+    }
+    return cells;
+  }
+  const cells: HeatCell[] = [];
+  for (const code of municipalityCodesInView(view)) {
+    if (!getMunicipalityBoundary(code)) continue;
+    const count = counts.get(code) ?? 0;
+    cells.push({
+      id: code,
+      layer: "municipality",
+      count,
+      color: countToColor(count),
+    });
+  }
+  return cells;
+}
+
+/** Builds polygon heat cells from server pre-aggregated counts. */
+export function heatCellsFromAggregates(
+  aggregates: HeatAggregateCell[],
+  view: MapRegionView,
+  layer: HeatCellLayer = heatLayerForView(view),
+): HeatCell[] {
+  const counts = new Map(aggregates.map((c) => [c.regionId, c.count]));
+  return heatCellsForLayer(counts, layer, view);
+}

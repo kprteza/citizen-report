@@ -40,12 +40,14 @@ npm run typecheck
 npm test           # pure-logic unit tests (dedupe + API client)
 ```
 
-Point the app at a backend with Expo public env vars (defaults shown):
+### Configuration
 
-```bash
-EXPO_PUBLIC_API_BASE_URL=http://localhost:4000 \
-EXPO_PUBLIC_API_TOKEN=dev-mobile-token \
-npm start
-```
+Set in `mobile/.env` (see `.env.docker.example` at repo root for reference):
 
-The token must match one configured in the service `API_TOKENS`.
+| Variable | Default | Description |
+| --- | --- | --- |
+| `EXPO_PUBLIC_API_BASE_URL` | `https://api.citizen-report-japan.com` | Mobile API (Cloudflare Tunnel; use LAN IP for same-Wi‑Fi dev only) |
+| `EXPO_PUBLIC_API_TOKEN` | `dev-mobile-token` | Must match `API_TOKENS` in the service |
+
+See `docs/HOME_HOSTING.md` for domain + Tunnel setup.
+

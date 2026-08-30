@@ -57,10 +57,10 @@ export const JAPAN_PREFECTURES: Prefecture[] = [
   { code: "okinawa", name: "Okinawa", nameJa: "沖縄県", latitude: 26.21, longitude: 127.68 },
 ];
 
-/** National view center/zoom for the dashboard map. */
+/** National view — Japan landmass with margin (see japanMapLimits.ts). */
 export const JAPAN_NATIONAL = {
-  latitude: 37.5,
-  longitude: 137.0,
-  latitudeDelta: 16,
-  longitudeDelta: 16,
+  latitude: 35.1,
+  longitude: 138.25,
+  latitudeDelta: 22.2 * 1.14,
+  longitudeDelta: 32.5 * 1.14,
 };

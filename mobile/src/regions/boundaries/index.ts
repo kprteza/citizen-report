@@ -1,0 +1,207 @@
+import type { MapRegionView } from "../../components/map/types";
+import type { BoundaryBbox, BoundaryShape, CompactRing, MapCoordinate } from "./types";
+import { JAPAN_PREFECTURES } from "../catalog";
+import { getMacroRegion, MACRO_REGIONS } from "../macroRegions";
+import { shapeToCoordinates, toMapRing } from "./types";
+import prefectureData from "./prefectures.generated.json";
+import municipalityData from "./municipalities.generated.json";
+import municipalitiesByPrefectureData from "./municipalities-by-prefecture.generated.json";
+
+const prefectures = prefectureData as unknown as Record<string, BoundaryShape>;
+const municipalities = municipalityData as unknown as Record<string, BoundaryShape>;
+const municipalitiesByPrefecture = municipalitiesByPrefectureData as unknown as Record<string, string[]>;
+
+const prefCodesInViewCache = new Map<string, string[]>();
+const muniCodesInViewCache = new Map<string, string[]>();
+
+export function getPrefectureBoundary(code: string): BoundaryShape | undefined {
+  return prefectures[code];
+}
+
+export function getMunicipalityBoundary(lgCode: string): BoundaryShape | undefined {
+  return municipalities[lgCode];
+}
+
+/** One polygon part of a macro region (prefecture outline, shared fill color at render). */
+export interface MacroBoundaryPart extends BoundaryShape {
+  partId: string;
+}
+
+/** Prefecture polygons that make up a macro region (地方). */
+export function getMacroBoundary(macroCode: string): MacroBoundaryPart[] {
+  const macro = getMacroRegion(macroCode);
+  if (!macro) return [];
+  return macro.prefectureCodes.flatMap((code) => {
+    const shape = prefectures[code];
+    return shape ? [{ ...shape, partId: code }] : [];
+  });
+}
+
+/** Label anchor for a macro-region count badge. */
+export function macroLabelCoordinate(macroCode: string): MapCoordinate | undefined {
+  const macro = getMacroRegion(macroCode);
+  if (!macro) return undefined;
+  let lat = 0;
+  let lng = 0;
+  let n = 0;
+  for (const code of macro.prefectureCodes) {
+    const pref = JAPAN_PREFECTURES.find((p) => p.code === code);
+    if (!pref) continue;
+    lat += pref.latitude;
+    lng += pref.longitude;
+    n += 1;
+  }
+  if (!n) return undefined;
+  return { latitude: lat / n, longitude: lng / n };
+}
+
+export const MACRO_REGION_COUNT = MACRO_REGIONS.length;
+
+export function boundaryRings(shape: BoundaryShape): MapCoordinate[][] {
+  return shape.rings.map((ring: CompactRing) => toMapRing(ring));
+}
+
+export function boundaryLabel(shape: BoundaryShape): MapCoordinate {
+  const [latitude, longitude] = shape.label;
+  return { latitude, longitude };
+}
+
+function pointInCompactRing(latitude: number, longitude: number, ring: CompactRing): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [yi, xi] = ring[i]!;
+    const [yj, xj] = ring[j]!;
+    const intersect =
+      yi > latitude !== yj > latitude &&
+      longitude < ((xj - xi) * (latitude - yi)) / (yj - yi) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+/** True when a coordinate lies inside a boundary polygon (outer ring minus holes). */
+export function pointInBoundary(shape: BoundaryShape, latitude: number, longitude: number): boolean {
+  const [minLat, minLng, maxLat, maxLng] = shape.bbox;
+  if (latitude < minLat || latitude > maxLat || longitude < minLng || longitude > maxLng) {
+    return false;
+  }
+  const [outer, ...holes] = shape.rings;
+  if (!outer || !pointInCompactRing(latitude, longitude, outer)) return false;
+  return !holes.some((hole) => pointInCompactRing(latitude, longitude, hole));
+}
+
+/** Prefecture whose polygon contains the point (accurate for heat binning). */
+export function prefectureCodeForPoint(point: MapCoordinate): string | undefined {
+  for (const pref of JAPAN_PREFECTURES) {
+    const shape = prefectures[pref.code];
+    if (shape && pointInBoundary(shape, point.latitude, point.longitude)) {
+      return pref.code;
+    }
+  }
+  return undefined;
+}
+
+/** Municipality lgCode whose polygon contains the point — same units as the region picker. */
+export function municipalityCodeForPoint(point: MapCoordinate): string | undefined {
+  const prefCode = prefectureCodeForPoint(point);
+  const candidates = prefCode
+    ? (municipalitiesByPrefecture[prefCode] ?? [])
+    : Object.keys(municipalities);
+
+  for (const lgCode of candidates) {
+    const shape = municipalities[lgCode];
+    if (shape && pointInBoundary(shape, point.latitude, point.longitude)) {
+      return lgCode;
+    }
+  }
+  return undefined;
+}
+
+function viewBbox(view: MapRegionView): BoundaryBbox {
+  return [
+    view.latitude - view.latitudeDelta / 2,
+    view.longitude - view.longitudeDelta / 2,
+    view.latitude + view.latitudeDelta / 2,
+    view.longitude + view.longitudeDelta / 2,
+  ];
+}
+
+function bboxIntersectsView(bbox: BoundaryBbox, view: MapRegionView): boolean {
+  const [minLat, minLng, maxLat, maxLng] = viewBbox(view);
+  const [bMinLat, bMinLng, bMaxLat, bMaxLng] = bbox;
+  return bMaxLat >= minLat && bMinLat <= maxLat && bMaxLng >= minLng && bMinLng <= maxLng;
+}
+
+function viewCacheKey(view: MapRegionView): string {
+  const round = (n: number) => n.toFixed(4);
+  return [
+    round(view.latitude),
+    round(view.longitude),
+    round(view.latitudeDelta),
+    round(view.longitudeDelta),
+  ].join(",");
+}
+
+/** Map region that frames a boundary with padding (for scope tabs / fit). */
+export function mapViewForBoundary(shape: BoundaryShape, padding = 1.18): MapRegionView {
+  const [minLat, minLng, maxLat, maxLng] = shape.bbox;
+  const latitude = (minLat + maxLat) / 2;
+  const longitude = (minLng + maxLng) / 2;
+  const latSpan = Math.max((maxLat - minLat) * padding, 0.012);
+  const lngSpan = Math.max((maxLng - minLng) * padding, 0.012);
+  const cosLat = Math.cos((latitude * Math.PI) / 180);
+  return {
+    latitude,
+    longitude,
+    latitudeDelta: latSpan,
+    longitudeDelta: Math.max(lngSpan, latSpan * Math.max(cosLat, 0.35)),
+  };
+}
+
+export function mapViewForMunicipality(lgCode: string): MapRegionView | undefined {
+  const shape = getMunicipalityBoundary(lgCode);
+  return shape ? mapViewForBoundary(shape) : undefined;
+}
+
+export function fitCoordinatesForMunicipality(lgCode: string): MapCoordinate[] | undefined {
+  const shape = getMunicipalityBoundary(lgCode);
+  return shape ? shapeToCoordinates(shape) : undefined;
+}
+
+export function prefectureCodesInView(view: MapRegionView): string[] {
+  const key = `p:${viewCacheKey(view)}`;
+  const cached = prefCodesInViewCache.get(key);
+  if (cached) return cached;
+  const codes = Object.keys(prefectures).filter((code) =>
+    bboxIntersectsView(prefectures[code]!.bbox, view),
+  );
+  prefCodesInViewCache.set(key, codes);
+  if (prefCodesInViewCache.size > 40) {
+    const first = prefCodesInViewCache.keys().next().value;
+    if (first) prefCodesInViewCache.delete(first);
+  }
+  return codes;
+}
+
+/** Municipality lgCodes whose boundary overlaps the current map viewport. */
+export function municipalityCodesInView(view: MapRegionView): string[] {
+  const key = `m:${viewCacheKey(view)}`;
+  const cached = muniCodesInViewCache.get(key);
+  if (cached) return cached;
+  const codes: string[] = [];
+  for (const prefCode of prefectureCodesInView(view)) {
+    for (const lgCode of municipalitiesByPrefecture[prefCode] ?? []) {
+      const boundary = municipalities[lgCode];
+      if (boundary && bboxIntersectsView(boundary.bbox, view)) codes.push(lgCode);
+    }
+  }
+  muniCodesInViewCache.set(key, codes);
+  if (muniCodesInViewCache.size > 40) {
+    const first = muniCodesInViewCache.keys().next().value;
+    if (first) muniCodesInViewCache.delete(first);
+  }
+  return codes;
+}
+
+export const PREFECTURE_BOUNDARY_COUNT = Object.keys(prefectures).length;
+export const MUNICIPALITY_BOUNDARY_COUNT = Object.keys(municipalities).length;

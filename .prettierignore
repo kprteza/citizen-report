@@ -1,0 +1,11 @@
+node_modules
+dist
+build
+.expo
+web-build
+coverage
+package-lock.json
+mobile/package-lock.json
+*.db
+terraform/.terraform
+terraform/**/.terraform

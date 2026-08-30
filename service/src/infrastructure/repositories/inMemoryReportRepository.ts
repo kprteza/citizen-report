@@ -28,6 +28,36 @@ export class InMemoryReportRepository implements ReportRepository {
     if (found) found.isCorrelated = true;
   }
 
+  async recordSocialPost(
+    id: string,
+    post: { postId: string; postUrl: string; followUp?: boolean },
+  ): Promise<void> {
+    const found = this.reports.find((r) => r.id === id);
+    if (!found) return;
+    if (post.followUp) {
+      found.socialFollowUpPosted = true;
+      found.socialPostUrl = found.socialPostUrl ?? post.postUrl;
+      return;
+    }
+    found.socialPostId = post.postId;
+    found.socialPostUrl = post.postUrl;
+  }
+
+  async findSocialThreadOrigin(query: CandidateQuery): Promise<Report | null> {
+    const sinceMs = query.since.getTime();
+    const matches = this.reports
+      .filter((r) => r.issueType === query.issueType)
+      .filter((r) => new Date(r.createdAt).getTime() >= sinceMs)
+      .filter(
+        (r) =>
+          haversineKm(query.center, { latitude: r.latitude, longitude: r.longitude }) <=
+          query.radiusKm,
+      )
+      .filter((r) => r.socialPostId)
+      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+    return matches[0] ? { ...matches[0] } : null;
+  }
+
   async list(query: ListReportsQuery): Promise<Report[]> {
     const sinceMs = query.since ? query.since.getTime() : null;
     return this.reports
