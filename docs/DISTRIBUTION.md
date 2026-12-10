@@ -33,17 +33,24 @@ cd .. && npm run release:apk
 
 Bump native builds with `ANDROID_VERSION_CODE` in EAS env or `mobile/app.config.ts` (`android.versionCode`).
 
-## 2. Automated build (GitHub Actions — recommended)
+## 2. Automated publish (GitHub Actions + Gradle — no EAS)
 
-**One-time**
+Builds the Android release APK directly on GitHub's `ubuntu-latest` runner (JDK 17 + Android SDK + Gradle) — no Expo account or EAS quota required.
 
-1. [Expo access token](https://expo.dev/accounts/[account]/settings/access-tokens) → GitHub repo secret **`EXPO_TOKEN`**.
-2. **First Android keystore only** (EAS cannot create it in CI):  
-   `cd mobile && npm run eas -- build -p android --profile preview --wait` → **Yes** to generate keystore.
-3. **Deploy to your home server** (landing + `/dashboard/` + APK):
-   - Secrets: **`APK_DEPLOY_HOST`**, **`APK_DEPLOY_USER`**, **`APK_DEPLOY_SSH_KEY`**
-   - Variables: **`HOME_DEPLOY_ENABLED`** = `true` (deploy job is skipped if unset)
-   - Variable: **`APK_DEPLOY_PATH`** (default `~/citizen-report`) — repo root on the Mac/host running Docker.
+**Optional release signing (recommended for upgrade continuity)**
+
+1. Generate a keystore once on your Mac (keep the `.keystore` file safe, never commit it):
+   ```bash
+   bash scripts/generate-android-keystore.sh
+   ```
+2. Add the 4 GitHub repo secrets it prints:
+   - **`ANDROID_KEYSTORE_BASE64`**, **`ANDROID_KEYSTORE_PASSWORD`**, **`ANDROID_KEY_ALIAS`**, **`ANDROID_KEY_PASSWORD`**
+   - *(If omitted, CI still builds a debug-signed preview APK.)*
+
+**Optional auto-deploy to your home server** (landing + `/dashboard/` + APK):
+
+- Secrets: **`APK_DEPLOY_HOST`**, **`APK_DEPLOY_USER`**, **`APK_DEPLOY_SSH_KEY`**
+- Variables: **`HOME_DEPLOY_ENABLED`** = `true` (deploy job is skipped if unset), **`APK_DEPLOY_PATH`** (default `~/citizen-report`)
 
 **Each release (single command)**
 
@@ -55,9 +62,7 @@ npm run release:site:github
 npm run release:apk:github
 ```
 
-Or: GitHub → **Actions** → **Publish home site** → **Run workflow** (toggle **build_apk** / **build_dashboard** / **deploy_to_site**).
-
-Pipeline: optional EAS preview build → `releases/android/` → optional `npm run build:dashboard-web` → **rsync** + `docker compose up -d --force-recreate citizen-report-gateway` when **`HOME_DEPLOY_ENABLED=true`**.
+Or: GitHub → **Actions** → **Publish home site** → **Run workflow** (or push a tag `android/*`).
 
 Without deploy: download artifacts **`android-preview-release`** and **`dashboard-web`**, then on the host:
 
@@ -65,6 +70,31 @@ Without deploy: download artifacts **`android-preview-release`** and **`dashboar
 node scripts/publish-android-apk.mjs path/to.apk
 # copy service/public/dashboard from artifact
 docker compose up -d --force-recreate citizen-report-gateway
+```
+
+## 2b. Local Mac build (Gradle — for testing before publishing)
+
+One-time prerequisites on macOS:
+
+```bash
+brew install --cask temurin@17
+# Plus Android SDK (via Android Studio → ~/Library/Android/sdk, or brew install --cask android-commandlinetools)
+```
+
+Build commands:
+
+```bash
+# Build APK only (output in mobile/android/app/build/outputs/apk/release/)
+npm run build:apk:local:test
+
+# Build APK and publish locally to releases/android/ (then restart gateway)
+npm run build:apk:local && docker compose restart citizen-report-gateway
+```
+
+To test against a local API instead of production, override `EXPO_PUBLIC_API_BASE_URL`:
+
+```bash
+EXPO_PUBLIC_API_BASE_URL=http://192.168.0.7:4000 npm run build:apk:local:test
 ```
 
 ## 3. Host the APK (Cloudflare Tunnel)

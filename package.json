@@ -20,6 +20,8 @@
     "format:write": "prettier --write .",
     "typecheck": "npm run typecheck -w service",
     "test": "npm run test -w service",
+    "build:apk:local": "bash scripts/build-android-apk-gradle.sh --publish",
+    "build:apk:local:test": "bash scripts/build-android-apk-gradle.sh",
     "release:apk": "bash scripts/release-preview-apk.sh",
     "release:apk:github": "gh workflow run android-preview-apk.yml -f deploy_to_site=true -f build_apk=true -f build_dashboard=false",
     "release:site:github": "gh workflow run android-preview-apk.yml -f deploy_to_site=true -f build_apk=true -f build_dashboard=true"
