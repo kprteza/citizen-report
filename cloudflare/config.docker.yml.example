@@ -1,0 +1,17 @@
+# Docker Compose tunnel config — copy to cloudflare/config.yml after setup-cloudflare-tunnel.sh --docker
+# Services resolve each other on the compose "internal" network.
+
+tunnel: REPLACE_WITH_TUNNEL_UUID
+credentials-file: /etc/cloudflared/credentials/REPLACE_WITH_TUNNEL_UUID.json
+
+ingress:
+  - hostname: api.citizen-report-japan.com
+    service: http://citizen-report-gateway:4000
+  - hostname: citizen-report-japan.com
+    service: http://citizen-report-gateway:4000
+  - hostname: www.citizen-report-japan.com
+    service: http://citizen-report-gateway:4000
+  # Optional: reverse-proxy a host OTA server or second compose service
+  # - hostname: updates.citizen-report-japan.com
+  #   service: http://host.docker.internal:3000
+  - service: http_status:404

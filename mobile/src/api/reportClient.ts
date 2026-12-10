@@ -110,6 +110,7 @@ export async function fetchReports(
   config: ReportClientConfig,
   filter: FetchReportsFilter = {},
   fetchImpl: typeof fetch = fetch,
+  signal?: AbortSignal,
 ): Promise<MapReport[]> {
   const params = new URLSearchParams();
   if (filter.issueType) params.set("issueType", filter.issueType);
@@ -118,7 +119,7 @@ export async function fetchReports(
   const qs = params.toString();
   const res = await fetchImpl(
     `${config.baseUrl}/api/v1/reports${qs ? `?${qs}` : ""}`,
-    { headers: { authorization: `Bearer ${config.token}` } },
+    { headers: { authorization: `Bearer ${config.token}` }, signal },
   );
   if (!res.ok) throw new Error(`Failed to load reports (${res.status})`);
   return (await res.json()) as MapReport[];
@@ -129,13 +130,14 @@ export async function fetchHeatMap(
   config: ReportClientConfig,
   filter: FetchHeatMapFilter,
   fetchImpl: typeof fetch = fetch,
+  signal?: AbortSignal,
 ): Promise<HeatMapCell[]> {
   const params = new URLSearchParams({ layer: filter.layer });
   if (filter.issueType) params.set("issueType", filter.issueType);
   if (filter.bbox) params.set("bbox", filter.bbox.join(","));
   const res = await fetchImpl(
     `${config.baseUrl}/api/v1/reports/heatmap?${params.toString()}`,
-    { headers: { authorization: `Bearer ${config.token}` } },
+    { headers: { authorization: `Bearer ${config.token}` }, signal },
   );
   if (!res.ok) throw new Error(`Failed to load heat map (${res.status})`);
   const body = (await res.json()) as { cells: HeatMapCell[] };

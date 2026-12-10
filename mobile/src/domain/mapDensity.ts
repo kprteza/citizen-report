@@ -327,3 +327,25 @@ export function heatCellsFromAggregates(
   const counts = new Map(aggregates.map((c) => [c.regionId, c.count]));
   return heatCellsForLayer(counts, layer, view);
 }
+
+/**
+ * Aggregates must match `displayLayer` region ids (macro / pref / muni).
+ * While a fetch is in flight, tier switches used to paint the wrong ids → empty or skewed fills.
+ */
+export function resolveHeatAggregatesForLayer(
+  displayLayer: HeatCellLayer,
+  heatState: { layer: HeatCellLayer; cells: HeatAggregateCell[] },
+  options: {
+    cacheKey: string;
+    cache: Map<string, HeatAggregateCell[]>;
+    reports: MapPoint[];
+    view: MapRegionView;
+  },
+): HeatAggregateCell[] {
+  if (heatState.layer === displayLayer && heatState.cells.length > 0) {
+    return heatState.cells;
+  }
+  const cached = options.cache.get(options.cacheKey);
+  if (cached) return cached;
+  return heatAggregatesFromReports(options.reports, options.view, displayLayer);
+}

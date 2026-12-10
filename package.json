@@ -19,7 +19,10 @@
     "format": "prettier --check .",
     "format:write": "prettier --write .",
     "typecheck": "npm run typecheck -w service",
-    "test": "npm run test -w service"
+    "test": "npm run test -w service",
+    "release:apk": "bash scripts/release-preview-apk.sh",
+    "release:apk:github": "gh workflow run android-preview-apk.yml -f deploy_to_site=true -f build_apk=true -f build_dashboard=false",
+    "release:site:github": "gh workflow run android-preview-apk.yml -f deploy_to_site=true -f build_apk=true -f build_dashboard=true"
   },
   "devDependencies": {
     "prettier": "^3.5.3"

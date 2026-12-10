@@ -1,0 +1,25 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  prefectureBorderLineRings,
+  prefectureFillEntries,
+} from "./prefectureDisplay";
+
+test("prefecture display bundle has fill and line LODs", () => {
+  const fills = prefectureFillEntries("national");
+  assert.ok(fills.length >= 47);
+  const lines = prefectureBorderLineRings("national");
+  assert.ok(lines.length > 50);
+  assert.ok(lines.length < 1200);
+  const detailVerts = lines.reduce((n, ring) => n + ring.length, 0);
+  assert.ok(detailVerts > 5000, "detail borders should keep enough vertices");
+  const first = lines[0];
+  assert.ok(first && first.length >= 2);
+});
+
+test("detail tier reuses full prefecture rings and has border lines", () => {
+  const fills = prefectureFillEntries("detail");
+  assert.equal(fills.length, 47);
+  const lines = prefectureBorderLineRings("detail");
+  assert.ok(lines.length > 100);
+});

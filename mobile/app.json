@@ -19,6 +19,7 @@
       }
     },
     "android": {
+      "usesCleartextTraffic": true,
       "package": "com.citizenreport.app",
       "adaptiveIcon": {
         "backgroundColor": "#0f172a"
@@ -49,6 +50,11 @@
       ],
       "expo-asset",
       "expo-font"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "78e14f35-d069-48fe-94da-fc9744ca001d"
+      }
+    }
   }
 }

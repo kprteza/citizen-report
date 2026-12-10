@@ -14,6 +14,8 @@ import type { HeatLayer } from "../../application/heatCounts.js";
 import { requireAuth, type AuthedRequest } from "./authMiddleware.js";
 import { logger } from "../../infrastructure/logging/logger.js";
 import { homePage, privacyPage } from "./publicPages.js";
+import { mountAppReleases } from "./appReleases.js";
+import { mountDashboardWeb } from "./dashboardWeb.js";
 
 const SERVICE_NAME = "citizen-report-api";
 const API_VERSION = "v1";
@@ -134,6 +136,7 @@ export function createHttpApp(deps: HttpDeps) {
 
   app.get("/", homePage);
   app.get("/privacy", privacyPage);
+  mountAppReleases(app);
 
   app.get("/api/v1/issue-types", (_req: Request, res: Response) => {
     res.json({
@@ -283,6 +286,8 @@ export function createHttpApp(deps: HttpDeps) {
       });
     },
   );
+
+  mountDashboardWeb(app);
 
   return app;
 }

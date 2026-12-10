@@ -1,14 +1,35 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  Animated,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
 import ReportMap from "../components/map/ReportMap";
+import { useHeatOverlayTransition } from "../hooks/useHeatOverlayTransition";
 import { mapLog } from "../components/map/mapDebug";
-import type { MapMarker, MapRegionView } from "../components/map/types";
+import type {
+  HeatCellView,
+  MapFocusTarget,
+  MapMarker,
+  MapRegionView,
+} from "../components/map/types";
 import { LayerSelector, type LayerValue } from "../components/LayerSelector";
 import { AdBanner } from "../components/AdBanner";
 import { useLocale } from "../i18n/LocaleProvider";
-import { fetchHeatMap, fetchReports, type MapReport } from "../api/reportClient";
+import { fetchHeatMap, fetchReports, type HeatMapCell, type MapReport } from "../api/reportClient";
 import { clientConfig } from "../config";
 import { reportError } from "../errors/reportError";
 import {
@@ -16,19 +37,29 @@ import {
   heatAggregatesFromReports,
   heatCellsFromAggregates,
   heatLayerForView,
+  resolveHeatAggregatesForLayer,
   nextHeatLayer,
   nextPinMode,
   type HeatCellLayer,
   PIN_MODE_ON_MAX_SQ_KM,
   viewportAreaSqKm,
 } from "../domain/mapDensity";
+import {
+  bboxContains,
+  bboxOfView,
+  paddedBboxOfView,
+  type Bbox,
+} from "../domain/mapViewportCache";
+import { hasPannedFromScope, mapBreadcrumbParts } from "../domain/mapBreadcrumb";
 import { savedRegionLabel } from "../regions/cities";
 import { formatView } from "../components/map/mapDebug";
-import { issueTypeDef } from "../domain/issueTypes";
+import { useIssueTypes } from "../domain/IssueTypesProvider";
+import { issueTypeDef, issueTypeLabel } from "../domain/issueTypes";
 import { JAPAN_NATIONAL } from "../regions/catalog";
 import { clampMapRegion, sanitizeMapRegion } from "../components/map/japanMapLimits";
 import {
   fitCoordinatesForMunicipality,
+  mapViewForHeatCell,
   mapViewForMunicipality,
 } from "../regions/boundaries";
 import type { SavedRegion } from "../regions/types";
@@ -65,17 +96,8 @@ function scopeViewForRegion(region: SavedRegion): {
   };
 }
 
-function bboxOf(view: MapRegionView): [number, number, number, number] {
-  return [
-    view.longitude - view.longitudeDelta / 2,
-    view.latitude - view.latitudeDelta / 2,
-    view.longitude + view.longitudeDelta / 2,
-    view.latitude + view.latitudeDelta / 2,
-  ];
-}
-
 function reportsInView(all: MapReport[], view: MapRegionView): MapReport[] {
-  const [minLng, minLat, maxLng, maxLat] = bboxOf(view);
+  const [minLng, minLat, maxLng, maxLat] = bboxOfView(view);
   return all.filter(
     (r) =>
       r.latitude >= minLat &&
@@ -85,17 +107,42 @@ function reportsInView(all: MapReport[], view: MapRegionView): MapReport[] {
   );
 }
 
+function isAbortError(err: unknown): boolean {
+  return err instanceof Error && err.name === "AbortError";
+}
+
+function formatObservedTime(iso: string | undefined, locale: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  try {
+    return d.toLocaleString(locale === "ja" ? "ja-JP" : "en-US", {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return d.toISOString().slice(0, 16).replace("T", " ");
+  }
+}
+
 export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
   const { t } = useTranslation();
   const { locale } = useLocale();
-  const { theme } = useTheme();
-  const styles = useMemo(() => createStyles(theme), [theme]);
+  const { defs } = useIssueTypes();
+  const { mode, theme } = useTheme();
+  const styles = useMemo(() => createStyles(theme, mode), [theme, mode]);
   const [scope, setScope] = useState<string>("national");
   const [layer, setLayer] = useState<LayerValue>("all");
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [focusTarget, setFocusTarget] = useState<MapFocusTarget | null>(null);
+  const [selectedMarker, setSelectedMarker] = useState<MapMarker | null>(null);
+  const focusSeqRef = useRef(0);
+  const chromeAnim = useRef(new Animated.Value(1)).current;
+  const chromeRestoreTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [scopeReports, setScopeReports] = useState<MapReport[]>([]);
   const [pinReports, setPinReports] = useState<MapReport[]>([]);
-  const [heatAgg, setHeatAgg] = useState<{ regionId: string; count: number }[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -106,62 +153,159 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     return scopeViewForRegion(region);
   }, [scope, regions]);
 
+  /** Camera recenters only when scope/region *data* changes — not when the regions array reloads. */
+  const scopeCameraKey = useMemo(() => {
+    if (scope === "national") return "national";
+    const region = regions.find((r) => r.id === scope);
+    if (!region) return `pending:${scope}`;
+    const code = region.cityCode ?? "";
+    return `${scope}:${region.latitude.toFixed(5)}:${region.longitude.toFixed(5)}:${code}:${region.source}`;
+  }, [scope, regions]);
+
   const [mapView, setMapView] = useState<MapRegionView>(scopeView.view);
   const [pinMode, setPinMode] = useState(false);
   const [heatLayer, setHeatLayer] = useState<HeatCellLayer>(() =>
     heatLayerForView(scopeView.view),
   );
-  const prevHeatLayerRef = useRef(heatLayer);
+  const [heatState, setHeatState] = useState<{
+    layer: HeatCellLayer;
+    cells: HeatMapCell[];
+  }>(() => ({ layer: heatLayerForView(scopeView.view), cells: [] }));
+
+  /** Nationwide cache for macro (9) and prefecture (47) counts, keyed by `${issueFilter}:${tier}`. */
+  const heatCacheRef = useRef<Map<string, HeatMapCell[]>>(new Map());
+  /** Last fetched padded bbox for municipality heat & street pins to skip redundant fetches on small pans. */
+  const muniCacheRef = useRef<{ filter: LayerValue; bbox: Bbox; cells: HeatMapCell[] } | null>(null);
+  const pinCacheRef = useRef<{ filter: LayerValue; bbox: Bbox } | null>(null);
 
   const displayHeatLayer = useMemo(
     () => effectiveHeatLayer(heatLayer, mapView),
     [heatLayer, mapView],
   );
 
-  useEffect(() => {
-    if (prevHeatLayerRef.current !== displayHeatLayer) {
-      setHeatAgg([]);
-      prevHeatLayerRef.current = displayHeatLayer;
-    }
-  }, [displayHeatLayer]);
+  const heatTierTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastScopeCameraKey = useRef<string | null>(null);
 
   useEffect(() => {
-    setMapView(scopeView.view);
+    if (scopeCameraKey.startsWith("pending:")) return;
+    if (lastScopeCameraKey.current === scopeCameraKey) return;
+    lastScopeCameraKey.current = scopeCameraKey;
     setPinMode(false);
+    setSelectedMarker(null);
     setHeatLayer(heatLayerForView(scopeView.view));
+    focusSeqRef.current += 1;
+    setFocusTarget({
+      view: scopeView.view,
+      key: focusSeqRef.current,
+      fitCoordinates: scopeView.fitCoordinates,
+    });
     mapLog("scope changed", { scope, areaSqKm: viewportAreaSqKm(scopeView.view).toFixed(0) });
-  }, [scopeView, scope]);
+  }, [scopeCameraKey, scope, scopeView]);
+
+  const flyToView = useCallback((next: MapRegionView) => {
+    const clamped = sanitizeMapRegion(clampMapRegion(next));
+    focusSeqRef.current += 1;
+    setFocusTarget({ view: clamped, key: focusSeqRef.current });
+    setSelectedMarker(null);
+  }, []);
+
+  const handleSelectCell = useCallback(
+    (cell: HeatCellView) => {
+      const next = mapViewForHeatCell(cell);
+      if (!next) return;
+      flyToView(next);
+      mapLog("heat cell drill-down", {
+        cellId: cell.id,
+        fromLayer: cell.layer,
+        areaSqKm: viewportAreaSqKm(next).toFixed(0),
+      });
+    },
+    [flyToView],
+  );
+
+  const handleSelectCluster = useCallback(
+    (expansionView: MapRegionView) => {
+      flyToView(expansionView);
+    },
+    [flyToView],
+  );
+
+  const handleRecenter = useCallback(() => {
+    flyToView(scopeView.view);
+  }, [flyToView, scopeView.view]);
+
+  const heatGestureHandlerRef = useRef<(active: boolean) => void>(() => {});
+  const mapPinchingRef = useRef(false);
+
+  const handleGestureStateChange = useCallback(
+    (active: boolean) => {
+      mapPinchingRef.current = active;
+      heatGestureHandlerRef.current(active);
+      if (!active) {
+        if (heatTierTimer.current) clearTimeout(heatTierTimer.current);
+        heatTierTimer.current = null;
+        setHeatLayer(nextHeatLayer(heatLayerRef.current, mapViewRef.current));
+        setPinMode((prev) => nextPinMode(prev, mapViewRef.current));
+      }
+      if (chromeRestoreTimer.current) {
+        clearTimeout(chromeRestoreTimer.current);
+        chromeRestoreTimer.current = null;
+      }
+      if (active) {
+        Animated.timing(chromeAnim, {
+          toValue: 0,
+          duration: 140,
+          useNativeDriver: true,
+        }).start();
+      } else {
+        chromeRestoreTimer.current = setTimeout(() => {
+          Animated.timing(chromeAnim, {
+            toValue: 1,
+            duration: 220,
+            useNativeDriver: true,
+          }).start();
+        }, 260);
+      }
+    },
+    [chromeAnim],
+  );
+
+  useEffect(
+    () => () => {
+      if (chromeRestoreTimer.current) clearTimeout(chromeRestoreTimer.current);
+    },
+    [],
+  );
 
   const handleMapViewChange = useCallback((next: MapRegionView) => {
     const clamped = sanitizeMapRegion(clampMapRegion(next));
     setMapView(clamped);
-    setPinMode((prev) => {
-      const nextMode = nextPinMode(prev, clamped);
-      if (nextMode !== prev) {
-        mapLog("pin mode toggle", {
-          pinMode: nextMode,
-          areaSqKm: viewportAreaSqKm(clamped).toFixed(1),
-        });
-      }
-      return nextMode;
-    });
-    setHeatLayer((prev) => {
-      const nextLayer = nextHeatLayer(prev, clamped);
-      if (nextLayer !== prev) {
-        mapLog("heat layer toggle", {
-          heatLayer: nextLayer,
-          areaSqKm: viewportAreaSqKm(clamped).toFixed(0),
-        });
-      }
-      return nextLayer;
-    });
+    if (mapPinchingRef.current) return;
+    if (heatTierTimer.current) clearTimeout(heatTierTimer.current);
+    heatTierTimer.current = setTimeout(() => {
+      heatTierTimer.current = null;
+      setPinMode((prev) => {
+        const nextMode = nextPinMode(prev, clamped);
+        if (nextMode !== prev) {
+          mapLog("pin mode toggle", {
+            pinMode: nextMode,
+            areaSqKm: viewportAreaSqKm(clamped).toFixed(1),
+          });
+        }
+        return nextMode;
+      });
+      setHeatLayer((prev) => {
+        const nextLayer = nextHeatLayer(prev, clamped);
+        if (nextLayer !== prev) {
+          mapLog("heat layer toggle", {
+            heatLayer: nextLayer,
+            areaSqKm: viewportAreaSqKm(clamped).toFixed(0),
+          });
+        }
+        return nextLayer;
+      });
+    }, 420);
   }, []);
-
-  useEffect(() => {
-    if (displayHeatLayer !== heatLayer) {
-      setHeatLayer(displayHeatLayer);
-    }
-  }, [displayHeatLayer, heatLayer]);
 
   const loadScope = useCallback(async () => {
     setLoading(true);
@@ -169,7 +313,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     try {
       const data = await fetchReports(clientConfig(deviceId ?? "dashboard"), {
         issueType: layer === "all" ? undefined : layer,
-        bbox: bboxOf(scopeView.view),
+        bbox: bboxOfView(scopeView.view),
         limit: 2000,
       });
       setScopeReports(data);
@@ -183,57 +327,102 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     }
   }, [deviceId, layer, scopeView, scope, t]);
 
-  const loadPins = useCallback(async () => {
-    if (!pinMode) {
-      setPinReports([]);
-      return;
-    }
-    try {
-      const data = await fetchReports(clientConfig(deviceId ?? "dashboard"), {
-        issueType: layer === "all" ? undefined : layer,
-        bbox: bboxOf(mapView),
-        limit: 500,
-      });
-      setPinReports(data);
-      mapLog("pin reports loaded", { count: data.length });
-    } catch (err) {
-      reportError(err, { area: "dashboard", action: "fetchPinReports", extra: { scope, layer } });
-      setPinReports([]);
-    }
-  }, [deviceId, layer, mapView, pinMode, scope]);
-
   useEffect(() => {
     void loadScope();
   }, [loadScope]);
 
+  // Clear padded viewport caches & pin selection when issue-type filter changes.
   useEffect(() => {
-    if (pinMode) {
-      setHeatAgg([]);
-      return;
+    muniCacheRef.current = null;
+    pinCacheRef.current = null;
+    setSelectedMarker(null);
+  }, [layer]);
+
+  useEffect(() => {
+    if (pinMode) return;
+
+    const issueType = layer === "all" ? undefined : layer;
+    const isNationwideTier = displayHeatLayer === "macro" || displayHeatLayer === "prefecture";
+    const cacheKey = `${layer}:${displayHeatLayer}`;
+
+    if (isNationwideTier) {
+      const cached = heatCacheRef.current.get(cacheKey);
+      if (cached) {
+        setHeatState((prev) =>
+          prev.layer === displayHeatLayer && prev.cells === cached
+            ? prev
+            : { layer: displayHeatLayer, cells: cached },
+        );
+        return;
+      }
+    } else {
+      const currentBbox = bboxOfView(mapView);
+      const muniCached = muniCacheRef.current;
+      if (
+        muniCached &&
+        muniCached.filter === layer &&
+        bboxContains(muniCached.bbox, currentBbox)
+      ) {
+        setHeatState((prev) =>
+          prev.layer === "municipality" && prev.cells === muniCached.cells
+            ? prev
+            : { layer: "municipality", cells: muniCached.cells },
+        );
+        return;
+      }
     }
+
+    const controller = new AbortController();
     let cancelled = false;
-    const debounceMs = displayHeatLayer === "municipality" ? 200 : 0;
+    const debounceMs = isNationwideTier ? 0 : 180;
+    const fetchBbox = isNationwideTier ? undefined : paddedBboxOfView(mapView, 1.5);
     const filteredReports =
       layer === "all"
         ? scopeReports
         : scopeReports.filter((r) => r.issueType === layer);
+
     const timer = setTimeout(() => {
       void (async () => {
         try {
-          const cells = await fetchHeatMap(clientConfig(deviceId ?? "dashboard"), {
-            layer: displayHeatLayer,
-            issueType: layer === "all" ? undefined : layer,
-            bbox: bboxOf(mapView),
-          });
+          const cells = await fetchHeatMap(
+            clientConfig(deviceId ?? "dashboard"),
+            {
+              layer: displayHeatLayer,
+              issueType,
+              bbox: fetchBbox,
+            },
+            fetch,
+            controller.signal,
+          );
           if (cancelled) return;
-          setHeatAgg(cells);
+          if (isNationwideTier) {
+            heatCacheRef.current.set(cacheKey, cells);
+          } else if (fetchBbox) {
+            muniCacheRef.current = { filter: layer, bbox: fetchBbox, cells };
+          }
+          setHeatState({ layer: displayHeatLayer, cells });
           mapLog("heat map loaded", {
             layer: displayHeatLayer,
             cells: cells.length,
             filter: layer,
           });
+
+          // Warm prefecture cache quietly when starting on macro for instant zoom-in.
+          const prefKey = `${layer}:prefecture`;
+          if (displayHeatLayer === "macro" && !heatCacheRef.current.has(prefKey)) {
+            void fetchHeatMap(
+              clientConfig(deviceId ?? "dashboard"),
+              { layer: "prefecture", issueType },
+              fetch,
+              controller.signal,
+            )
+              .then((prefCells) => {
+                if (!cancelled) heatCacheRef.current.set(prefKey, prefCells);
+              })
+              .catch(() => {});
+          }
         } catch (err) {
-          if (cancelled) return;
+          if (cancelled || isAbortError(err)) return;
           const status = err instanceof Error && /\(404\)/.test(err.message) ? 404 : 0;
           if (status === 404) {
             const fallback = heatAggregatesFromReports(
@@ -241,7 +430,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
               mapView,
               displayHeatLayer,
             );
-            setHeatAgg(fallback);
+            setHeatState({ layer: displayHeatLayer, cells: fallback });
             mapLog("heat map fallback (client)", {
               layer: displayHeatLayer,
               cells: fallback.length,
@@ -253,19 +442,70 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
             action: "fetchHeatMap",
             extra: { scope, layer },
           });
-          setHeatAgg([]);
         }
       })();
     }, debounceMs);
+
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      controller.abort();
     };
   }, [deviceId, displayHeatLayer, layer, mapView, pinMode, scope, scopeReports]);
 
   useEffect(() => {
-    void loadPins();
-  }, [loadPins]);
+    if (!pinMode) {
+      setPinReports([]);
+      setSelectedMarker(null);
+      pinCacheRef.current = null;
+      return;
+    }
+
+    const currentBbox = bboxOfView(mapView);
+    const cached = pinCacheRef.current;
+    if (cached && cached.filter === layer && bboxContains(cached.bbox, currentBbox)) {
+      return;
+    }
+
+    const controller = new AbortController();
+    let cancelled = false;
+    const fetchBbox = paddedBboxOfView(mapView, 1.6);
+
+    const timer = setTimeout(() => {
+      void (async () => {
+        try {
+          const data = await fetchReports(
+            clientConfig(deviceId ?? "dashboard"),
+            {
+              issueType: layer === "all" ? undefined : layer,
+              bbox: fetchBbox,
+              limit: 500,
+            },
+            fetch,
+            controller.signal,
+          );
+          if (cancelled) return;
+          pinCacheRef.current = { filter: layer, bbox: fetchBbox };
+          setPinReports(data);
+          mapLog("pin reports loaded", { count: data.length });
+        } catch (err) {
+          if (cancelled || isAbortError(err)) return;
+          reportError(err, {
+            area: "dashboard",
+            action: "fetchPinReports",
+            extra: { scope, layer },
+          });
+          setPinReports([]);
+        }
+      })();
+    }, 180);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [deviceId, layer, mapView, pinMode, scope]);
 
   const showPins = pinMode;
   const visibleReports = useMemo(
@@ -275,27 +515,55 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
 
   const markers = useMemo<MapMarker[]>(
     () =>
-      visibleReports.map((r) => ({
-        id: r.id,
-        issueType: r.issueType,
-        latitude: r.latitude,
-        longitude: r.longitude,
-        color: issueTypeDef(r.issueType).color,
-      })),
-    [visibleReports],
+      visibleReports.map((r) => {
+        const def = issueTypeDef(r.issueType, defs);
+        return {
+          id: r.id,
+          issueType: r.issueType,
+          latitude: r.latitude,
+          longitude: r.longitude,
+          color: def.color,
+          icon: def.icon,
+          note: r.note,
+          observedAt: r.observedAt ?? r.createdAt,
+        };
+      }),
+    [visibleReports, defs],
   );
 
-  const heatCells = useMemo(
-    () => (showPins ? [] : heatCellsFromAggregates(heatAgg, mapView, displayHeatLayer)),
-    [heatAgg, displayHeatLayer, mapView, showPins],
-  );
+  const heatCellsImmediate = useMemo((): HeatCellView[] => {
+    if (showPins) return [];
+    const filteredReports =
+      layer === "all"
+        ? scopeReports
+        : scopeReports.filter((r) => r.issueType === layer);
+    const cacheKey = `${layer}:${displayHeatLayer}`;
+    const aggregates = resolveHeatAggregatesForLayer(displayHeatLayer, heatState, {
+      cacheKey,
+      cache: heatCacheRef.current,
+      reports: filteredReports,
+      view: mapView,
+    });
+    return heatCellsFromAggregates(aggregates, mapView, displayHeatLayer);
+  }, [heatState, mapView, showPins, displayHeatLayer, layer, scopeReports]);
+
+  const heatOverlay = useHeatOverlayTransition(displayHeatLayer, heatCellsImmediate);
+  heatGestureHandlerRef.current = heatOverlay.onMapGestureChange;
+  const mapViewRef = useRef(mapView);
+  mapViewRef.current = mapView;
+  const heatLayerRef = useRef(heatLayer);
+  heatLayerRef.current = heatLayer;
+
+  /** Deferred camera only — heat has its own pinch freeze / tier mute. */
+  const mapOverlayView = useDeferredValue(mapView);
+  const mapShowPins = useDeferredValue(showPins);
 
   const showHeatLabels = true;
-  const heatMode = showPins ? "pins" : displayHeatLayer;
+  const heatMode = showPins ? "pins" : heatOverlay.overlayLayer;
 
   useEffect(() => {
     const area = viewportAreaSqKm(mapView);
-    const lit = heatCells.filter((c) => c.count > 0);
+    const lit = heatOverlay.overlayCells.filter((c) => c.count > 0);
     mapLog("dashboard map state", {
       showPins,
       heatMode,
@@ -309,87 +577,213 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
       reportsInScope: scopeReports.length,
       reportsInView: visibleReports.length,
       markers: markers.length,
-      heatCells: heatCells.length,
+      heatCells: heatOverlay.overlayCells.length,
       litCells: lit.length,
       ...formatView(mapView),
     });
-  }, [showPins, heatMode, showHeatLabels, mapView, scopeReports.length, visibleReports.length, markers.length, heatCells]);
+  }, [
+    showPins,
+    heatMode,
+    showHeatLabels,
+    mapView,
+    scopeReports.length,
+    visibleReports.length,
+    markers.length,
+    heatOverlay.overlayCells,
+  ]);
 
   const reportCountLabel = loading
     ? t("dashboard.loading")
     : t("dashboard.reportCount", { count: scopeReports.length });
 
+  const activeLayerDef = layer === "all" ? null : issueTypeDef(layer, defs);
   const layerLabel =
-    layer === "all" ? t("dashboard.allTypes") : t(`issueTypes.${layer}`);
-  const scopeLabel =
-    scope === "national"
-      ? t("dashboard.national")
-      : savedRegionLabel(
-          regions.find((r) => r.id === scope) ?? {
-            name: t("dashboard.national"),
-            latitude: JAPAN_NATIONAL.latitude,
-            longitude: JAPAN_NATIONAL.longitude,
-          },
-          locale,
-        );
+    layer === "all" ? t("dashboard.allTypes") : issueTypeLabel(activeLayerDef!, locale);
+
+  const breadcrumbText = useMemo(
+    () => mapBreadcrumbParts(mapView, heatMode, locale).join(" › "),
+    [mapView, heatMode, locale],
+  );
+  const tierLabel = t(`dashboard.tier.${heatMode}`);
+  const showRecenter = useMemo(
+    () => hasPannedFromScope(mapView, scopeView.view),
+    [mapView, scopeView.view],
+  );
+
+  const chromeOpacity = chromeAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.24, 1],
+  });
+  const topChromeTranslateY = chromeAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-5, 0],
+  });
+
+  const litHeatCells = heatOverlay.overlayCells.filter((c) => c.count > 0).length;
+  const showFloatingBottomCard = Boolean(
+    selectedMarker ||
+      error ||
+      (!loading &&
+        scopeReports.length === 0 &&
+        litHeatCells === 0 &&
+        !showPins),
+  );
 
   return (
     <View style={styles.root}>
-      <View style={styles.header}>
-        <Text style={styles.title}>{layerLabel}</Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.scopeRow}>
-          <ScopeTab
-            label={t("dashboard.national")}
-            active={scope === "national"}
-            onPress={() => setScope("national")}
-            styles={styles}
-          />
-          {regions.map((r) => (
-            <ScopeTab
-              key={r.id}
-              label={savedRegionLabel(r, locale)}
-              active={scope === r.id}
-              onPress={() => setScope(r.id)}
-              styles={styles}
-            />
-          ))}
-        </ScrollView>
-      </View>
-
-      <Text style={styles.modeHint}>
-        {showPins ? t("dashboard.pinMode") : t("dashboard.heatMode")}
-      </Text>
-
       <View style={styles.mapWrap}>
         <ReportMap
-          view={mapView}
+          view={mapOverlayView}
+          lodView={mapView}
           recenterView={scopeView.view}
           fitCoordinates={scopeView.fitCoordinates}
+          focusTarget={focusTarget}
           markers={markers}
-          heatCells={heatCells}
-          showPins={showPins}
+          heatCells={heatOverlay.overlayCells}
+          heatTier={heatOverlay.overlayLayer}
+          heatCrossfade={heatOverlay.crossfade}
+          showPins={mapShowPins}
           showHeatLabels={showHeatLabels}
+          selectedMarkerId={selectedMarker?.id ?? null}
+          onSelectMarker={setSelectedMarker}
+          onSelectCell={handleSelectCell}
+          onSelectCluster={handleSelectCluster}
+          onGestureStateChange={handleGestureStateChange}
           scopeKey={scope}
           onViewChange={handleMapViewChange}
         />
-        <TouchableOpacity
-          style={styles.layersBtn}
-          accessibilityLabel={t("dashboard.selectLayer")}
-          onPress={() => setSheetOpen(true)}
-        >
-          <Ionicons name="layers" size={22} color="#fff" />
-        </TouchableOpacity>
-      </View>
 
-      <View style={styles.infoCard}>
-        <View style={styles.infoTop}>
-          <Text style={styles.infoScope}>{scopeLabel}</Text>
-          <Text style={styles.infoCount}>{reportCountLabel}</Text>
-        </View>
-        {error ? (
-          <Text style={styles.infoError}>{error}</Text>
-        ) : !loading && scopeReports.length === 0 ? (
-          <Text style={styles.infoEmpty}>{t("dashboard.noReports")}</Text>
+        <Animated.View
+          pointerEvents="box-none"
+          style={[
+            styles.floatingTop,
+            {
+              opacity: chromeOpacity,
+              transform: [{ translateY: topChromeTranslateY }],
+            },
+          ]}
+        >
+          <View style={styles.topRow} pointerEvents="box-none">
+            <TouchableOpacity
+              style={styles.filterPill}
+              accessibilityLabel={t("dashboard.selectLayer")}
+              onPress={() => setSheetOpen(true)}
+            >
+              <View
+                style={[
+                  styles.filterDot,
+                  { backgroundColor: activeLayerDef?.color ?? theme.colors.primary },
+                ]}
+              >
+                <Ionicons
+                  name={(activeLayerDef?.icon ?? "layers") as never}
+                  size={13}
+                  color="#fff"
+                />
+              </View>
+              <Text style={styles.filterText} numberOfLines={1}>
+                {layerLabel}
+              </Text>
+              <Text style={styles.filterCount}>{reportCountLabel}</Text>
+              <Ionicons name="chevron-down" size={14} color={theme.colors.textMuted} />
+            </TouchableOpacity>
+          </View>
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.scopeRow}
+            contentContainerStyle={styles.scopeRowContent}
+          >
+            <ScopeTab
+              label={t("dashboard.national")}
+              active={scope === "national"}
+              onPress={() => setScope("national")}
+              styles={styles}
+            />
+            {regions.map((r) => (
+              <ScopeTab
+                key={r.id}
+                label={savedRegionLabel(r, locale)}
+                active={scope === r.id}
+                onPress={() => setScope(r.id)}
+                styles={styles}
+              />
+            ))}
+          </ScrollView>
+
+          <View style={styles.breadcrumbRow} pointerEvents="none">
+            <View style={styles.breadcrumbPill}>
+              <Ionicons
+                name={showPins ? "location" : "grid"}
+                size={12}
+                color={theme.colors.primary}
+              />
+              <Text style={styles.breadcrumbText} numberOfLines={1}>
+                {breadcrumbText}
+              </Text>
+              <Text style={styles.breadcrumbSep}>·</Text>
+              <Text style={styles.breadcrumbTier}>{tierLabel}</Text>
+            </View>
+          </View>
+        </Animated.View>
+
+        <Animated.View
+          pointerEvents="box-none"
+          style={[
+            styles.fabStack,
+            showFloatingBottomCard && styles.fabStackRaised,
+            { opacity: chromeOpacity },
+          ]}
+        >
+          {showRecenter ? (
+            <TouchableOpacity
+              style={styles.recenterBtn}
+              accessibilityLabel={t("dashboard.recenter")}
+              onPress={handleRecenter}
+            >
+              <Ionicons name="locate" size={20} color={theme.colors.text} />
+            </TouchableOpacity>
+          ) : null}
+          <TouchableOpacity
+            style={styles.layersBtn}
+            accessibilityLabel={t("dashboard.selectLayer")}
+            onPress={() => setSheetOpen(true)}
+          >
+            <Ionicons name="layers" size={22} color="#fff" />
+          </TouchableOpacity>
+        </Animated.View>
+
+        {showFloatingBottomCard ? (
+          <View style={styles.floatingCard}>
+            {selectedMarker ? (
+              <View style={styles.markerPreview}>
+                <View style={[styles.markerBadge, { backgroundColor: selectedMarker.color }]}>
+                  <Ionicons name={selectedMarker.icon as never} size={18} color="#fff" />
+                </View>
+                <View style={styles.markerMeta}>
+                  <Text style={styles.markerTitle}>
+                    {issueTypeLabel(issueTypeDef(selectedMarker.issueType, defs), locale)}
+                  </Text>
+                  <Text style={styles.markerSub} numberOfLines={2}>
+                    {formatObservedTime(selectedMarker.observedAt, locale)}
+                    {selectedMarker.note ? ` · ${selectedMarker.note}` : ""}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => setSelectedMarker(null)}
+                  accessibilityLabel={t("common.close")}
+                  hitSlop={8}
+                >
+                  <Ionicons name="close" size={20} color={theme.colors.textMuted} />
+                </TouchableOpacity>
+              </View>
+            ) : error ? (
+              <Text style={styles.infoError}>{error}</Text>
+            ) : (
+              <Text style={styles.infoEmpty}>{t("dashboard.noReports")}</Text>
+            )}
+          </View>
         ) : null}
       </View>
 
@@ -428,38 +822,150 @@ function ScopeTab({
   );
 }
 
-function createStyles(theme: { colors: Record<string, string>; spacing: (n: number) => number }) {
+function createStyles(
+  theme: { colors: Record<string, string>; spacing: (n: number) => number },
+  mode: "dark" | "light",
+) {
+  const glassBg = mode === "dark" ? "rgba(15, 23, 42, 0.86)" : "rgba(255, 255, 255, 0.92)";
+  const glassBorder = mode === "dark" ? "rgba(148, 163, 184, 0.22)" : "rgba(15, 23, 42, 0.12)";
   return StyleSheet.create({
-    root: { flex: 1, backgroundColor: theme.colors.bg },
-    header: { paddingHorizontal: theme.spacing(2), paddingTop: theme.spacing(1.5) },
-    title: { color: theme.colors.text, fontSize: 22, fontWeight: "800" },
-    scopeRow: { marginTop: theme.spacing(1) },
+    root: {
+      flex: 1,
+      backgroundColor: theme.colors.bg,
+      ...(Platform.OS === "web" ? { minHeight: 0 } : null),
+    },
+    mapWrap: {
+      flex: 1,
+      overflow: "hidden",
+      minHeight: 200,
+      ...(Platform.OS === "web"
+        ? { position: "relative", alignSelf: "stretch", width: "100%", minHeight: 0 }
+        : null),
+    },
+    floatingTop: {
+      position: "absolute",
+      top: 12,
+      left: 0,
+      right: 0,
+      zIndex: 1100,
+    },
+    topRow: {
+      paddingHorizontal: 14,
+      flexDirection: "row",
+      alignItems: "center",
+    },
+    filterPill: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      backgroundColor: glassBg,
+      borderColor: glassBorder,
+      borderWidth: 1,
+      borderRadius: 999,
+      paddingVertical: 7,
+      paddingLeft: 8,
+      paddingRight: 12,
+      maxWidth: "100%",
+      shadowColor: "#000",
+      shadowOpacity: 0.22,
+      shadowRadius: 8,
+      elevation: 4,
+    },
+    filterDot: {
+      width: 24,
+      height: 24,
+      borderRadius: 12,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    filterText: {
+      color: theme.colors.text,
+      fontSize: 14,
+      fontWeight: "800",
+      flexShrink: 1,
+    },
+    filterCount: {
+      color: theme.colors.primary,
+      fontSize: 12,
+      fontWeight: "800",
+    },
+    scopeRow: { marginTop: 8 },
+    scopeRowContent: { paddingHorizontal: 14 },
     scopeTab: {
       paddingVertical: 6,
-      paddingHorizontal: 14,
+      paddingHorizontal: 13,
       borderRadius: 999,
-      backgroundColor: theme.colors.surface,
+      backgroundColor: glassBg,
       marginRight: 8,
       borderWidth: 1,
-      borderColor: theme.colors.border,
+      borderColor: glassBorder,
+      shadowColor: "#000",
+      shadowOpacity: 0.16,
+      shadowRadius: 4,
+      elevation: 2,
     },
     scopeTabActive: { backgroundColor: theme.colors.primary, borderColor: theme.colors.primary },
-    scopeTabText: { color: theme.colors.textMuted, fontWeight: "700" },
+    scopeTabText: { color: theme.colors.text, fontSize: 12, fontWeight: "700" },
     scopeTabTextActive: { color: "#fff" },
-    modeHint: {
+    breadcrumbRow: {
+      marginTop: 8,
+      paddingHorizontal: 14,
+      alignItems: "flex-start",
+    },
+    breadcrumbPill: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 5,
+      backgroundColor: glassBg,
+      borderColor: glassBorder,
+      borderWidth: 1,
+      borderRadius: 999,
+      paddingVertical: 4,
+      paddingHorizontal: 10,
+    },
+    breadcrumbText: {
+      color: theme.colors.text,
+      fontSize: 11,
+      fontWeight: "700",
+    },
+    breadcrumbSep: {
       color: theme.colors.textMuted,
       fontSize: 11,
-      paddingHorizontal: theme.spacing(2),
-      marginTop: 4,
     },
-    mapWrap: { flex: 1, marginTop: theme.spacing(0.5), overflow: "hidden", minHeight: 200 },
-    layersBtn: {
+    breadcrumbTier: {
+      color: theme.colors.primary,
+      fontSize: 11,
+      fontWeight: "800",
+    },
+    fabStack: {
       position: "absolute",
-      right: 16,
+      right: 14,
       bottom: 16,
-      width: 52,
-      height: 52,
-      borderRadius: 26,
+      gap: 10,
+      alignItems: "center",
+      zIndex: 1200,
+    },
+    fabStackRaised: {
+      bottom: 92,
+    },
+    recenterBtn: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      backgroundColor: glassBg,
+      borderColor: glassBorder,
+      borderWidth: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      shadowColor: "#000",
+      shadowOpacity: 0.25,
+      shadowRadius: 6,
+      elevation: 4,
+    },
+    layersBtn: {
+      width: 50,
+      height: 50,
+      borderRadius: 25,
       backgroundColor: theme.colors.primary,
       alignItems: "center",
       justifyContent: "center",
@@ -467,18 +973,35 @@ function createStyles(theme: { colors: Record<string, string>; spacing: (n: numb
       shadowOpacity: 0.3,
       shadowRadius: 6,
       elevation: 4,
-      zIndex: 1200,
     },
-    infoCard: {
-      backgroundColor: theme.colors.surface,
-      borderTopColor: theme.colors.border,
-      borderTopWidth: 1,
-      padding: theme.spacing(2),
+    floatingCard: {
+      position: "absolute",
+      left: 14,
+      right: 14,
+      bottom: 16,
+      backgroundColor: glassBg,
+      borderColor: glassBorder,
+      borderWidth: 1,
+      borderRadius: 16,
+      padding: 14,
+      zIndex: 1150,
+      shadowColor: "#000",
+      shadowOpacity: 0.28,
+      shadowRadius: 10,
+      elevation: 6,
     },
-    infoTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-    infoScope: { color: theme.colors.text, fontSize: 16, fontWeight: "800" },
-    infoCount: { color: theme.colors.primary, fontSize: 15, fontWeight: "800" },
-    infoEmpty: { color: theme.colors.textMuted, fontStyle: "italic", marginTop: theme.spacing(1) },
-    infoError: { color: theme.colors.danger, marginTop: theme.spacing(1) },
+    infoEmpty: { color: theme.colors.textMuted, fontStyle: "italic", fontSize: 13 },
+    infoError: { color: theme.colors.danger, fontSize: 13, fontWeight: "600" },
+    markerPreview: { flexDirection: "row", alignItems: "center", gap: 12 },
+    markerBadge: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    markerMeta: { flex: 1 },
+    markerTitle: { color: theme.colors.text, fontSize: 15, fontWeight: "800" },
+    markerSub: { color: theme.colors.textMuted, fontSize: 12, marginTop: 2 },
   });
 }

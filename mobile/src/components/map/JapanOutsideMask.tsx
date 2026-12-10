@@ -1,20 +1,21 @@
+import { memo } from "react";
 import { Polygon } from "react-native-maps";
 import {
   OUTSIDE_MASK_COLOR,
   OUTSIDE_MASK_FILL_OPACITY,
   outsideJapanMaskRings,
 } from "./japanMapLimits";
+import { hexColorWithAlpha } from "./mapColors";
 
-const FILL = `${OUTSIDE_MASK_COLOR}${Math.round(OUTSIDE_MASK_FILL_OPACITY * 255)
-  .toString(16)
-  .padStart(2, "0")}`;
+const FILL = hexColorWithAlpha(OUTSIDE_MASK_COLOR, OUTSIDE_MASK_FILL_OPACITY);
+
+const MASK_RINGS = outsideJapanMaskRings();
 
 /** Dims map tiles outside the Japan geographic frame. */
-export default function JapanOutsideMask() {
-  const rings = outsideJapanMaskRings();
+function JapanOutsideMaskInner() {
   return (
     <>
-      {rings.map((ring, index) => (
+      {MASK_RINGS.map((ring, index) => (
         <Polygon
           key={`outside-japan-${index}`}
           coordinates={ring}
@@ -22,8 +23,12 @@ export default function JapanOutsideMask() {
           strokeColor="transparent"
           strokeWidth={0}
           tappable={false}
+          zIndex={30}
         />
       ))}
     </>
   );
 }
+
+const JapanOutsideMask = memo(JapanOutsideMaskInner);
+export default JapanOutsideMask;

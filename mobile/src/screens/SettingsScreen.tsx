@@ -25,7 +25,7 @@ import { useTheme } from "../theme";
 import { appVersion } from "../utils/appVersion";
 import { clearLocalData } from "../storage/clearLocalData";
 import { enqueueContact, flushContactQueue } from "../queue/flushContactQueue";
-import { clientConfig } from "../config";
+import { clientConfig, enableExternalDonations } from "../config";
 import { useDeviceId } from "../hooks/useDeviceId";
 
 interface Props {
@@ -48,6 +48,7 @@ export function SettingsScreen({
   const { theme, mode, setMode } = useTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
   const { tier, buyOneTime, buyMonthly, adsHidden } = useSupportTier();
+  const showExternalDonations = enableExternalDonations();
   const deviceId = useDeviceId();
   const [editing, setEditing] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -190,27 +191,33 @@ export function SettingsScreen({
           </View>
         </View>
 
-        <Text style={styles.sectionHead}>{t("settings.support")}</Text>
-        <View style={styles.card}>
-          {tier !== "none" ? <Text style={styles.activeSupport}>{t("settings.supportActive")}</Text> : null}
-          <SupportOption
-            styles={styles}
-            theme={theme}
-            icon="heart"
-            title={t("settings.supportOneTime")}
-            subtitle={t("settings.supportOneTimeDesc")}
-            onPress={() => void buyOneTime()}
-          />
-          <SupportOption
-            styles={styles}
-            theme={theme}
-            icon="calendar"
-            title={t("settings.supportMonthly")}
-            subtitle={t("settings.supportMonthlyDesc")}
-            onPress={() => void buyMonthly()}
-          />
-          <Text style={styles.devNote}>{t("settings.supportDevNote")}</Text>
-        </View>
+        {showExternalDonations ? (
+          <>
+            <Text style={styles.sectionHead}>{t("settings.support")}</Text>
+            <View style={styles.card}>
+              {tier !== "none" ? (
+                <Text style={styles.activeSupport}>{t("settings.supportActive")}</Text>
+              ) : null}
+              <SupportOption
+                styles={styles}
+                theme={theme}
+                icon="heart"
+                title={t("settings.supportOneTime")}
+                subtitle={t("settings.supportOneTimeDesc")}
+                onPress={() => void buyOneTime()}
+              />
+              <SupportOption
+                styles={styles}
+                theme={theme}
+                icon="calendar"
+                title={t("settings.supportMonthly")}
+                subtitle={t("settings.supportMonthlyDesc")}
+                onPress={() => void buyMonthly()}
+              />
+              <Text style={styles.devNote}>{t("settings.supportDevNote")}</Text>
+            </View>
+          </>
+        ) : null}
 
         <Text style={styles.sectionHead}>{t("settings.appSettings")}</Text>
         <View style={styles.card}>

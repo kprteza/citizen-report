@@ -1,4 +1,5 @@
 import { buildContainer } from "./composition/container.js";
+import { dashboardDistConfigured } from "./interfaces/http/dashboardWeb.js";
 import { logger } from "./infrastructure/logging/logger.js";
 
 const PORT = Number(process.env.SERVICE_PORT ?? 4000);
@@ -13,6 +14,7 @@ async function main() {
     process.env.REPORT_BACKEND ?? (process.env.DATABASE_URL ? "postgres" : "memory");
 
   const server = container.app.listen(PORT, () => {
+    const dashboardReady = dashboardDistConfigured();
     logger.startup("listening", {
       port: PORT,
       localUrl: `http://localhost:${PORT}`,
@@ -20,6 +22,9 @@ async function main() {
       reportBackend: backend,
       healthPath: "/health",
       apiHealthPath: "/api/v1/health",
+      dashboardPath: dashboardReady
+        ? "/dashboard/"
+        : "unavailable (build: cd mobile && npm run build:dashboard-web)",
     });
   });
 

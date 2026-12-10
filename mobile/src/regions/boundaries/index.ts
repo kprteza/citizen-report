@@ -163,6 +163,61 @@ export function mapViewForMunicipality(lgCode: string): MapRegionView | undefine
   return shape ? mapViewForBoundary(shape) : undefined;
 }
 
+/**
+ * Target camera view when the user taps a heat polygon or count badge to drill down:
+ * - macro -> prefecture view over its mainland prefectures
+ * - prefecture -> municipality view centered on its mainland centroid
+ * - municipality -> street/pin view centered on the municipality
+ */
+export function mapViewForHeatCell(cell: {
+  id: string;
+  layer: "macro" | "prefecture" | "municipality";
+}): MapRegionView | undefined {
+  if (cell.layer === "macro") {
+    const macro = getMacroRegion(cell.id);
+    if (!macro) return undefined;
+    const coords = macro.prefectureCodes
+      .map((code) => JAPAN_PREFECTURES.find((p) => p.code === code))
+      .filter((p): p is (typeof JAPAN_PREFECTURES)[number] => Boolean(p));
+    if (coords.length === 0) return undefined;
+    const lats = coords.map((p) => p.latitude);
+    const lngs = coords.map((p) => p.longitude);
+    const latitude = (Math.min(...lats) + Math.max(...lats)) / 2;
+    const longitude = (Math.min(...lngs) + Math.max(...lngs)) / 2;
+    const latitudeDelta = Math.min(5.2, Math.max(2.4, (Math.max(...lats) - Math.min(...lats)) * 1.45 + 0.9));
+    const longitudeDelta = Math.min(5.2, Math.max(2.4, (Math.max(...lngs) - Math.min(...lngs)) * 1.45 + 0.9));
+    return { latitude, longitude, latitudeDelta, longitudeDelta };
+  }
+
+  if (cell.layer === "prefecture") {
+    const shape = getPrefectureBoundary(cell.id);
+    if (!shape) return undefined;
+    const view = mapViewForBoundary(shape, 1.12);
+    // Avoid remote island bboxes (Tokyo/Ogasawara, Okinawa, Kagoshima, Hokkaido) zooming out too far.
+    if (view.latitudeDelta > 1.8 || view.longitudeDelta > 1.8) {
+      const center = boundaryLabel(shape);
+      return {
+        latitude: center.latitude,
+        longitude: center.longitude,
+        latitudeDelta: 1.15,
+        longitudeDelta: 1.15,
+      };
+    }
+    return view;
+  }
+
+  const shape = getMunicipalityBoundary(cell.id);
+  if (!shape) return undefined;
+  const center = boundaryLabel(shape);
+  const view = mapViewForBoundary(shape, 1.05);
+  return {
+    latitude: center.latitude,
+    longitude: center.longitude,
+    latitudeDelta: Math.min(view.latitudeDelta, 0.072),
+    longitudeDelta: Math.min(view.longitudeDelta, 0.072),
+  };
+}
+
 export function fitCoordinatesForMunicipality(lgCode: string): MapCoordinate[] | undefined {
   const shape = getMunicipalityBoundary(lgCode);
   return shape ? shapeToCoordinates(shape) : undefined;

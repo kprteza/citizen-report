@@ -1,31 +1,38 @@
-# Mobile API stack: Postgres + citizen-report-gateway
-#   docker compose up --build
+# Stack: Postgres + API gateway (+ optional Cloudflare Tunnel)
 #
-# Mobile: EXPO_PUBLIC_API_BASE_URL=http://localhost:4000
-# Production: https://api.citizen-report-japan.com (Cloudflare tunnel → :4000)
-# Check DB: docker compose exec postgres psql -U citizen -d citizen_report -c "SELECT COUNT(*) FROM reports;"
-# Re-seed:    npm run db:seed -- --force
+#   docker compose up -d --build
+#   docker compose --profile tunnel up -d --build   # expose HTTPS via cloudflared
+#
+# Local API: http://127.0.0.1:4000 (localhost only — not LAN-wide)
+# Production: tunnel → citizen-report-gateway:4000 on the internal network
 
 services:
   postgres:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: citizen
-      POSTGRES_PASSWORD: citizen
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-citizen}
       POSTGRES_DB: citizen_report
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./service/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U citizen -d citizen_report"]
       interval: 5s
       timeout: 5s
       retries: 5
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+    networks:
+      - internal
 
   citizen-report-gateway:
-    container_name: citizen-report-gateway
     build:
       context: .
       dockerfile: service/Dockerfile
@@ -34,16 +41,69 @@ services:
         required: false
     environment:
       SERVICE_PORT: "4000"
-      PUBLIC_API_URL: "https://api.citizen-report-japan.com"
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-https://api.citizen-report-japan.com}
       REPORT_BACKEND: postgres
-      DATABASE_URL: postgres://citizen:citizen@postgres:5432/citizen_report
-      API_TOKENS: dev-mobile-token:dev-mobile-app
-      SEED_IF_EMPTY: "1"
+      DATABASE_URL: postgres://citizen:${POSTGRES_PASSWORD:-citizen}@postgres:5432/citizen_report
+      API_TOKENS: ${API_TOKENS:-dev-mobile-token:dev-mobile-app}
+      SEED_IF_EMPTY: ${SEED_IF_EMPTY:-1}
+      RELEASES_DIR: /releases
+      DASHBOARD_DIST_DIR: /dashboard
+    volumes:
+      - ./releases:/releases:ro
+      - ./service/public/dashboard:/dashboard:ro
     ports:
-      - "4000:4000"
+      - "127.0.0.1:4000:4000"
     depends_on:
       postgres:
         condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+    networks:
+      - internal
+
+  cloudflared:
+    profiles: ["tunnel"]
+    image: cloudflare/cloudflared:2024.12.2
+    restart: unless-stopped
+    # Prefer CLOUDFLARE_TUNNEL_TOKEN in .env.docker (no credentials file on disk).
+    # Otherwise mount cloudflare/config.yml + cloudflare/credentials/ (see setup script --docker).
+    command:
+      - tunnel
+      - --config
+      - /etc/cloudflared/config.yml
+      - run
+    volumes:
+      - ./cloudflare/config.yml:/etc/cloudflared/config.yml:ro
+      - ./cloudflare/credentials:/etc/cloudflared/credentials:ro
+    depends_on:
+      citizen-report-gateway:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=32m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+    networks:
+      - internal
+
+networks:
+  internal:
+    driver: bridge
 
 volumes:
   pgdata:

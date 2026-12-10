@@ -65,6 +65,13 @@
     "layers": "レイヤー",
     "heatMode": "密度グリッド — ピンチで拡大するとピン表示",
     "pinMode": "ピン表示 — 拡大中",
+    "recenter": "元の位置に戻す",
+    "tier": {
+      "macro": "地方",
+      "prefecture": "都道府県",
+      "municipality": "市区町村",
+      "pins": "ピン"
+    },
     "mapLoading": "地図を読み込み中…",
     "density": {
       "zero": "0",
@@ -164,5 +171,25 @@
     "close": "閉じる",
     "back": "戻る",
     "cancel": "キャンセル"
+  },
+  "website": {
+    "navHome": "ホーム",
+    "navMap": "ライブマップ",
+    "navPrivacy": "プライバシー",
+    "heroTitle": "地域の通報をひと目で",
+    "heroSubtitle": "日本向け匿名市民通報 — 不法投棄、騒音、暴走族、クマ目撃など。",
+    "ctaMap": "ライブマップを開く",
+    "ctaReport": "アプリで通報",
+    "featureAnonTitle": "匿名設計",
+    "featureAnonBody": "アカウント不要。重複防止のため端末ごとの識別子のみを使用します。",
+    "featureMapTitle": "アプリと同じマップ",
+    "featureMapBody": "ライブダッシュボードはモバイル版と同じヒートマップ・階層・データです。",
+    "featureBotTitle": "X での相関投稿",
+    "featureBotBody": "通報が集まると、公式ボットが地図を投稿し、警察広報アカウントをメンションすることがあります。",
+    "downloadTitle": "Android アプリ",
+    "downloadBody": "プレビュー APK の配布準備ができ次第ここから入手できます。今すぐはウェブマップをご利用ください。",
+    "downloadButton": "Android APK をダウンロード",
+    "downloadPending": "APK 準備中 — 上のライブマップをご利用ください。",
+    "footerApi": "API 状態"
   }
 }

@@ -15,8 +15,9 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT_DIR = join(ROOT, "src/regions/boundaries");
 const MUNI_DIR = join(OUT_DIR, "municipalities");
 
+/** s0001 ≈ 0.1% simplify — sharper coastlines than s0010 for national map borders. */
 const PREF_GEOJSON =
-  "https://raw.githubusercontent.com/smartnews-smri/japan-topography/main/data/municipality/geojson/s0010/prefectures.json";
+  "https://raw.githubusercontent.com/smartnews-smri/japan-topography/main/data/municipality/geojson/s0001/prefectures.json";
 const NIIYZ_BASE =
   "https://raw.githubusercontent.com/niiyz/JapanCityGeoJson/master/geojson";
 
@@ -70,16 +71,54 @@ const PREFECTURES = [
   { num: "47", code: "okinawa", nameJa: "沖縄県" },
 ];
 
-/** Max vertices per ring in the mobile bundle (full source used when smaller). */
-const MAX_RING_POINTS = 120;
+/** Municipality rings — capped for bundle size. */
+const MUNI_MAX_RING_POINTS = 120;
+/** Prefecture rings — higher cap; used for border linework at all zoom levels. */
+const PREF_MAX_RING_POINTS = 480;
+const PREF_RING_EPSILON = 0.0008;
 const FETCH_CONCURRENCY = 24;
 
 function round(n) {
   return Math.round(n * 1e6) / 1e6;
 }
 
-function decimateRing(ring, maxPoints = MAX_RING_POINTS) {
-  if (ring.length <= maxPoints) return ring;
+function perpDistance2d(p, a, b) {
+  const x = p[1];
+  const y = p[0];
+  const x1 = a[1];
+  const y1 = a[0];
+  const x2 = b[1];
+  const y2 = b[0];
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  if (dx === 0 && dy === 0) return Math.hypot(x - x1, y - y1);
+  const t = ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy);
+  const c = Math.max(0, Math.min(1, t));
+  return Math.hypot(x - (x1 + c * dx), y - (y1 + c * dy));
+}
+
+function simplifyRing(ring, epsilon) {
+  if (epsilon <= 0 || ring.length <= 3) return ring;
+  let dmax = 0;
+  let index = 0;
+  const end = ring.length - 1;
+  for (let i = 1; i < end; i++) {
+    const d = perpDistance2d(ring[i], ring[0], ring[end]);
+    if (d > dmax) {
+      index = i;
+      dmax = d;
+    }
+  }
+  if (dmax > epsilon) {
+    const left = simplifyRing(ring.slice(0, index + 1), epsilon);
+    const right = simplifyRing(ring.slice(index), epsilon);
+    return [...left.slice(0, -1), ...right];
+  }
+  return [ring[0], ring[end]];
+}
+
+function decimateRing(ring, maxPoints) {
+  if (!maxPoints || ring.length <= maxPoints) return ring;
   const out = [];
   const step = (ring.length - 1) / (maxPoints - 1);
   for (let i = 0; i < maxPoints; i++) {
@@ -116,18 +155,19 @@ function mergeBboxes(boxes) {
   return [round(minLat), round(minLng), round(maxLat), round(maxLng)];
 }
 
-function compactRing(lngLatRing) {
-  const ring = lngLatRing.map(([lng, lat]) => [round(lat), round(lng)]);
-  return decimateRing(ring);
+function compactRing(lngLatRing, maxPoints = MUNI_MAX_RING_POINTS, epsilon = 0) {
+  let ring = lngLatRing.map(([lng, lat]) => [round(lat), round(lng)]);
+  if (epsilon > 0) ring = simplifyRing(ring, epsilon);
+  return decimateRing(ring, maxPoints);
 }
 
-function ringsFromGeometry(geometry) {
+function ringsFromGeometry(geometry, maxPoints = MUNI_MAX_RING_POINTS, epsilon = 0) {
   const rings = [];
   if (geometry.type === "Polygon") {
-    rings.push(compactRing(geometry.coordinates[0]));
+    rings.push(compactRing(geometry.coordinates[0], maxPoints, epsilon));
   } else if (geometry.type === "MultiPolygon") {
     for (const poly of geometry.coordinates) {
-      rings.push(compactRing(poly[0]));
+      rings.push(compactRing(poly[0], maxPoints, epsilon));
     }
   }
   return rings;
@@ -177,10 +217,20 @@ const prefectureOut = {};
 for (const feature of prefCollection.features) {
   const pref = PREFECTURES.find((p) => p.nameJa === feature.properties?.N03_001);
   if (!pref) continue;
-  prefectureOut[pref.code] = shapeFromRings(ringsFromGeometry(feature.geometry));
+  prefectureOut[pref.code] = shapeFromRings(
+    ringsFromGeometry(feature.geometry, PREF_MAX_RING_POINTS, PREF_RING_EPSILON),
+  );
 }
 writeFileSync(join(OUT_DIR, "prefectures.generated.json"), JSON.stringify(prefectureOut));
 console.log(`  ${Object.keys(prefectureOut).length} prefectures`);
+
+console.log("Prefecture display LOD + border linework…");
+await import("./build-prefecture-display.mjs");
+
+if (process.env.CITIZEN_BUILD_PREF_ONLY === "1") {
+  console.log("Prefecture-only build complete.");
+  process.exit(0);
+}
 
 /** Designated cities (政令市) — GeoJSON is ward-level; merge wards into one shape. */
 const MULTI_WARD_PREFIXES = {
@@ -270,12 +320,16 @@ const manifest = {
   municipalityCount: fetched,
   missingMunicipalities: missing,
   missingCodes,
-  maxRingPoints: MAX_RING_POINTS,
+  muniMaxRingPoints: MUNI_MAX_RING_POINTS,
+  prefMaxRingPoints: PREF_MAX_RING_POINTS,
+  prefectureGeojson: "s0001",
   regenerate: "npm run build:boundaries",
 };
 
 writeFileSync(join(OUT_DIR, "manifest.json"), JSON.stringify(manifest, null, 2));
-console.log(`  ${fetched} municipalities (${missing} missing), max ${MAX_RING_POINTS} pts/ring`);
+console.log(
+  `  ${fetched} municipalities (${missing} missing), max ${MUNI_MAX_RING_POINTS} pts/ring`,
+);
 if (missingCodes.length) {
   console.log(`  missing lgCodes: ${missingCodes.join(", ")}`);
 }

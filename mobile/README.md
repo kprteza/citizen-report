@@ -49,5 +49,6 @@ Set in `mobile/.env` (see `.env.docker.example` at repo root for reference):
 | `EXPO_PUBLIC_API_BASE_URL` | `https://api.citizen-report-japan.com` | Mobile API (Cloudflare Tunnel; use LAN IP for same-Wi‑Fi dev only) |
 | `EXPO_PUBLIC_API_TOKEN` | `dev-mobile-token` | Must match `API_TOKENS` in the service |
 
-See `docs/HOME_HOSTING.md` for domain + Tunnel setup.
+See `docs/HOME_HOSTING.md` for domain + Tunnel setup.  
+See `docs/DISTRIBUTION.md` for EAS APK/AAB builds, OTA updates, and Play vs sideload env flags.
 

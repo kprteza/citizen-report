@@ -66,6 +66,13 @@
     "layers": "Layers",
     "heatMode": "Density grid — pinch to zoom in for pins",
     "pinMode": "Pin view — zoomed in",
+    "recenter": "Recenter map",
+    "tier": {
+      "macro": "Regions",
+      "prefecture": "Prefectures",
+      "municipality": "Cities",
+      "pins": "Pins"
+    },
     "mapLoading": "Loading map…",
     "density": {
       "zero": "0",
@@ -165,5 +172,25 @@
     "close": "Close",
     "back": "Back",
     "cancel": "Cancel"
+  },
+  "website": {
+    "navHome": "Home",
+    "navMap": "Live map",
+    "navPrivacy": "Privacy",
+    "heroTitle": "See what your community is reporting",
+    "heroSubtitle": "Anonymous civic reports for Japan — illegal dumping, noise, biker gangs, bear sightings, and more.",
+    "ctaMap": "Open live map",
+    "ctaReport": "Report in the app",
+    "featureAnonTitle": "Anonymous by design",
+    "featureAnonBody": "No account required. Only a per-device id prevents duplicate spam.",
+    "featureMapTitle": "Same map as the app",
+    "featureMapBody": "The live dashboard uses the identical heat map, tiers, and data as Citizen Report on mobile.",
+    "featureBotTitle": "Correlated posts on X",
+    "featureBotBody": "When reports cluster, our bot may publish a map and mention the local police PR account.",
+    "downloadTitle": "Get the Android app",
+    "downloadBody": "Install the preview APK when available, or use the web map on any device.",
+    "downloadButton": "Download Android APK",
+    "downloadPending": "APK coming soon — use the live map above today.",
+    "footerApi": "API status"
   }
 }

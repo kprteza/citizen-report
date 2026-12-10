@@ -1,0 +1,151 @@
+# Build preview APK (+ optional dashboard export) and deploy to the home Docker host.
+#
+# One-time setup:
+#   1. expo.dev → Access tokens → GitHub secret EXPO_TOKEN
+#   2. First Android keystore (once, interactive): cd mobile && npm run eas -- build -p android --profile preview --wait
+#   3. Deploy: secrets APK_DEPLOY_HOST, APK_DEPLOY_USER, APK_DEPLOY_SSH_KEY
+#      Variable APK_DEPLOY_PATH (default ~/citizen-report)
+#      Variable HOME_DEPLOY_ENABLED=true (without this, deploy job is skipped)
+#
+# Run: npm run release:site:github
+# Or:  gh workflow run android-preview-apk.yml -f deploy_to_site=true
+
+name: Publish home site
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy_to_site:
+        description: Rsync dashboard + APK to home server and recreate gateway
+        type: boolean
+        default: true
+      build_dashboard:
+        description: Export /dashboard/ static bundle
+        type: boolean
+        default: true
+      build_apk:
+        description: EAS Android preview APK
+        type: boolean
+        default: true
+  push:
+    tags:
+      - "android/*"
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    name: EAS preview APK
+    if: github.event_name == 'push' || inputs.build_apk != false
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Require EXPO_TOKEN
+        run: |
+          if [ -z "${{ secrets.EXPO_TOKEN }}" ]; then
+            echo "::error::Add repository secret EXPO_TOKEN (expo.dev → Access tokens)."
+            exit 1
+          fi
+
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: npm ci
+
+      - name: EAS build (preview APK)
+        working-directory: mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if ! npm run eas -- build -p android --profile preview --non-interactive --wait; then
+            echo "::error::If this is the first Android build, create the keystore once interactively:"
+            echo "  cd mobile && npm run eas -- build -p android --profile preview --wait"
+            exit 1
+          fi
+
+      - name: Download APK and write releases/android
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          node scripts/eas-fetch-latest-android-apk.mjs --out /tmp/app.apk --github-env
+          node scripts/publish-android-apk.mjs /tmp/app.apk \
+            --version "$EAS_APP_VERSION" \
+            --code "$EAS_APP_BUILD_VERSION"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-preview-release
+          path: releases/android/
+          retention-days: 30
+
+  build-dashboard:
+    name: Dashboard web export
+    if: github.event_name == 'push' || inputs.build_dashboard != false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: npm ci
+
+      - name: Export dashboard
+        working-directory: mobile
+        run: npm run build:dashboard-web
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-web
+          path: service/public/dashboard/
+          retention-days: 14
+
+  deploy:
+    name: Deploy to home host
+    needs: [build-apk, build-dashboard]
+    if: |
+      always() &&
+      needs.build-apk.result != 'failure' &&
+      needs.build-dashboard.result != 'failure' &&
+      vars.HOME_DEPLOY_ENABLED == 'true' &&
+      (
+        (github.event_name == 'workflow_dispatch' && inputs.deploy_to_site) ||
+        (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/android/'))
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        if: needs.build-apk.result == 'success'
+        with:
+          name: android-preview-release
+          path: releases/android
+
+      - uses: actions/download-artifact@v4
+        if: needs.build-dashboard.result == 'success'
+        with:
+          name: dashboard-web
+          path: service/public/dashboard
+
+      - name: Rsync and recreate gateway
+        env:
+          APK_DEPLOY_HOST: ${{ secrets.APK_DEPLOY_HOST }}
+          APK_DEPLOY_USER: ${{ secrets.APK_DEPLOY_USER }}
+          APK_DEPLOY_SSH_KEY: ${{ secrets.APK_DEPLOY_SSH_KEY }}
+          APK_DEPLOY_PATH: ${{ vars.APK_DEPLOY_PATH || '~/citizen-report' }}
+        run: bash scripts/deploy-home-site.sh

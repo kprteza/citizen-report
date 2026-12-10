@@ -1,100 +1,135 @@
 import { memo, useMemo } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { Polygon, Marker } from "react-native-maps";
-import {
-  boundaryLabel,
-  boundaryRings,
-  getMacroBoundary,
-  getMunicipalityBoundary,
-  getPrefectureBoundary,
-  macroLabelCoordinate,
-} from "../../regions/boundaries";
-import type { HeatCellView } from "./types";
-
-const FILL_OPACITY = "85";
+import { macroLabelCoordinate } from "../../regions/boundaries";
+import type { PrefectureDisplayLod } from "../../regions/boundaries/prefectureDisplay";
+import { buildHeatPolygonParts } from "./heatMapPolygons";
+import { heatCrossfadeWeights, type HeatTierCrossfade } from "./heatCrossfade";
+import { geometryLodForHeatLayer, heatPolygonStroke } from "./mapBorderRender";
+import type { HeatDisplayLayer } from "./mapBorderRender";
+import type { HeatCellView, MapRegionView } from "./types";
+import { heatCellFillColor } from "./heatFillStyle";
 
 interface Props {
+  view: MapRegionView;
+  geometryLod: PrefectureDisplayLod;
+  heatLayer: HeatDisplayLayer;
   cells: HeatCellView[];
+  heatCrossfade?: HeatTierCrossfade | null;
   showLabels?: boolean;
+  onSelectCell?: (cell: HeatCellView) => void;
 }
 
-function fillColor(hex: string): string {
-  return hex.length === 7 ? `${hex}${FILL_OPACITY}` : hex;
-}
+function renderHeatParts(
+  parts: ReturnType<typeof buildHeatPolygonParts>,
+  view: MapRegionView,
+  heatLayer: HeatDisplayLayer,
+  fillOpacity: number,
+  onSelectCell: Props["onSelectCell"],
+  labelKeyPrefix: string,
+  showLabels: boolean,
+  macroLabeled: Set<string>,
+) {
+  const polygons = parts.flatMap((entry) => {
+    const isLit = entry.cell.count > 0;
+    const fillColor = heatCellFillColor(entry.cell, isLit, fillOpacity);
+    const stroke = heatPolygonStroke(entry.cell, view, isLit, heatLayer);
+    return entry.rings.map((ring, ringIndex) => (
+      <Polygon
+        key={`${labelKeyPrefix}${entry.cell.id}-${entry.partId}-${ringIndex}`}
+        coordinates={ring}
+        fillColor={fillColor}
+        strokeColor={stroke.color}
+        strokeWidth={stroke.width}
+        tappable={Boolean(onSelectCell) && fillOpacity > 0.35}
+        onPress={onSelectCell ? () => onSelectCell(entry.cell) : undefined}
+      />
+    ));
+  });
 
-function HeatMapOverlayInner({ cells, showLabels = true }: Props) {
-  const rendered = useMemo(
-    () =>
-      cells.flatMap((cell) => {
-        if (cell.layer === "macro") {
-          return getMacroBoundary(cell.id).map((shape) => ({
-            cell,
-            partId: shape.partId,
-            rings: boundaryRings(shape),
-            label: boundaryLabel(shape),
-          }));
-        }
-        const shape =
-          cell.layer === "prefecture"
-            ? getPrefectureBoundary(cell.id)
-            : getMunicipalityBoundary(cell.id);
-        if (!shape) return [];
+  const labels = !showLabels
+    ? []
+    : parts.flatMap((entry) => {
+        if (entry.cell.count <= 0 || fillOpacity < 0.5) return [];
+        const coordinate =
+          entry.cell.layer === "macro"
+            ? macroLabeled.has(entry.cell.id)
+              ? undefined
+              : (macroLabeled.add(entry.cell.id),
+                macroLabelCoordinate(entry.cell.id))
+            : entry.label;
+        if (!coordinate) return [];
         return [
-          {
-            cell,
-            partId: cell.id,
-            rings: boundaryRings(shape),
-            label: boundaryLabel(shape),
-          },
+          <Marker
+            key={`${labelKeyPrefix}${entry.cell.id}-label`}
+            coordinate={coordinate}
+            tracksViewChanges={false}
+            anchor={{ x: 0.5, y: 0.5 }}
+            onPress={onSelectCell ? () => onSelectCell(entry.cell) : undefined}
+          >
+            <View style={[styles.labelWrap, { borderColor: entry.cell.color, opacity: fillOpacity }]}>
+              <Text style={styles.labelText}>{entry.cell.count}</Text>
+            </View>
+          </Marker>,
         ];
-      }),
-    [cells],
+      });
+
+  return [...polygons, ...labels];
+}
+
+function HeatMapOverlayInner({
+  view,
+  geometryLod,
+  heatLayer,
+  cells,
+  heatCrossfade = null,
+  showLabels = true,
+  onSelectCell,
+}: Props) {
+  const incomingParts = useMemo(
+    () => buildHeatPolygonParts(cells, geometryLod),
+    [cells, geometryLod],
   );
+
+  const outgoingLod = heatCrossfade
+    ? geometryLodForHeatLayer(heatCrossfade.fromLayer)
+    : geometryLod;
+  const outgoingParts = useMemo(
+    () =>
+      heatCrossfade
+        ? buildHeatPolygonParts(heatCrossfade.fromCells, outgoingLod)
+        : [],
+    [heatCrossfade, outgoingLod],
+  );
+
+  const weights = heatCrossfade
+    ? heatCrossfadeWeights(heatCrossfade.progress)
+    : { incoming: 1, outgoing: 0 };
 
   return (
     <>
-      {rendered.flatMap((entry) =>
-        entry.rings.map((ring, ringIndex) => (
-          <Polygon
-            key={`${entry.cell.id}-${entry.partId}-${ringIndex}`}
-            coordinates={ring}
-            fillColor={fillColor(entry.cell.color)}
-            strokeColor={entry.cell.color}
-            strokeWidth={1.5}
-            tappable={false}
-          />
-        )),
-      )}
-      {showLabels
-        ? cells.flatMap((cell) => {
-            if (cell.count <= 0) return [];
-            const coordinate =
-              cell.layer === "macro"
-                ? macroLabelCoordinate(cell.id)
-                : cell.layer === "prefecture"
-                  ? (() => {
-                      const shape = getPrefectureBoundary(cell.id);
-                      return shape ? boundaryLabel(shape) : undefined;
-                    })()
-                  : (() => {
-                      const shape = getMunicipalityBoundary(cell.id);
-                      return shape ? boundaryLabel(shape) : undefined;
-                    })();
-            if (!coordinate) return [];
-            return [
-              <Marker
-                key={`${cell.id}-label`}
-                coordinate={coordinate}
-                tracksViewChanges={false}
-                anchor={{ x: 0.5, y: 0.5 }}
-              >
-                <View style={styles.labelWrap}>
-                  <Text style={styles.labelText}>{cell.count}</Text>
-                </View>
-              </Marker>,
-            ];
-          })
+      {weights.outgoing > 0.02
+        ? renderHeatParts(
+            outgoingParts,
+            view,
+            heatCrossfade!.fromLayer,
+            weights.outgoing,
+            onSelectCell,
+            "out-",
+            false,
+            new Set<string>(),
+          )
         : null}
+      {renderHeatParts(
+        incomingParts,
+        view,
+        heatLayer,
+        weights.incoming,
+        onSelectCell,
+        "in-",
+        showLabels,
+        new Set<string>(),
+      )}
     </>
   );
 }
@@ -104,11 +139,12 @@ export default HeatMapOverlay;
 
 const styles = StyleSheet.create({
   labelWrap: {
-    backgroundColor: "rgba(15, 23, 42, 0.72)",
-    borderRadius: 10,
-    paddingHorizontal: 6,
+    backgroundColor: "rgba(15, 23, 42, 0.84)",
+    borderWidth: 1.5,
+    borderRadius: 12,
+    paddingHorizontal: 7,
     paddingVertical: 2,
-    minWidth: 22,
+    minWidth: 24,
     alignItems: "center",
   },
   labelText: {

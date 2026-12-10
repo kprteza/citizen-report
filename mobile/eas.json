@@ -1,0 +1,44 @@
+{
+  "cli": {
+    "version": ">= 16.0.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      }
+    },
+    "preview": {
+      "distribution": "internal",
+      "channel": "preview",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_BASE_URL": "https://api.citizen-report-japan.com",
+        "EXPO_PUBLIC_ENABLE_EXTERNAL_DONATIONS": "true",
+        "EXPO_PUBLIC_UPDATES_ENABLED": "true",
+        "EXPO_PUBLIC_UPDATES_URL": "https://updates.citizen-report-japan.com/api/manifest",
+        "EXPO_PUBLIC_APK_VERSION_URL": "https://citizen-report-japan.com/downloads/android/version.json"
+      }
+    },
+    "production": {
+      "channel": "production",
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_BASE_URL": "https://api.citizen-report-japan.com",
+        "EXPO_PUBLIC_ENABLE_EXTERNAL_DONATIONS": "false",
+        "EXPO_PUBLIC_UPDATES_ENABLED": "false",
+        "EXPO_PUBLIC_APK_VERSION_URL": "https://citizen-report-japan.com/downloads/android/version.json"
+      }
+    }
+  },
+  "submit": {
+    "production": {}
+  }
+}

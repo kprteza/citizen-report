@@ -8,11 +8,46 @@ import type { ReportClientConfig } from "./api/reportClient";
 const env: Record<string, string | undefined> =
   typeof process !== "undefined" && process.env ? process.env : {};
 
-export const API_BASE_URL: string =
-  env.EXPO_PUBLIC_API_BASE_URL ?? "http://localhost:4000";
+/** Empty string = same-origin `/api/v1/...` (public web dashboard on the gateway). */
+export function resolveApiBaseUrl(
+  e: Record<string, string | undefined> = env,
+): string {
+  const raw = e.EXPO_PUBLIC_API_BASE_URL;
+  if (raw != null && raw !== "") return raw.replace(/\/$/, "");
+  if (e.EXPO_PUBLIC_SITE_DASHBOARD === "1") return "";
+  return "http://localhost:4000";
+}
+
+export const API_BASE_URL: string = resolveApiBaseUrl();
 
 export const API_TOKEN: string =
   env.EXPO_PUBLIC_API_TOKEN ?? "dev-mobile-token";
+
+/** Sideload / self-hosted: external tip links (Ko-fi, OFUSE). Off for Google Play builds. */
+export function externalDonationsEnabledFromEnv(
+  raw: string | undefined,
+): boolean {
+  return raw !== "false";
+}
+
+export function enableExternalDonations(): boolean {
+  return externalDonationsEnabledFromEnv(env.EXPO_PUBLIC_ENABLE_EXTERNAL_DONATIONS);
+}
+
+export const UPDATES_MANIFEST_URL: string =
+  env.EXPO_PUBLIC_UPDATES_URL ??
+  "https://updates.citizen-report-japan.com/api/manifest";
+
+export const UPDATES_ENABLED: boolean =
+  env.EXPO_PUBLIC_UPDATES_ENABLED !== "false";
+
+/** Full APK version check (native module changes). Empty disables the prompt. */
+export function apkVersionCheckUrl(): string {
+  const explicit = env.EXPO_PUBLIC_APK_VERSION_URL?.trim();
+  if (explicit) return explicit;
+  const base = API_BASE_URL.replace(/\/$/, "");
+  return `${base}/downloads/android/version.json`;
+}
 
 export function clientConfig(deviceId: string): ReportClientConfig {
   return { baseUrl: API_BASE_URL, token: API_TOKEN, deviceId };

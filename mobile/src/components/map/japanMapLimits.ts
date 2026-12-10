@@ -11,8 +11,8 @@ export const JAPAN_GEO_BOUNDS = {
 const LAND_LAT_SPAN = JAPAN_GEO_BOUNDS.maxLat - JAPAN_GEO_BOUNDS.minLat;
 const LAND_LNG_SPAN = JAPAN_GEO_BOUNDS.maxLng - JAPAN_GEO_BOUNDS.minLng;
 
-/** Margin on each side of the landmass bbox; 1.14 ≈ 10% border zoomed in 5%. */
-export const JAPAN_VIEW_PADDING = 1.14;
+/** Margin on each side of the landmass bbox (tighter than early builds — closer to NERV 全国 framing). */
+export const JAPAN_VIEW_PADDING = 1.06;
 
 export const JAPAN_NATIONAL_CENTER = {
   latitude: (JAPAN_GEO_BOUNDS.minLat + JAPAN_GEO_BOUNDS.maxLat) / 2,
@@ -33,8 +33,8 @@ export const JAPAN_NATIONAL_VIEW: MapRegionView = {
   longitudeDelta: JAPAN_MAX_ZOOM_OUT.longitudeDelta,
 };
 
-export const OUTSIDE_MASK_COLOR = "#334155";
-export const OUTSIDE_MASK_FILL_OPACITY = 0.78;
+export const OUTSIDE_MASK_COLOR = "#1e293b";
+export const OUTSIDE_MASK_FILL_OPACITY = 1;
 
 export interface MapCoordinate {
   latitude: number;
@@ -42,7 +42,6 @@ export interface MapCoordinate {
 }
 
 const SNAP_ZOOM_EPS = 0.08;
-const SNAP_PAN_EPS = 0.25;
 
 function nearlyEqual(a: number, b: number, eps = 0.001): boolean {
   return Math.abs(a - b) < eps;
@@ -78,12 +77,13 @@ export function clampMapRegion(view: MapRegionView): MapRegionView {
   return { latitude, longitude, latitudeDelta, longitudeDelta };
 }
 
-/** True when the map exceeded limits enough to warrant a one-shot snap (avoids drift loops). */
+/**
+ * True when zoomed out past the Japan frame — triggers a corrective camera move.
+ * Pan clamping is left to the map SDK (maxBounds / region limits), not animated snap-back.
+ */
 export function mapRegionNeedsSnap(raw: MapRegionView, clamped: MapRegionView): boolean {
   if (raw.latitudeDelta > clamped.latitudeDelta + SNAP_ZOOM_EPS) return true;
   if (raw.longitudeDelta > clamped.longitudeDelta + SNAP_ZOOM_EPS) return true;
-  if (Math.abs(raw.latitude - clamped.latitude) > SNAP_PAN_EPS) return true;
-  if (Math.abs(raw.longitude - clamped.longitude) > SNAP_PAN_EPS) return true;
   return false;
 }
 
@@ -110,14 +110,20 @@ function boxRing(
   ];
 }
 
-/** Grey overlays outside the Japan landmass frame (with 10% margin). */
-export function outsideJapanMaskRings(): MapCoordinate[][] {
+function japanPaddedFrameBounds() {
   const padLat = (LAND_LAT_SPAN * (JAPAN_VIEW_PADDING - 1)) / 2;
   const padLng = (LAND_LNG_SPAN * (JAPAN_VIEW_PADDING - 1)) / 2;
-  const minLat = JAPAN_GEO_BOUNDS.minLat - padLat;
-  const maxLat = JAPAN_GEO_BOUNDS.maxLat + padLat;
-  const minLng = JAPAN_GEO_BOUNDS.minLng - padLng;
-  const maxLng = JAPAN_GEO_BOUNDS.maxLng + padLng;
+  return {
+    minLat: JAPAN_GEO_BOUNDS.minLat - padLat,
+    maxLat: JAPAN_GEO_BOUNDS.maxLat + padLat,
+    minLng: JAPAN_GEO_BOUNDS.minLng - padLng,
+    maxLng: JAPAN_GEO_BOUNDS.maxLng + padLng,
+  };
+}
+
+/** Grey overlays outside the Japan landmass frame (4 non-overlapping strips). */
+export function outsideJapanMaskRings(): MapCoordinate[][] {
+  const { minLat, maxLat, minLng, maxLng } = japanPaddedFrameBounds();
   const worldLat = 85;
   const worldLng = 180;
   return [
@@ -125,11 +131,18 @@ export function outsideJapanMaskRings(): MapCoordinate[][] {
     boxRing(-worldLat, -worldLng, minLat, worldLng),
     boxRing(minLat, -worldLng, maxLat, minLng),
     boxRing(minLat, maxLng, maxLat, worldLng),
-    boxRing(maxLat, -worldLng, worldLat, minLng),
-    boxRing(maxLat, maxLng, worldLat, worldLng),
-    boxRing(-worldLat, -worldLng, minLat, minLng),
-    boxRing(-worldLat, maxLng, minLat, worldLng),
   ];
+}
+
+/**
+ * Leaflet must not use the strip mask: ±180° quads wrap and paint horizontal bands over Japan.
+ * One exterior world ring plus a rectangular hole matches native Google Maps masking.
+ */
+export function outsideJapanMaskLeafletRings(): MapCoordinate[][] {
+  const { minLat, maxLat, minLng, maxLng } = japanPaddedFrameBounds();
+  const outer = boxRing(-85, -180, 85, 180);
+  const hole = boxRing(minLat, minLng, maxLat, maxLng).reverse();
+  return [outer, hole];
 }
 
 /** Leaflet / Google Maps min zoom for the national Japan frame. */

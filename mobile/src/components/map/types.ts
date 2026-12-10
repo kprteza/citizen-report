@@ -1,4 +1,5 @@
 import type { IssueType } from "../../domain/issueTypes";
+import type { HeatTierCrossfade } from "./heatCrossfade";
 
 export interface MapRegionView {
   latitude: number;
@@ -12,8 +13,12 @@ export interface MapMarker {
   issueType: IssueType;
   latitude: number;
   longitude: number;
-  /** Marker color (per report type). Hex on iOS; Android uses named pin colors. */
+  /** Marker color (per report type). */
   color: string;
+  /** Ionicons icon name for the issue type. */
+  icon: string;
+  note?: string | null;
+  observedAt?: string;
 }
 
 export interface HeatCellView {
@@ -23,22 +28,45 @@ export interface HeatCellView {
   color: string;
 }
 
+export interface MapFocusTarget {
+  view: MapRegionView;
+  /** Monotonic key so repeated taps on the same target still animate. */
+  key: number;
+  /** Optional boundary fit (e.g. municipality scope tab). */
+  fitCoordinates?: { latitude: number; longitude: number }[];
+}
+
 export interface ReportMapProps {
   view: MapRegionView;
+  /** Live camera for border LOD (defaults to {@link view}). Use non-deferred view during pinch. */
+  lodView?: MapRegionView;
   /** Scope center/zoom — used when the user picks a region tab. */
   recenterView?: MapRegionView;
   /** When set, map fits to these coordinates on scope change (tighter than deltas alone). */
   fitCoordinates?: { latitude: number; longitude: number }[];
+  /** One-shot smooth fly-to target (e.g. tap-to-drill-down on a heat region). */
+  focusTarget?: MapFocusTarget | null;
   markers: MapMarker[];
   heatCells?: HeatCellView[];
+  /** When set, drives heat geometry/strokes instead of inferring from {@link heatCells}. */
+  heatTier?: HeatCellView["layer"];
+  /** Outgoing heat layer while crossfading after a tier change. */
+  heatCrossfade?: HeatTierCrossfade | null;
   showPins: boolean;
   showHeatLabels?: boolean;
+  /** Enables street, station, and neighborhood labels when zoomed into city/pin levels. */
+  selectedMarkerId?: string | null;
+  onSelectMarker?: (marker: MapMarker | null) => void;
+  onSelectCell?: (cell: HeatCellView) => void;
+  onSelectCluster?: (expansionView: MapRegionView) => void;
+  onGestureStateChange?: (active: boolean) => void;
   onViewChange?: (view: MapRegionView) => void;
   /** Recenters the map when the scope tab changes (not on layer filter). */
   scopeKey?: string;
 }
 
-/** Approximate Leaflet zoom level for a given longitude span. */
+/** Leaflet zoom for a longitude span (fractional — smoother than integer steps). */
 export function zoomForDelta(longitudeDelta: number): number {
-  return Math.max(3, Math.min(16, Math.round(Math.log2(360 / longitudeDelta))));
+  const delta = Math.max(longitudeDelta, 0.0008);
+  return Math.max(3, Math.min(16, Math.log2(360 / delta)));
 }

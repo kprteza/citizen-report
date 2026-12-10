@@ -9,6 +9,8 @@ import {
   mapRegionsEqual,
   regionExceedsJapanZoomLimit,
   japanNativeMinZoomLevel,
+  outsideJapanMaskLeafletRings,
+  outsideJapanMaskRings,
 } from "./japanMapLimits";
 
 test("national max zoom uses landmass padding", () => {
@@ -64,6 +66,17 @@ test("mapRegionNeedsSnap ignores tiny floating-point drift", () => {
   assert.equal(mapRegionNeedsSnap(raw, clamped), false);
 });
 
+test("mapRegionNeedsSnap ignores pan outside Japan when zoom is regional", () => {
+  const raw = {
+    latitude: 10,
+    longitude: 80,
+    latitudeDelta: 0.5,
+    longitudeDelta: 0.5,
+  };
+  const clamped = clampMapRegion(raw);
+  assert.equal(mapRegionNeedsSnap(raw, clamped), false);
+});
+
 test("mapRegionNeedsSnap triggers on zoom-out past limit", () => {
   const raw = {
     latitude: 35.1,
@@ -89,4 +102,19 @@ test("regionExceedsJapanZoomLimit detects world-scale zoom", () => {
 
 test("japanNativeMinZoomLevel blocks national frame zoom-out", () => {
   assert.ok(japanNativeMinZoomLevel() >= 4);
+});
+
+test("outsideJapanMaskRings uses 4 non-overlapping strips", () => {
+  const rings = outsideJapanMaskRings();
+  assert.equal(rings.length, 4);
+  for (const ring of rings) {
+    assert.equal(ring.length, 4);
+  }
+});
+
+test("outsideJapanMaskLeafletRings is outer world plus rectangular hole", () => {
+  const rings = outsideJapanMaskLeafletRings();
+  assert.equal(rings.length, 2);
+  assert.equal(rings[0]?.length, 4);
+  assert.equal(rings[1]?.length, 4);
 });

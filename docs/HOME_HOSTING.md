@@ -20,8 +20,20 @@ HTTPS is terminated at **Cloudflare**. Your API stays HTTP on localhost — no c
 | Hostname | Points to | Purpose |
 |----------|-----------|---------|
 | `api.citizen-report-japan.com` | `:4000` | Mobile API |
-| `citizen-report-japan.com` | `:4000` | Website + privacy policy (X portal, stores) |
+| `citizen-report-japan.com` | `:4000` | Public website (HTML) + dashboard + APK downloads |
 | `www.citizen-report-japan.com` | `:4000` | Same as apex (redirect optional in Cloudflare) |
+
+### Public website (not the full mobile app)
+
+| Path | What |
+|------|------|
+| `/` | Server-rendered landing (modern HTML): hero, link to map, Android APK when `releases/android/version.json` exists |
+| `/dashboard/` | **Dashboard only** — same `DashboardScreen` as the app (Leaflet heat map). Build with `cd mobile && npm run build:dashboard-web` → `service/public/dashboard/` (uses **same-origin** `/api/v1/…` so it works on `127.0.0.1`, LAN IP, and `citizen-report-japan.com`; override with `EXPO_PUBLIC_API_BASE_URL` only if the API is on another host). Restart or rebuild the gateway after the first dashboard export. |
+| `/privacy` | Privacy policy (HTML, for stores / X portal) |
+| `/downloads/…` | APK + `version.json` from `releases/` |
+| `/api/v1/…` | Mobile API |
+
+Local full app (report / settings / tabs) stays in **Expo Go** or a native APK — not served at `/`.
 
 ---
 
@@ -38,6 +50,39 @@ docker compose up -d --build
 curl http://localhost:4000/health   # → {"status":"ok",...}
 ```
 
+**Public map** (optional but usual for the website):
+
+```bash
+cd mobile && npm run build:dashboard-web
+docker compose up -d --force-recreate citizen-report-gateway   # remounts ./service/public/dashboard
+curl -sI http://127.0.0.1:4000/dashboard/ | head -1           # → HTTP/1.1 200
+```
+
+If `/dashboard/` is **404** after the first build, recreate the gateway container once (Docker sometimes binds an empty folder until recreate). Gateway logs include `dashboardPath: "/dashboard/"` when `index.html` is visible inside the container.
+
+**Android APK on the landing page**
+
+First keystore only (interactive, once):
+
+```bash
+cd mobile && npm install && npm run eas:login
+npm run eas -- build -p android --profile preview --wait   # Yes → generate keystore
+```
+
+Then either locally:
+
+```bash
+cd .. && npm run release:apk
+```
+
+Or fully automated via GitHub Actions (set **`EXPO_TOKEN`**, deploy secrets, **`HOME_DEPLOY_ENABLED=true`** — see `docs/DISTRIBUTION.md` §2):
+
+```bash
+npm run release:site:github
+```
+
+This publishes `releases/android/version.json` + APK and refreshes `/dashboard/` on the home host; the landing page shows **Download APK** automatically.
+
 ### 3. Cloudflare Tunnel
 
 ```bash
@@ -53,9 +98,22 @@ This will:
 
 ### 4. Run the tunnel
 
+**Docker (recommended)** — tunnel in its own container on the internal network:
+
 ```bash
+./scripts/setup-cloudflare-tunnel.sh --docker
+docker compose up -d --build
+docker compose --profile tunnel up -d
+```
+
+**Host `cloudflared`** (legacy):
+
+```bash
+./scripts/setup-cloudflare-tunnel.sh
 cloudflared tunnel run citizen-report
 ```
+
+See `docs/DOCKER_SECURITY.md` for hardening details.
 
 Verify:
 
@@ -78,13 +136,12 @@ Restart Expo (`npm start` in `mobile/`) so it picks up the new URL. Works on any
 
 ## Run on Mac login (optional)
 
-After `setup-cloudflare-tunnel.sh` succeeds:
+With Docker tunnel:
 
-```bash
-brew services start cloudflared
-```
+- Docker Desktop → **Start at login**
+- `docker compose --profile tunnel up -d` after reboot (or a launchd wrapper).
 
-Ensure `~/.cloudflared/config.yml` exists first. Pair with Docker starting at login (Docker Desktop → Start at login).
+With host `cloudflared`: `brew services start cloudflared` after `~/.cloudflared/config.yml` exists.
 
 ---
 
