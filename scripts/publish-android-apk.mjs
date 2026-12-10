@@ -23,10 +23,12 @@ if (!apkArg) usage();
 
 const versionFlag = args.indexOf("--version");
 const codeFlag = args.indexOf("--code");
+const apkUrlFlag = args.indexOf("--apk-url");
 const version =
   versionFlag >= 0 ? args[versionFlag + 1] : path.basename(apkArg).replace(/\.apk$/i, "");
 const versionCode =
   codeFlag >= 0 ? Number(args[codeFlag + 1]) : Math.max(1, Math.floor(Date.now() / 60_000));
+const apkUrlOverride = apkUrlFlag >= 0 ? args[apkUrlFlag + 1] : null;
 
 const src = path.resolve(apkArg);
 if (!fs.existsSync(src) || !src.endsWith(".apk")) {
@@ -42,7 +44,7 @@ fs.copyFileSync(src, dest);
 const manifest = {
   version: version ?? "1.0.0",
   versionCode,
-  apkUrl: `/downloads/android/${baseName}`,
+  apkUrl: apkUrlOverride ?? `/downloads/android/${baseName}`,
   releaseNotes: "Preview build for sideload install.",
 };
 

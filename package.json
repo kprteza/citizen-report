@@ -23,8 +23,8 @@
     "build:apk:local": "bash scripts/build-android-apk-gradle.sh --publish",
     "build:apk:local:test": "bash scripts/build-android-apk-gradle.sh",
     "release:apk": "bash scripts/release-preview-apk.sh",
-    "release:apk:github": "gh workflow run android-preview-apk.yml -f deploy_to_site=true -f build_apk=true -f build_dashboard=false",
-    "release:site:github": "gh workflow run android-preview-apk.yml -f deploy_to_site=true -f build_apk=true -f build_dashboard=true"
+    "release:apk:github": "gh workflow run android-preview-apk.yml --ref full-feature-commit -f publish_github_release=true -f deploy_to_site=false -f build_apk=true -f build_dashboard=false",
+    "release:site:github": "gh workflow run android-preview-apk.yml --ref full-feature-commit -f publish_github_release=true -f deploy_to_site=true -f build_apk=true -f build_dashboard=true"
   },
   "devDependencies": {
     "prettier": "^3.5.3"

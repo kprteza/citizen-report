@@ -35,7 +35,16 @@ Bump native builds with `ANDROID_VERSION_CODE` in EAS env or `mobile/app.config.
 
 ## 2. Automated publish (GitHub Actions + Gradle — no EAS)
 
-Builds the Android release APK directly on GitHub's `ubuntu-latest` runner (JDK 17 + Android SDK + Gradle) — no Expo account or EAS quota required.
+Builds the Android release APK on GitHub's `ubuntu-latest` runner and **hosts the APK on GitHub Releases** (download URL in `version.json` → `apkUrl`). No Expo/EAS required.
+
+**Publish APK to GitHub (single command)**
+
+```bash
+npm run release:apk:github
+# or push a tag: git tag android/v1.0.0 && git push origin android/v1.0.0
+```
+
+After the workflow finishes: **Releases** on GitHub has the `.apk`. Optional: set **`HOME_DEPLOY_ENABLED=true`** and run with `deploy_to_site=true` so only `releases/android/version.json` (with the GitHub `apkUrl`) is synced to your home gateway — the landing page **Download APK** button then points at GitHub-hosted file.
 
 **Optional release signing (recommended for upgrade continuity)**
 

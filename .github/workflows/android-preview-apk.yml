@@ -1,31 +1,30 @@
-# Build Android release APK with Gradle (no EAS) + optional dashboard export, then deploy to home host.
+# Build Android APK (Gradle), publish to GitHub Releases, optional dashboard + home deploy.
 #
-# Optional release signing (recommended so Android upgrades keep app data without uninstalling):
-#   Generate once: bash scripts/generate-android-keystore.sh
-#   Add GitHub secrets:
-#     ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
-#   (If unset, builds with Expo's debug keystore for preview testing.)
+# GitHub Release hosting (default on workflow_dispatch):
+#   APK + version.json artifact; landing page can use version.json with apkUrl → github.com/.../releases/download/...
 #
-# Optional auto-deploy to citizen-report-japan.com host:
-#   Secrets:   APK_DEPLOY_HOST, APK_DEPLOY_USER, APK_DEPLOY_SSH_KEY
-#   Variables: HOME_DEPLOY_ENABLED=true, APK_DEPLOY_PATH (default ~/citizen-report)
+# Optional signing: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+# Optional home deploy: APK_DEPLOY_*, HOME_DEPLOY_ENABLED=true
 #
-# Run: npm run release:site:github
-# Or:  Actions → "Publish home site" → Run workflow
+# Run: npm run release:apk:github
 
 name: Publish home site
 
 on:
   workflow_dispatch:
     inputs:
-      deploy_to_site:
-        description: Rsync dashboard + APK to home server and recreate gateway
+      publish_github_release:
+        description: Upload APK to GitHub Releases and point version.json at the release asset
         type: boolean
         default: true
+      deploy_to_site:
+        description: Rsync version.json (+ APK if present) and dashboard to home server
+        type: boolean
+        default: false
       build_dashboard:
         description: Export /dashboard/ static bundle
         type: boolean
-        default: true
+        default: false
       build_apk:
         description: Build Android release APK with Gradle (no EAS)
         type: boolean
@@ -43,6 +42,9 @@ jobs:
     if: github.event_name == 'push' || inputs.build_apk != false
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
       - uses: actions/checkout@v4
 
@@ -56,6 +58,9 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses >/dev/null 2>&1 || true
 
       - uses: actions/cache@v4
         with:
@@ -96,7 +101,74 @@ jobs:
         with:
           name: android-preview-release
           path: releases/android/
-          retention-days: 30
+          retention-days: 90
+
+  publish-github-release:
+    name: GitHub Release (APK host)
+    needs: build-apk
+    if: |
+      needs.build-apk.result == 'success' &&
+      (
+        (github.event_name == 'workflow_dispatch' && inputs.publish_github_release != false) ||
+        (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/android/'))
+      )
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-preview-release
+          path: releases/android
+
+      - name: Release metadata
+        id: meta
+        run: |
+          VERSION="$(node -p "require('./mobile/app.json').expo.version")"
+          APK="$(find releases/android -name '*.apk' -print -quit)"
+          if [ -z "$APK" ]; then echo "::error::No APK in artifact"; exit 1; fi
+          BASENAME="$(basename "$APK")"
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            TAG="android/v${VERSION}-build${GITHUB_RUN_NUMBER}"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "apk_name=$BASENAME" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release and upload APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Citizen Report Android ${{ steps.meta.outputs.version }} (build ${{ github.run_number }})
+          files: releases/android/*.apk
+          prerelease: true
+          generate_release_notes: true
+
+      - name: Point version.json at GitHub-hosted APK
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          APK_NAME: ${{ steps.meta.outputs.apk_name }}
+        run: |
+          URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/${APK_NAME}"
+          node scripts/patch-android-version-apk-url.mjs --apk-url "$URL"
+          echo "apk_download_url=$URL" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-preview-release
+          path: releases/android/
+          retention-days: 90
+          overwrite: true
+
+      - name: Summary
+        run: |
+          echo "### Android APK published" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Download:** ${{ env.apk_download_url }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **version.json apkUrl** points at GitHub Releases (sync to home server for landing link)." >> "$GITHUB_STEP_SUMMARY"
 
   build-dashboard:
     name: Dashboard web export
@@ -128,10 +200,11 @@ jobs:
 
   deploy:
     name: Deploy to home host
-    needs: [build-apk, build-dashboard]
+    needs: [build-apk, publish-github-release, build-dashboard]
     if: |
       always() &&
       needs.build-apk.result != 'failure' &&
+      (needs.publish-github-release.result == 'success' || needs.publish-github-release.result == 'skipped') &&
       needs.build-dashboard.result != 'failure' &&
       vars.HOME_DEPLOY_ENABLED == 'true' &&
       (
@@ -143,7 +216,13 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: actions/download-artifact@v4
-        if: needs.build-apk.result == 'success'
+        if: needs.publish-github-release.result == 'success'
+        with:
+          name: android-preview-release
+          path: releases/android
+
+      - uses: actions/download-artifact@v4
+        if: needs.publish-github-release.result != 'success' && needs.build-apk.result == 'success'
         with:
           name: android-preview-release
           path: releases/android

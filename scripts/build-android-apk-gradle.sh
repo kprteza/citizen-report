@@ -55,6 +55,8 @@ if [[ -z "${ANDROID_HOME:-}" ]]; then
     export ANDROID_HOME="$HOME/Library/Android/sdk"
   elif [[ -d "/opt/homebrew/share/android-commandlinetools" ]]; then
     export ANDROID_HOME="/opt/homebrew/share/android-commandlinetools"
+  elif [[ -d "/usr/local/lib/android/sdk" ]]; then
+    export ANDROID_HOME="/usr/local/lib/android/sdk"
   fi
 fi
 if [[ -z "${ANDROID_HOME:-}" || ! -d "$ANDROID_HOME" ]]; then
