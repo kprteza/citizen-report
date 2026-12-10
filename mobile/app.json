@@ -6,9 +6,6 @@
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "scheme": "citizenreport",
-    "splash": {
-      "backgroundColor": "#0f172a"
-    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.citizenreport.app",
@@ -19,7 +16,6 @@
       }
     },
     "android": {
-      "usesCleartextTraffic": true,
       "package": "com.citizenreport.app",
       "adaptiveIcon": {
         "backgroundColor": "#0f172a"

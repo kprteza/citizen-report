@@ -1,8 +1,9 @@
 import type { ConfigContext, ExpoConfig } from "expo/config";
 
-const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? "http://localhost:4000";
-const cleartextOk = apiBase.startsWith("http://");
 const siteDashboard = process.env.EXPO_PUBLIC_SITE_DASHBOARD === "1";
+const explicitVersionCode = process.env.ANDROID_VERSION_CODE
+  ? Number(process.env.ANDROID_VERSION_CODE)
+  : undefined;
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
@@ -22,8 +23,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   android: {
     ...config.android,
-    versionCode: Number(process.env.ANDROID_VERSION_CODE ?? "1"),
-    usesCleartextTraffic: cleartextOk,
+    ...(explicitVersionCode != null ? { versionCode: explicitVersionCode } : {}),
   },
   plugins: (config.plugins ?? []).includes("expo-updates")
     ? config.plugins
