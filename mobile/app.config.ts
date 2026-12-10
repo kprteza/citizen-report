@@ -4,6 +4,7 @@ const siteDashboard = process.env.EXPO_PUBLIC_SITE_DASHBOARD === "1";
 const explicitVersionCode = process.env.ANDROID_VERSION_CODE
   ? Number(process.env.ANDROID_VERSION_CODE)
   : undefined;
+const googleMapsApiKey = process.env.GOOGLE_MAPS_API_KEY?.trim();
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
@@ -24,6 +25,14 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   android: {
     ...config.android,
     ...(explicitVersionCode != null ? { versionCode: explicitVersionCode } : {}),
+    ...(googleMapsApiKey
+      ? {
+          config: {
+            ...config.android?.config,
+            googleMaps: { apiKey: googleMapsApiKey },
+          },
+        }
+      : {}),
   },
   plugins: (config.plugins ?? []).includes("expo-updates")
     ? config.plugins
