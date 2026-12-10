@@ -46,6 +46,12 @@ npm run release:apk:github
 
 After the workflow finishes: **Releases** on GitHub has the `.apk`. Optional: set **`HOME_DEPLOY_ENABLED=true`** and run with `deploy_to_site=true` so only `releases/android/version.json` (with the GitHub `apkUrl`) is synced to your home gateway — the landing page **Download APK** button then points at GitHub-hosted file.
 
+**One-off upload** (e.g. after a successful EAS build) with a personal access token (`contents: write`):
+
+```bash
+GITHUB_TOKEN=ghp_... node scripts/publish-apk-github-release.mjs path/to.apk --tag android/v1.0.0
+```
+
 **Optional release signing (recommended for upgrade continuity)**
 
 1. Generate a keystore once on your Mac (keep the `.keystore` file safe, never commit it):

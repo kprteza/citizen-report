@@ -78,7 +78,7 @@ export ANDROID_VERSION_CODE="${ANDROID_VERSION_CODE:-1}"
 cd "$MOBILE"
 
 echo "==> Running expo prebuild (android)…"
-npx expo prebuild --platform android --clean --non-interactive
+CI=1 npx expo prebuild --platform android --clean
 
 # Wire optional release signing keystore into generated android/app/build.gradle
 if [[ -n "${ANDROID_KEYSTORE_PATH:-}" ]]; then

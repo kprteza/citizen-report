@@ -1,0 +1,6 @@
+{
+  "version": "1.0.0",
+  "versionCode": 1,
+  "apkUrl": "/downloads/android/citizen-report-preview.apk",
+  "releaseNotes": "Preview build for sideload install."
+}
