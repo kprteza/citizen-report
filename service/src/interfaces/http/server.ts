@@ -221,8 +221,7 @@ export function createHttpApp(deps: HttpDeps) {
 
   app.get(
     "/api/v1/reports",
-    requireAuth(deps.authenticator),
-    async (req: AuthedRequest, res: Response) => {
+    async (req: Request, res: Response) => {
       const parsed = listQuerySchema.safeParse(req.query);
       if (!parsed.success) {
         return res.status(400).json({ error: parsed.error.flatten() });
@@ -250,8 +249,7 @@ export function createHttpApp(deps: HttpDeps) {
 
   app.get(
     "/api/v1/reports/heatmap",
-    requireAuth(deps.authenticator),
-    async (req: AuthedRequest, res: Response) => {
+    async (req: Request, res: Response) => {
       const parsed = heatQuerySchema.safeParse(req.query);
       if (!parsed.success) {
         return res.status(400).json({ error: parsed.error.flatten() });
@@ -278,7 +276,6 @@ export function createHttpApp(deps: HttpDeps) {
         layer,
         issueType,
         cellCount: cells.length,
-        clientId: req.principal?.clientId,
       });
       res.json({
         layer,

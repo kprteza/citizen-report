@@ -174,9 +174,9 @@ test("correlates co-located reports from different devices and posts to X", asyn
   assert.equal(poster.posts.length, before + 1);
 });
 
-test("GET /api/v1/reports requires auth", async () => {
+test("GET /api/v1/reports is publicly readable for the live map", async () => {
   const res = await fetch(`${baseUrl}/api/v1/reports`);
-  assert.equal(res.status, 401);
+  assert.equal(res.status, 200);
 });
 
 test("GET /api/v1/reports returns unique issues (collapses correlated)", async () => {
@@ -202,9 +202,9 @@ test("lists issue types without authentication", async () => {
   assert.ok(body.types.some((t) => t.value === "biker_gang"));
 });
 
-test("GET /api/v1/reports/heatmap requires auth", async () => {
+test("GET /api/v1/reports/heatmap is publicly readable for the live map", async () => {
   const res = await fetch(`${baseUrl}/api/v1/reports/heatmap?layer=prefecture`);
-  assert.equal(res.status, 401);
+  assert.equal(res.status, 200);
 });
 
 test("GET /api/v1/reports/heatmap returns pre-aggregated counts", async () => {
