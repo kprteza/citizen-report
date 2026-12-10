@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "versionCode": 1,
-  "apkUrl": "/downloads/android/citizen-report-preview.apk",
-  "releaseNotes": "Preview build for sideload install."
+  "versionCode": 3,
+  "apkUrl": "https://github.com/kprteza/citizen-report/releases/download/android/v1.0.0-preview3/citizen-report-v1.0.0-c3.apk",
+  "releaseNotes": "Free Leaflet WebView map (no Google Maps API key needed) + new app icon."
 }
