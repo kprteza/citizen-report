@@ -15,11 +15,16 @@ export type LocationPermission = "unknown" | "granted" | "denied";
 
 export type LocationErrorCode = "failed";
 
+export interface LocationFix {
+  permission: LocationPermission;
+  coordinate: Coordinate | null;
+}
+
 export interface LocationContextValue {
   permission: LocationPermission;
   coordinate: Coordinate | null;
   error: LocationErrorCode | null;
-  refresh: () => Promise<void>;
+  refresh: () => Promise<LocationFix>;
 }
 
 const LocationContext = createContext<LocationContextValue | null>(null);
@@ -33,34 +38,39 @@ export function LocationProvider({ children }: { children: ReactNode }) {
   const [coordinate, setCoordinate] = useState<Coordinate | null>(null);
   const [error, setError] = useState<LocationErrorCode | null>(null);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (): Promise<LocationFix> => {
     try {
       setError(null);
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== "granted") {
         setPermission("denied");
-        return;
+        return { permission: "denied", coordinate: null };
       }
       setPermission("granted");
 
+      let coordinate: Coordinate | null = null;
       const last = await Location.getLastKnownPositionAsync({ maxAge: 60_000 });
       if (last) {
-        setCoordinate({
+        coordinate = {
           latitude: last.coords.latitude,
           longitude: last.coords.longitude,
-        });
+        };
+        setCoordinate(coordinate);
       }
 
       const pos = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.High,
+        accuracy: Location.Accuracy.Balanced,
       });
-      setCoordinate({
+      coordinate = {
         latitude: pos.coords.latitude,
         longitude: pos.coords.longitude,
-      });
+      };
+      setCoordinate(coordinate);
+      return { permission: "granted", coordinate };
     } catch (err) {
       reportError(err, { area: "location", action: "refresh" });
       setError("failed");
+      return { permission: "granted", coordinate: null };
     }
   }, []);
 

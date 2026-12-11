@@ -174,6 +174,25 @@ export function sanitizeMapRegion(view: MapRegionView): MapRegionView {
   return clampMapRegion(view);
 }
 
+export function isCoordinateInJapan(point: { latitude: number; longitude: number }): boolean {
+  return (
+    point.latitude >= JAPAN_GEO_BOUNDS.minLat &&
+    point.latitude <= JAPAN_GEO_BOUNDS.maxLat &&
+    point.longitude >= JAPAN_GEO_BOUNDS.minLng &&
+    point.longitude <= JAPAN_GEO_BOUNDS.maxLng
+  );
+}
+
+/** City-scale frame centered on the device, clamped to the Japan map. */
+export function viewForUserLocation(point: { latitude: number; longitude: number }): MapRegionView {
+  return sanitizeMapRegion({
+    latitude: point.latitude,
+    longitude: point.longitude,
+    latitudeDelta: 0.08,
+    longitudeDelta: 0.08,
+  });
+}
+
 export function regionExceedsJapanZoomLimit(view: MapRegionView): boolean {
   return (
     view.latitudeDelta > JAPAN_MAX_ZOOM_OUT.latitudeDelta + 0.02 ||

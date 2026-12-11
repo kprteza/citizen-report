@@ -24,6 +24,7 @@ import { PostgresHeatCountRepository } from "../infrastructure/repositories/post
 import { InMemoryHeatCountRepository } from "../infrastructure/repositories/inMemoryHeatCountRepository.js";
 import type { HeatCountRepository } from "../application/heatCounts.js";
 import { seedReportsIfEmpty } from "../infrastructure/repositories/seedReports.js";
+import { isProductionEnvironment } from "../infrastructure/repositories/seedGuard.js";
 import { StaticMapRenderer } from "../infrastructure/map/staticMapRenderer.js";
 import { OsmStaticMapRenderer } from "../infrastructure/map/osmStaticMapRenderer.js";
 import { createHttpApp } from "../interfaces/http/server.js";
@@ -168,7 +169,9 @@ function buildRepository(env: Env): {
       init: async () => {
         await ensureSchema(pool);
         const seed = env.SEED_IF_EMPTY === "1" || env.SEED_IF_EMPTY === "true";
-        if (seed) {
+        if (seed && isProductionEnvironment()) {
+          logger.startup("skipped sample seed in production");
+        } else if (seed) {
           const n = await seedReportsIfEmpty(pool);
           if (n > 0) {
             logger.startup("seeded sample reports", { count: n });

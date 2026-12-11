@@ -68,6 +68,24 @@ REPORT_BACKEND=postgres \
   npm run dev -w service
 ```
 
+### Map fixture (local Postgres only)
+
+Loads a few hundred synthetic incidents spread across Japan: dense clusters
+(Tokyo, Osaka, Nagoya) and sparse areas, every issue type, and times from the
+last few hours through more than a year ago. Ids are stable, so running it
+again updates the same rows instead of duplicating them. It does not run on
+service startup, and it exits immediately when `NODE_ENV`, `APP_ENV`, or
+`CITIZEN_REPORT_ENV` is `production`.
+
+```bash
+npm run db:seed -w service
+npm run db:seed -w service -- --clear
+```
+
+`--clear` removes `seed-map-*` rows and the older `seed-device-*` sample, then
+rebuilds heat counts. Reports created from the app are kept. `SEED_IF_EMPTY`
+on startup still inserts only the small sample, and only outside production.
+
 ### Configuration
 
 | Variable | Default | Description |

@@ -63,7 +63,17 @@ export interface ReportMapProps {
   onViewChange?: (view: MapRegionView) => void;
   /** Recenters the map when the scope tab changes (not on layer filter). */
   scopeKey?: string;
+  /**
+   * One zoom-level step around the current center. `delta` is +1 or -1.
+   * The same step is used for the on-screen buttons on web and native.
+   */
+  zoomCommand?: { key: number; delta: number } | null;
+  /** Device location to draw as a dot. Null hides it. The map does not follow it. */
+  userLocation?: { latitude: number; longitude: number } | null;
 }
+
+/** Button zoom moves exactly one Leaflet level. Pinch stays continuous. */
+export const MAP_ZOOM_BUTTON_DELTA = 1;
 
 /** Leaflet zoom for a longitude span (fractional — smoother than integer steps). */
 export function zoomForDelta(longitudeDelta: number): number {

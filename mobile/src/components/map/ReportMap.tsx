@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type Ref } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { useTranslation } from "react-i18next";
 import WebView, { type WebViewMessageEvent, type WebViewProps } from "react-native-webview";
 
 const NativeWebView = WebView as unknown as ComponentType<
@@ -29,9 +30,32 @@ import {
   heatPolygonStroke,
   prefectureBorderDisplay,
   resolveHeatDisplayLayer,
+  simplifyRing,
 } from "./mapBorderRender";
 import { WEB_MAP_BACKGROUND } from "./minimalMapStyle";
+import type { MapCoordinate } from "./japanMapLimits";
 import type { HeatCellView, MapMarker, MapRegionView, ReportMapProps } from "./types";
+
+function bridgeEpsilon(layer: string): number {
+  if (layer === "macro") return 0.05;
+  if (layer === "prefecture") return 0.018;
+  if (layer === "municipality") return 0.003;
+  return 0.012;
+}
+
+/** Fewer vertices over the WebView bridge so a zoom-end redraw stays cheap on Android. */
+function bridgeRings(rings: MapCoordinate[][], epsilon: number): [number, number][][] {
+  return rings.map((ring) => {
+    const simplified = epsilon > 0 && ring.length > 6 ? simplifyRing(ring, epsilon) : ring;
+    return simplified.map(
+      (p) =>
+        [Math.round(p.latitude * 1e5) / 1e5, Math.round(p.longitude * 1e5) / 1e5] as [
+          number,
+          number,
+        ],
+    );
+  });
+}
 
 const LEAFLET_HTML = `<!doctype html>
 <html>
@@ -102,10 +126,14 @@ const LEAFLET_HTML = `<!doctype html>
     ],
     maxBoundsViscosity: 0.3,
     zoomSnap: 0,
+    zoomDelta: 1,
     zoomControl: false,
     attributionControl: false,
     preferCanvas: true,
-    tap: true
+    touchZoom: true,
+    dragging: true,
+    inertia: true,
+    bounceAtZoomLimits: false
   });
 
   var renderer = L.canvas({ padding: 0.5 });
@@ -120,14 +148,33 @@ const LEAFLET_HTML = `<!doctype html>
   var baseGroup = L.layerGroup().addTo(map);
   var borderGroup = L.layerGroup().addTo(map);
   var overlayGroup = L.layerGroup().addTo(map);
+  var userGroup = L.layerGroup().addTo(map);
 
-  var programmatic = false;
-  var programmaticTimer = null;
+  var flightId = 0;
+  var inFlight = false;
+  var gesture = false;
+  var endTimer = null;
 
-  function setProgrammatic(ms) {
-    programmatic = true;
-    if (programmaticTimer) clearTimeout(programmaticTimer);
-    programmaticTimer = setTimeout(function() { programmatic = false; }, ms);
+  function beginFlight() {
+    inFlight = true;
+    var id = ++flightId;
+    map.once("moveend", function() {
+      if (id !== flightId) return;
+      inFlight = false;
+      post({ type: "view", view: currentView() });
+    });
+  }
+
+  function scheduleGestureEnd() {
+    if (endTimer) clearTimeout(endTimer);
+    endTimer = setTimeout(function() {
+      endTimer = null;
+      if (inFlight) return;
+      var was = gesture;
+      gesture = false;
+      post({ type: "view", view: currentView() });
+      if (was) post({ type: "gesture", active: false });
+    }, 90);
   }
 
   function currentView() {
@@ -141,15 +188,30 @@ const LEAFLET_HTML = `<!doctype html>
     };
   }
 
-  map.on("movestart zoomstart", function() {
-    if (!programmatic) post({ type: "gesture", active: true });
+  map.on("dragstart", function() {
+    if (inFlight) {
+      inFlight = false;
+      flightId++;
+    }
+    if (endTimer) { clearTimeout(endTimer); endTimer = null; }
+    if (!gesture) {
+      gesture = true;
+      post({ type: "gesture", active: true });
+    }
   });
 
-  map.on("moveend zoomend", function() {
-    if (!programmatic) {
-      post({ type: "gesture", active: false });
-      post({ type: "view", view: currentView() });
+  map.on("zoomstart", function() {
+    if (inFlight) return;
+    if (endTimer) { clearTimeout(endTimer); endTimer = null; }
+    if (!gesture) {
+      gesture = true;
+      post({ type: "gesture", active: true });
     }
+  });
+
+  map.on("moveend", function() {
+    if (inFlight) return;
+    scheduleGestureEnd();
   });
 
   map.on("click", function() {
@@ -282,8 +344,42 @@ const LEAFLET_HTML = `<!doctype html>
       }
     },
 
+    zoomBy: function(delta) {
+      var next = map.getZoom() + delta;
+      next = Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), next));
+      beginFlight();
+      map.flyTo(map.getCenter(), next, { duration: 0.28, easeLinearity: 0.25 });
+    },
+
+    setUser: function(lat, lng) {
+      userGroup.clearLayers();
+      if (typeof lat !== "number" || typeof lng !== "number") return;
+      L.circleMarker([lat, lng], {
+        renderer: renderer,
+        radius: 16,
+        color: "transparent",
+        weight: 0,
+        fillColor: "#38bdf8",
+        fillOpacity: 0.28,
+        interactive: false
+      }).addTo(userGroup);
+      L.circleMarker([lat, lng], {
+        renderer: renderer,
+        radius: 7,
+        color: "#ffffff",
+        weight: 3,
+        fillColor: "#0ea5e9",
+        fillOpacity: 1,
+        interactive: false
+      }).addTo(userGroup);
+    },
+
+    resize: function() {
+      map.invalidateSize({ animate: false });
+    },
+
     flyTo: function(view, fitCoords, animate) {
-      setProgrammatic(animate ? 650 : 250);
+      beginFlight();
       if (fitCoords && fitCoords.length >= 2) {
         var bounds = L.latLngBounds(fitCoords);
         if (animate) {
@@ -332,10 +428,20 @@ export default function ReportMap({
   onGestureStateChange,
   onViewChange,
   scopeKey,
+  zoomCommand,
+  userLocation,
 }: ReportMapProps) {
+  const { t } = useTranslation();
   const webViewRef = useRef<WebView>(null);
   const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [mountKey, setMountKey] = useState(0);
+  const webSource = useMemo(
+    () => ({ html: LEAFLET_HTML, baseUrl: "https://citizen-report-japan.com" }),
+    [],
+  );
   const lastFocusKey = useRef<number | null>(null);
+  const lastZoomKey = useRef<number | null>(null);
   const lastScopeKey = useRef<string | undefined>(undefined);
   const lastReported = useRef<MapRegionView>(sanitizeMapRegion(view));
 
@@ -358,28 +464,25 @@ export default function ReportMap({
 
   const outsideMask = useMemo(
     () =>
-      outsideJapanMaskLeafletRings().map((ring) =>
-        ring.map((p) => [p.latitude, p.longitude] as [number, number]),
-      ),
+      bridgeRings(outsideJapanMaskLeafletRings(), 0),
     [],
   );
 
   const prefFills = useMemo(
     () =>
       prefectureFillEntries(prefBorderDisplay.lod).flatMap((entry) =>
-        entry.rings.map((ring) =>
-          ring.map((p) => [p.latitude, p.longitude] as [number, number]),
-        ),
+        bridgeRings(entry.rings, bridgeEpsilon(heatDisplayLayer === "pins" ? "pins" : heatDisplayLayer)),
       ),
-    [prefBorderDisplay.lod],
+    [prefBorderDisplay.lod, heatDisplayLayer],
   );
 
   const prefLines = useMemo(
     () =>
-      prefectureBorderLineRings(prefBorderDisplay.lod).map((line) =>
-        line.map((p) => [p.latitude, p.longitude] as [number, number]),
+      bridgeRings(
+        prefectureBorderLineRings(prefBorderDisplay.lod).map((line) => line),
+        bridgeEpsilon(heatDisplayLayer === "pins" ? "pins" : heatDisplayLayer),
       ),
-    [prefBorderDisplay.lod],
+    [prefBorderDisplay.lod, heatDisplayLayer],
   );
 
   const heatCellMap = useMemo(() => {
@@ -406,9 +509,7 @@ export default function ReportMap({
           strokeColor: stroke.color,
           strokeWidth: stroke.width,
           fillColor: fill,
-          rings: entry.rings.map((ring) =>
-            ring.map((p) => [p.latitude, p.longitude] as [number, number]),
-          ),
+          rings: bridgeRings(entry.rings, bridgeEpsilon(heatDisplayLayer)),
         };
       });
       const badges = showHeatLabels
@@ -529,6 +630,34 @@ export default function ReportMap({
     );
   }, [ready, focusTarget, inject]);
 
+  useEffect(() => {
+    if (!ready || !zoomCommand || lastZoomKey.current === zoomCommand.key) return;
+    lastZoomKey.current = zoomCommand.key;
+    inject(`window.__CR_MAP && window.__CR_MAP.zoomBy(${zoomCommand.delta})`);
+  }, [ready, zoomCommand, inject]);
+
+  useEffect(() => {
+    if (!ready) return;
+    if (!userLocation) {
+      inject("window.__CR_MAP && window.__CR_MAP.setUser(null,null)");
+      return;
+    }
+    inject(
+      `window.__CR_MAP && window.__CR_MAP.setUser(${userLocation.latitude},${userLocation.longitude})`,
+    );
+  }, [ready, userLocation, inject]);
+
+  useEffect(() => {
+    setReady(false);
+    setFailed(false);
+  }, [mountKey]);
+
+  useEffect(() => {
+    if (ready) return;
+    const timer = setTimeout(() => setFailed(true), 12000);
+    return () => clearTimeout(timer);
+  }, [ready, mountKey]);
+
   const handleMessage = useCallback(
     (event: WebViewMessageEvent) => {
       try {
@@ -583,19 +712,47 @@ export default function ReportMap({
   );
 
   return (
-    <View style={styles.container}>
+    <View
+      style={styles.container}
+      onLayout={() => {
+        if (ready) inject("window.__CR_MAP && window.__CR_MAP.resize()");
+      }}
+    >
       <NativeWebView
+        key={mountKey}
         ref={webViewRef}
-        source={{ html: LEAFLET_HTML, baseUrl: "https://citizen-report-japan.com" }}
+        source={webSource}
         originWhitelist={["*"]}
         javaScriptEnabled
         domStorageEnabled
         scrollEnabled={false}
+        nestedScrollEnabled
         bounces={false}
         overScrollMode="never"
+        setBuiltInZoomControls={false}
+        setDisplayZoomControls={false}
+        showsHorizontalScrollIndicator={false}
+        showsVerticalScrollIndicator={false}
+        androidLayerType="hardware"
         style={styles.webview}
         onMessage={handleMessage}
+        onError={() => setFailed(true)}
+        onHttpError={() => setFailed(true)}
       />
+      {!ready ? (
+        <View style={styles.loading} pointerEvents="none">
+          <Text style={styles.loadingText}>
+            {failed ? t("dashboard.mapFailed") : t("dashboard.mapLoading")}
+          </Text>
+        </View>
+      ) : null}
+      {failed && !ready ? (
+        <View style={styles.retryWrap} pointerEvents="box-none">
+          <Text style={styles.retry} onPress={() => setMountKey((n) => n + 1)}>
+            {t("dashboard.mapRetry")}
+          </Text>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -608,5 +765,31 @@ const styles = StyleSheet.create({
   webview: {
     flex: 1,
     backgroundColor: WEB_MAP_BACKGROUND,
+  },
+  loading: {
+    ...StyleSheet.absoluteFill,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  loadingText: {
+    color: "#94a3b8",
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  retryWrap: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 28,
+    alignItems: "center",
+  },
+  retry: {
+    color: "#f8fafc",
+    backgroundColor: "#2563eb",
+    overflow: "hidden",
+    borderRadius: 999,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    fontWeight: "800",
   },
 });

@@ -252,6 +252,12 @@ function ViewReporter({
         return;
       }
       const next = sanitizeMapRegion(clampMapRegion(raw));
+      // Keep React (heat tier, marker clusters) off the map until the pinch or
+      // wheel gesture settles. Updating on every tick rebuilt every polygon.
+      if (wheelZoomActive() || mapFlightActive()) {
+        scheduleReport();
+        return;
+      }
       if (
         !mapFlightActive() &&
         !wheelZoomActive() &&
@@ -299,6 +305,27 @@ function ViewReporter({
   return null;
 }
 
+function ZoomController({
+  zoomCommand,
+}: {
+  zoomCommand?: ReportMapProps["zoomCommand"];
+}) {
+  const map = useMap();
+  const lastKey = useRef<number | null>(null);
+  useEffect(() => {
+    if (!zoomCommand || lastKey.current === zoomCommand.key) return;
+    lastKey.current = zoomCommand.key;
+    const next = Math.max(
+      map.getMinZoom(),
+      Math.min(map.getMaxZoom(), map.getZoom() + zoomCommand.delta),
+    );
+    markMapFlightStart(0.28);
+    map.once("moveend", () => markMapFlightEnd());
+    map.flyTo(map.getCenter(), next, { duration: 0.28, easeLinearity: 0.25 });
+  }, [map, zoomCommand]);
+  return null;
+}
+
 function badgeIcon(count: number, color: string) {
   return L.divIcon({
     className: "",
@@ -333,6 +360,8 @@ export default function ReportMap({
   onSelectCluster,
   onGestureStateChange,
   onViewChange,
+  zoomCommand,
+  userLocation,
 }: ReportMapProps) {
   useEffect(ensureLeafletCss, []);
   const [mapRevealed, setMapRevealed] = useState(false);
@@ -348,9 +377,19 @@ export default function ReportMap({
   );
   const zoom = zoomForDelta(displayView.longitudeDelta);
 
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const [clusterView, setClusterView] = useState(view);
+  const handleGesture = useCallback(
+    (active: boolean) => {
+      if (!active) setClusterView(viewRef.current);
+      onGestureStateChange?.(active);
+    },
+    [onGestureStateChange],
+  );
   const clusteredItems = useMemo(
-    () => (showPins ? clusterMarkers(markers, view) : []),
-    [showPins, markers, view],
+    () => (showPins ? clusterMarkers(markers, clusterView) : []),
+    [showPins, markers, clusterView],
   );
 
   const outsideMaskRings = useMemo(() => outsideJapanMaskLeafletRings(), []);
@@ -434,7 +473,7 @@ export default function ReportMap({
         ]}
         maxBoundsViscosity={0.28}
         zoomSnap={0}
-        zoomDelta={0.5}
+        zoomDelta={1}
         wheelPxPerZoomLevel={110}
         scrollWheelZoom
         touchZoom
@@ -442,7 +481,7 @@ export default function ReportMap({
         dragging
         style={{ height: "100%", width: "100%", backgroundColor: WEB_MAP_BACKGROUND }}
         attributionControl={false}
-        zoomControl
+        zoomControl={false}
         fadeAnimation
         zoomAnimation
         whenReady={() => {
@@ -490,12 +529,26 @@ export default function ReportMap({
         ))}
         <MapInvalidateOnResize />
         <WebMapWheelZoom />
+        <ZoomController zoomCommand={zoomCommand} />
         <FocusController focusTarget={focusTarget} />
         <MapClickClear onClear={selectedMarkerId ? () => onSelectMarker?.(null) : undefined} />
         <ViewReporter
           onViewChange={onViewChange}
-          onGestureStateChange={onGestureStateChange}
+          onGestureStateChange={handleGesture}
         />
+        {userLocation ? (
+          <CircleMarker
+            center={[userLocation.latitude, userLocation.longitude]}
+            radius={8}
+            pathOptions={{
+              color: "#ffffff",
+              weight: 3,
+              fillColor: "#0ea5e9",
+              fillOpacity: 1,
+            }}
+            interactive={false}
+          />
+        ) : null}
         {!showPins &&
           heatFillWeights.outgoing > 0.02 &&
           outgoingHeatPolygonParts.flatMap((entry) => {

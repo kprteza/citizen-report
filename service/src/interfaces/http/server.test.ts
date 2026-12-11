@@ -202,6 +202,16 @@ test("lists issue types without authentication", async () => {
   assert.ok(body.types.some((t) => t.value === "biker_gang"));
 });
 
+test("GET /api/v1/reports/heatmap accepts a time cutoff", async () => {
+  const since = new Date().toISOString();
+  const res = await fetch(
+    `${baseUrl}/api/v1/reports/heatmap?layer=macro&since=${encodeURIComponent(since)}`,
+  );
+  assert.equal(res.status, 200);
+  const body = await jsonBody<{ cells: unknown[] }>(res);
+  assert.ok(Array.isArray(body.cells));
+});
+
 test("GET /api/v1/reports/heatmap is publicly readable for the live map", async () => {
   const res = await fetch(`${baseUrl}/api/v1/reports/heatmap?layer=prefecture`);
   assert.equal(res.status, 200);

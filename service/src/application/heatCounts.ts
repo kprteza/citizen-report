@@ -13,6 +13,8 @@ export interface HeatCountQuery {
   issueType?: IssueType;
   /** minLng, minLat, maxLng, maxLat — optional viewport filter */
   bbox?: [number, number, number, number];
+  /** When set, count reports by observed_at instead of the all-time aggregate. */
+  since?: Date;
 }
 
 export interface HeatCountRepository {

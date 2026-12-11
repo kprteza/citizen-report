@@ -28,6 +28,8 @@ export interface ListReportsQuery {
   issueType?: IssueType;
   box?: BoundingBoxQuery;
   since?: Date;
+  /** Keep reports whose observedAt is at or after this instant. */
+  observedSince?: Date;
   limit?: number;
 }
 

@@ -65,7 +65,22 @@
     "layers": "レイヤー",
     "heatMode": "密度グリッド — ピンチで拡大するとピン表示",
     "pinMode": "ピン表示 — 拡大中",
-    "recenter": "元の位置に戻す",
+    "recenter": "この範囲に戻す",
+    "zoomIn": "拡大",
+    "zoomOut": "縮小",
+    "myLocation": "現在地",
+    "locationDenied": "位置情報がオフです。設定で許可すると現在地を表示できます。地図自体は使えます。",
+    "locationFailed": "現在地を取得できませんでした。しばらくしてからもう一度お試しください。",
+    "locationOutsideJapan": "現在地が日本の地図の外にあるため、表示していません。",
+    "coordinates": "{{lat}}, {{lng}}",
+    "mapFailed": "地図を読み込めませんでした。",
+    "mapRetry": "再試行",
+    "range": {
+      "24h": "24時間",
+      "7d": "7日間",
+      "30d": "30日間",
+      "all": "全期間"
+    },
     "tier": {
       "macro": "地方",
       "prefecture": "都道府県",

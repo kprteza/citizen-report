@@ -52,6 +52,8 @@ export interface FetchReportsFilter {
   issueType?: IssueType;
   bbox?: [number, number, number, number]; // minLng,minLat,maxLng,maxLat
   limit?: number;
+  /** ISO timestamp. Keeps reports observed at or after this time. */
+  observedSince?: string;
 }
 
 export type HeatMapLayer = "macro" | "prefecture" | "municipality";
@@ -60,6 +62,8 @@ export interface FetchHeatMapFilter {
   layer: HeatMapLayer;
   issueType?: IssueType;
   bbox?: [number, number, number, number];
+  /** ISO timestamp. Counts reports observed at or after this time. */
+  since?: string;
 }
 
 export interface HeatMapCell {
@@ -116,6 +120,7 @@ export async function fetchReports(
   if (filter.issueType) params.set("issueType", filter.issueType);
   if (filter.bbox) params.set("bbox", filter.bbox.join(","));
   if (filter.limit) params.set("limit", String(filter.limit));
+  if (filter.observedSince) params.set("observedSince", filter.observedSince);
   const qs = params.toString();
   const res = await fetchImpl(
     `${config.baseUrl}/api/v1/reports${qs ? `?${qs}` : ""}`,
@@ -135,6 +140,7 @@ export async function fetchHeatMap(
   const params = new URLSearchParams({ layer: filter.layer });
   if (filter.issueType) params.set("issueType", filter.issueType);
   if (filter.bbox) params.set("bbox", filter.bbox.join(","));
+  if (filter.since) params.set("since", filter.since);
   const res = await fetchImpl(
     `${config.baseUrl}/api/v1/reports/heatmap?${params.toString()}`,
     { headers: { authorization: `Bearer ${config.token}` }, signal },

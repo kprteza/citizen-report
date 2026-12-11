@@ -1,4 +1,4 @@
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import type { IssueType } from "../../domain/issueType.js";
 import type {
   HeatCountCell,
@@ -39,7 +39,7 @@ function regionInView(layer: HeatLayer, regionId: string, bbox: HeatCountQuery["
 }
 
 export class PostgresHeatCountRepository implements HeatCountRepository {
-  constructor(private readonly pool: Pool) {}
+  constructor(private readonly pool: Pool | PoolClient) {}
 
   async increment(
     layer: HeatLayer,
@@ -75,6 +75,29 @@ export class PostgresHeatCountRepository implements HeatCountRepository {
   }
 
   async list(query: HeatCountQuery): Promise<HeatCountCell[]> {
+    if (query.since) {
+      const column = {
+        macro: "macro_region_code",
+        prefecture: "prefecture_code",
+        municipality: "municipality_lg_code",
+      }[query.layer];
+      const params: unknown[] = [query.since.toISOString()];
+      let sql = `SELECT ${column} AS region_id, COUNT(*)::int AS count
+                 FROM reports
+                 WHERE is_correlated = FALSE
+                   AND ${column} IS NOT NULL
+                   AND observed_at >= $1`;
+      if (query.issueType) {
+        params.push(query.issueType);
+        sql += ` AND issue_type = $${params.length}`;
+      }
+      sql += ` GROUP BY ${column}`;
+      const { rows } = await this.pool.query<{ region_id: string; count: number }>(sql, params);
+      return rows
+        .filter((row) => regionInView(query.layer, row.region_id, query.bbox))
+        .map((row) => ({ regionId: row.region_id, count: row.count }));
+    }
+
     const params: unknown[] = [query.layer];
     let sql = `SELECT region_id, SUM(count)::int AS count
                FROM report_heat_counts
