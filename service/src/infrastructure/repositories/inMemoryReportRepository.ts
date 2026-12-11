@@ -60,9 +60,13 @@ export class InMemoryReportRepository implements ReportRepository {
 
   async list(query: ListReportsQuery): Promise<Report[]> {
     const sinceMs = query.since ? query.since.getTime() : null;
+    const observedMs = query.observedSince ? query.observedSince.getTime() : null;
     return this.reports
       .filter((r) => (query.issueType ? r.issueType === query.issueType : true))
       .filter((r) => (sinceMs === null ? true : new Date(r.createdAt).getTime() >= sinceMs))
+      .filter((r) =>
+        observedMs === null ? true : new Date(r.observedAt).getTime() >= observedMs,
+      )
       .filter((r) => {
         if (!query.box) return true;
         return (

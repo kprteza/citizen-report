@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   heatCellsFromAggregates,
   heatLayerForView,
+  heatQueryKey,
   resolveHeatAggregatesForLayer,
 } from "./mapDensity";
 
@@ -47,4 +48,53 @@ test("resolveHeatAggregatesForLayer falls back when server cells are still empty
     view,
   });
   assert.ok(aggregates.some((a) => a.regionId === "tokyo" && a.count > 0));
+});
+
+test("a settled empty heat response is not replaced with another query", () => {
+  const view = {
+    latitude: 35.69,
+    longitude: 139.69,
+    latitudeDelta: 5,
+    longitudeDelta: 5,
+  };
+  const key = heatQueryKey("all", "prefecture", "2026-06-01T00:00:00.000Z");
+  const aggregates = resolveHeatAggregatesForLayer(
+    "prefecture",
+    { layer: "prefecture", cells: [], key, ready: true },
+    {
+      cacheKey: key,
+      cache: new Map(),
+      reports: [{ latitude: 35.69, longitude: 139.69 }],
+      view,
+    },
+  );
+  assert.deepEqual(aggregates, []);
+});
+
+test("heat cells from a different time range are not reused", () => {
+  const view = {
+    latitude: 36.2,
+    longitude: 138.2,
+    latitudeDelta: 22,
+    longitudeDelta: 32,
+  };
+  const aggregates = resolveHeatAggregatesForLayer(
+    "macro",
+    {
+      layer: "macro",
+      cells: [{ regionId: "kanto", count: 40 }],
+      key: heatQueryKey("all", "macro", undefined),
+      ready: true,
+    },
+    {
+      cacheKey: heatQueryKey("all", "macro", "2026-06-14T00:00:00.000Z"),
+      cache: new Map(),
+      reports: [],
+      view,
+    },
+  );
+  assert.equal(
+    aggregates.find((cell) => cell.regionId === "kanto")?.count ?? 0,
+    0,
+  );
 });

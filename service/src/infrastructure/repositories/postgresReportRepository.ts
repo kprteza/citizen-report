@@ -173,6 +173,10 @@ export class PostgresReportRepository implements ReportRepository {
       params.push(query.since.toISOString());
       clauses.push(`created_at >= $${params.length}`);
     }
+    if (query.observedSince) {
+      params.push(query.observedSince.toISOString());
+      clauses.push(`observed_at >= $${params.length}`);
+    }
     if (query.box) {
       params.push(query.box.minLat, query.box.maxLat, query.box.minLng, query.box.maxLng);
       const n = params.length;

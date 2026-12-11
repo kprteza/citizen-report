@@ -37,6 +37,7 @@ const listQuerySchema = z.object({
     .refine((v) => v === undefined || isKnownIssueType(v)),
   bbox: z.string().optional(),
   since: z.string().datetime().optional(),
+  observedSince: z.string().datetime().optional(),
   limit: z.coerce.number().int().min(1).max(5000).optional(),
 });
 
@@ -56,6 +57,7 @@ const heatQuerySchema = z.object({
     .optional()
     .refine((v) => v === undefined || isKnownIssueType(v)),
   bbox: z.string().optional(),
+  since: z.string().datetime().optional(),
 });
 
 export interface HealthStatus {
@@ -226,11 +228,12 @@ export function createHttpApp(deps: HttpDeps) {
       if (!parsed.success) {
         return res.status(400).json({ error: parsed.error.flatten() });
       }
-      const { issueType, bbox, since, limit } = parsed.data;
+      const { issueType, bbox, since, observedSince, limit } = parsed.data;
       const reports = await deps.listReports.execute({
         issueType: issueType as IssueType | undefined,
         box: parseBbox(bbox),
         since: since ? new Date(since) : undefined,
+        observedSince: observedSince ? new Date(observedSince) : undefined,
         limit,
       });
       res.json(
@@ -254,7 +257,7 @@ export function createHttpApp(deps: HttpDeps) {
       if (!parsed.success) {
         return res.status(400).json({ error: parsed.error.flatten() });
       }
-      const { layer, issueType, bbox } = parsed.data;
+      const { layer, issueType, bbox, since } = parsed.data;
       const box = parseBbox(bbox);
       if (bbox && !box) {
         return res.status(400).json({ error: "Invalid bbox" });
@@ -271,6 +274,7 @@ export function createHttpApp(deps: HttpDeps) {
         layer,
         issueType: issueType as IssueType | undefined,
         bbox: bboxTuple,
+        since: since ? new Date(since) : undefined,
       });
       logger.heat("heatmap query", {
         layer,

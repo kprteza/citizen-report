@@ -66,7 +66,22 @@
     "layers": "Layers",
     "heatMode": "Density grid — pinch to zoom in for pins",
     "pinMode": "Pin view — zoomed in",
-    "recenter": "Recenter map",
+    "recenter": "Back to this area",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "myLocation": "My location",
+    "locationDenied": "Location is off. Enable it in Settings to show where you are. The map stays available.",
+    "locationFailed": "Could not read your location. Try again in a moment.",
+    "locationOutsideJapan": "Your location is outside the Japan map, so it is not shown.",
+    "coordinates": "{{lat}}, {{lng}}",
+    "mapFailed": "The map did not load.",
+    "mapRetry": "Try again",
+    "range": {
+      "24h": "24 hours",
+      "7d": "7 days",
+      "30d": "30 days",
+      "all": "All time"
+    },
     "tier": {
       "macro": "Regions",
       "prefecture": "Prefectures",

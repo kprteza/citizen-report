@@ -163,6 +163,10 @@ export class DynamoReportRepository implements ReportRepository {
       const since = query.since.getTime();
       items = items.filter((r) => new Date(r.createdAt).getTime() >= since);
     }
+    if (query.observedSince) {
+      const since = query.observedSince.getTime();
+      items = items.filter((r) => new Date(r.observedAt).getTime() >= since);
+    }
     if (query.box) {
       const b = query.box;
       items = items.filter(

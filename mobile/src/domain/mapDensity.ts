@@ -328,13 +328,18 @@ export function heatCellsFromAggregates(
   return heatCellsForLayer(counts, layer, view);
 }
 
-/**
- * Aggregates must match `displayLayer` region ids (macro / pref / muni).
- * While a fetch is in flight, tier switches used to paint the wrong ids → empty or skewed fills.
- */
+/** Cache / request identity for one issue filter, tier, and time cutoff. */
+export function heatQueryKey(
+  issueFilter: string,
+  layer: string,
+  since: string | undefined,
+): string {
+  return `${issueFilter}:${layer}:${since ?? "all"}`;
+}
+
 export function resolveHeatAggregatesForLayer(
   displayLayer: HeatCellLayer,
-  heatState: { layer: HeatCellLayer; cells: HeatAggregateCell[] },
+  heatState: { layer: HeatCellLayer; cells: HeatAggregateCell[]; key?: string; ready?: boolean },
   options: {
     cacheKey: string;
     cache: Map<string, HeatAggregateCell[]>;
@@ -342,7 +347,13 @@ export function resolveHeatAggregatesForLayer(
     view: MapRegionView;
   },
 ): HeatAggregateCell[] {
-  if (heatState.layer === displayLayer && heatState.cells.length > 0) {
+  const keyOk = heatState.key === undefined || heatState.key === options.cacheKey;
+  // A settled fetch may legitimately be empty (this time range or layer has no
+  // incidents). Treating that as "not loaded" painted another query's counts.
+  if (keyOk && heatState.layer === displayLayer && heatState.ready) {
+    return heatState.cells;
+  }
+  if (keyOk && heatState.layer === displayLayer && heatState.cells.length > 0) {
     return heatState.cells;
   }
   const cached = options.cache.get(options.cacheKey);
