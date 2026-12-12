@@ -1,5 +1,7 @@
 import type { Request, Response } from "express";
 import { readApkReleaseManifest } from "./appReleases.js";
+import { HEAT_LEGEND } from "../../domain/heatLegend.js";
+import { LANDING_MAP_VIEWBOX, LANDING_PREFECTURES } from "./landingMapGeometry.js";
 
 type SiteLang = "ja" | "en";
 
@@ -145,7 +147,7 @@ const PAGE_STYLES = `
   main.wrap {
     flex: 1;
     width: 100%;
-    max-width: 56rem;
+    max-width: 72rem;
     margin: 0 auto;
     padding: 3.5rem 1.25rem 4rem;
   }
@@ -228,6 +230,44 @@ const PAGE_STYLES = `
     border-radius: 6px;
     background: rgba(148, 163, 184, 0.16);
     color: var(--muted);
+  }
+
+  .hero-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(240px, 0.85fr);
+    gap: 1.75rem;
+    align-items: center;
+    margin-bottom: 2.75rem;
+  }
+  .hero-grid .hero { margin-bottom: 0; }
+  .map-preview {
+    background: #0f172a;
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 0.75rem 0.75rem 0.9rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+  }
+  .map-preview a { display: block; }
+  .map-preview svg { width: 100%; height: auto; display: block; }
+  .map-preview path { stroke: rgba(15, 23, 42, 0.55); stroke-width: 0.35; }
+  .map-ranges { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+  .map-ranges button {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    border-radius: 999px;
+    padding: 0.28rem 0.7rem;
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .map-ranges button.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .map-caption { color: var(--muted); font-size: 0.82rem; font-weight: 700; }
+  @media (max-width: 800px) {
+    .hero-grid { grid-template-columns: 1fr; }
   }
 
   .features {
@@ -432,12 +472,80 @@ function heroCtas(): string {
 </div>`;
 }
 
+const LANDING_MAP_SCRIPT = `<script>
+(function () {
+  var legend = ${JSON.stringify(
+    HEAT_LEGEND.map((bucket) => ({
+      max: Number.isFinite(bucket.max) ? bucket.max : null,
+      color: bucket.color,
+    })),
+  )};
+  var shapes = ${JSON.stringify(LANDING_PREFECTURES).replace(/</g, "\\u003c")};
+  var svg = document.getElementById("landing-heat");
+  var countEl = document.getElementById("landing-heat-count");
+  if (!svg) return;
+  var ns = "http://www.w3.org/2000/svg";
+  var paths = [];
+  shapes.forEach(function (shape) {
+    var el = document.createElementNS(ns, "path");
+    el.setAttribute("d", shape.d);
+    el.setAttribute("data-macro", shape.macro);
+    svg.appendChild(el);
+    paths.push(el);
+  });
+  function colorFor(count) {
+    for (var i = 0; i < legend.length; i++) {
+      if (legend[i].max == null || count <= legend[i].max) return legend[i].color;
+    }
+    return legend[legend.length - 1].color;
+  }
+  function sinceFor(range) {
+    if (range === "all") return null;
+    var hours = range === "24h" ? 24 : range === "7d" ? 168 : 720;
+    return new Date(Date.now() - hours * 3600000).toISOString();
+  }
+  function load(range) {
+    var since = sinceFor(range);
+    var url = "/api/v1/reports/heatmap?layer=macro";
+    if (since) url += "&since=" + encodeURIComponent(since);
+    fetch(url)
+      .then(function (res) { return res.ok ? res.json() : { cells: [] }; })
+      .then(function (body) {
+        var counts = {};
+        var total = 0;
+        (body.cells || []).forEach(function (cell) {
+          var count = Number(cell.count) || 0;
+          counts[cell.regionId] = count;
+          total += count;
+        });
+        paths.forEach(function (el) {
+          el.style.fill = colorFor(counts[el.getAttribute("data-macro")] || 0);
+        });
+        if (countEl) countEl.textContent = String(total);
+      })
+      .catch(function () {
+        if (countEl) countEl.textContent = "0";
+      });
+  }
+  document.querySelectorAll(".map-ranges button").forEach(function (button) {
+    button.addEventListener("click", function () {
+      document.querySelectorAll(".map-ranges button").forEach(function (other) {
+        other.classList.toggle("active", other === button);
+      });
+      load(button.getAttribute("data-range") || "all");
+    });
+  });
+  load("all");
+})();
+</script>`;
+
 export function homePage(req: Request, res: Response): void {
   res.type("html").send(
     pageShell(
       req,
       siteLang(req) === "ja" ? "ホーム" : "Home",
-      `<section class="hero">
+      `<div class="hero-grid">
+<section class="hero">
   <div class="eyebrow"><span class="eyebrow-dot"></span><span class="i18n-ja">全国対応・匿名通報マップ</span><span class="i18n-en">Japan Civic Map · Anonymous</span></div>
   <h1 class="i18n-ja">地域の異常を、ひと目で。</h1>
   <h1 class="i18n-en">See what Japan is reporting.</h1>
@@ -445,6 +553,19 @@ export function homePage(req: Request, res: Response): void {
   <p class="lead i18n-en">Report illegal dumping, noise, biker gangs, and wildlife sightings anonymously — and track local hotspots on the live map.</p>
   ${heroCtas()}
 </section>
+<aside class="map-preview">
+  <a href="/dashboard/">
+    <svg id="landing-heat" viewBox="${LANDING_MAP_VIEWBOX}" role="img" aria-label="Japan heat map"></svg>
+  </a>
+  <div class="map-ranges" role="group" aria-label="Time range">
+    <button type="button" data-range="24h"><span class="i18n-en">24 hours</span><span class="i18n-ja">24時間</span></button>
+    <button type="button" data-range="7d"><span class="i18n-en">7 days</span><span class="i18n-ja">7日間</span></button>
+    <button type="button" data-range="30d"><span class="i18n-en">30 days</span><span class="i18n-ja">30日間</span></button>
+    <button type="button" data-range="all" class="active"><span class="i18n-en">All time</span><span class="i18n-ja">全期間</span></button>
+  </div>
+  <div class="map-caption"><span id="landing-heat-count">–</span> <span class="i18n-en">reports</span><span class="i18n-ja">件</span></div>
+</aside>
+</div>
 <section class="features" aria-label="Features">
   <article class="feature">
     <div class="feature-icon" aria-hidden="true">
@@ -473,7 +594,8 @@ export function homePage(req: Request, res: Response): void {
     <p class="i18n-ja">近隣で複数の通報が一致すると、公式 X アカウントが地図付きで注意喚起します。</p>
     <p class="i18n-en">When multiple nearby reports correlate, our X account publishes a map alert for the community.</p>
   </article>
-</section>`,
+</section>
+${LANDING_MAP_SCRIPT}`,
       { active: "home" },
     ),
   );

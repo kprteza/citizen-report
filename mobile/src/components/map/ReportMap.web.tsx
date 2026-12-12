@@ -44,10 +44,10 @@ import {
   type ReportMapProps,
 } from "./types";
 import { WEB_MAP_BACKGROUND } from "./minimalMapStyle";
-import { prefectureBorderLineRings, prefectureFillEntries } from "../../regions/boundaries/prefectureDisplay";
+import { prefectureFillEntries } from "../../regions/boundaries/prefectureDisplay";
+import { borderLevelForHeatLayer, borderLinesForLevel } from "./levelBorders";
 import {
   heatPolygonStroke,
-  leafletSmoothFactorForView,
   prefectureBorderDisplay,
   geometryLodForHeatLayer,
   resolveHeatDisplayLayer,
@@ -182,8 +182,15 @@ function MapInvalidateOnResize() {
   useEffect(() => {
     const el = map.getContainer().parentElement ?? map.getContainer();
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let lastWidth = 0;
+    let lastHeight = 0;
     const fix = () => {
       if (mapFlightActive()) return;
+      const width = el.clientWidth;
+      const height = el.clientHeight;
+      if (Math.abs(width - lastWidth) < 2 && Math.abs(height - lastHeight) < 2) return;
+      lastWidth = width;
+      lastHeight = height;
       map.invalidateSize({ animate: false });
     };
     const scheduleFix = () => {
@@ -211,10 +218,11 @@ function ViewReporter({
   const map = useMap();
   const lastReported = useRef<MapRegionView | null>(null);
   const snappingRef = useRef(false);
-  const reportTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const gestureEndTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => {
+    const reportTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const gestureEndTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    useEffect(() => {
     let disposed = false;
+    let flightWaits = 0;
     const start = () => {
       if (disposed) return;
       if (gestureEndTimer.current) {
@@ -254,10 +262,13 @@ function ViewReporter({
       const next = sanitizeMapRegion(clampMapRegion(raw));
       // Keep React (heat tier, marker clusters) off the map until the pinch or
       // wheel gesture settles. Updating on every tick rebuilt every polygon.
-      if (wheelZoomActive() || mapFlightActive()) {
+      // Give up after a short wait so a stuck flight cannot reschedule forever.
+      if ((wheelZoomActive() || mapFlightActive()) && flightWaits < 8) {
+        flightWaits += 1;
         scheduleReport();
         return;
       }
+      flightWaits = 0;
       if (
         !mapFlightActive() &&
         !wheelZoomActive() &&
@@ -405,15 +416,26 @@ export default function ReportMap({
   const landAndHeatLod = showPins
     ? prefBorderDisplay.lod
     : geometryLodForHeatLayer(heatDisplayLayer);
-  const pathSmoothFactor = useMemo(() => leafletSmoothFactorForView(view), [view]);
+  const pathSmoothFactor = useMemo(() => {
+    if (heatDisplayLayer === "macro") return 2.8;
+    if (heatDisplayLayer === "prefecture") return 1.4;
+    if (heatDisplayLayer === "municipality") return 0.85;
+    return 0.35;
+  }, [heatDisplayLayer]);
 
   const prefectureFills = useMemo(
     () => prefectureFillEntries(landAndHeatLod),
     [landAndHeatLod],
   );
+  const borderLevel = borderLevelForHeatLayer(heatDisplayLayer);
+  const borderViewKey =
+    borderLevel === "municipality"
+      ? `${borderLodView.latitude.toFixed(2)}:${borderLodView.longitude.toFixed(2)}:${borderLodView.latitudeDelta.toFixed(2)}`
+      : borderLevel;
   const prefectureLines = useMemo(
-    () => prefectureBorderLineRings(prefBorderDisplay.lod),
-    [prefBorderDisplay.lod],
+    () => borderLinesForLevel(borderLevel, borderLodView),
+    // Quantized key, not the view object: a new view each render was rebuilding lines.
+    [borderLevel, borderViewKey],
   );
 
   const heatPolygonParts = useMemo(

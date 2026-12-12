@@ -17,7 +17,7 @@ const FILL_LOD_SPECS = {
   detail: { epsilon: 0, maxPoints: 0 },
 };
 
-/** Stored for tooling; runtime always draws `detail` linework when zoomed out. */
+/** Line LOD used when that zoom tier is on screen. National is the coarsest. */
 const LINE_LOD_SPECS = {
   national: { epsilon: 0.004, maxPoints: 0 },
   regional: { epsilon: 0.0012, maxPoints: 0 },
@@ -190,6 +190,67 @@ function countLineVertices(lines) {
   return lines.reduce((n, line) => n + line.length, 0);
 }
 
+const MACRO_PREFECTURES = {
+  hokkaido: ["hokkaido"],
+  tohoku: ["aomori", "iwate", "miyagi", "akita", "yamagata", "fukushima"],
+  kanto: ["ibaraki", "tochigi", "gunma", "saitama", "chiba", "tokyo", "kanagawa"],
+  chubu: ["niigata", "toyama", "ishikawa", "fukui", "yamanashi", "nagano", "gifu", "shizuoka", "aichi"],
+  kansai: ["mie", "shiga", "kyoto", "osaka", "hyogo", "nara", "wakayama"],
+  chugoku: ["tottori", "shimane", "okayama", "hiroshima", "yamaguchi"],
+  shikoku: ["tokushima", "kagawa", "ehime", "kochi"],
+  kyushu: ["fukuoka", "saga", "nagasaki", "kumamoto", "oita", "miyazaki", "kagoshima"],
+  okinawa: ["okinawa"],
+};
+
+/** Region outlines: drop prefecture borders that sit inside one macro region. */
+function buildMacroLines(prefectureOut) {
+  const prefMacro = new Map();
+  for (const [macro, codes] of Object.entries(MACRO_PREFECTURES)) {
+    for (const code of codes) prefMacro.set(code, macro);
+  }
+  const edges = new Map();
+  for (const [code, shape] of Object.entries(prefectureOut)) {
+    const macro = prefMacro.get(code);
+    if (!macro) continue;
+    for (const ring of shape.rings) {
+      if (ring.length < 2) continue;
+      const closed =
+        ring.length > 2 &&
+        ring[0][0] === ring[ring.length - 1][0] &&
+        ring[0][1] === ring[ring.length - 1][1];
+      const limit = closed ? ring.length - 1 : ring.length;
+      for (let i = 0; i < limit; i++) {
+        const a = quantize(ring[i]);
+        const b = quantize(ring[(i + 1) % ring.length]);
+        if (a[0] === b[0] && a[1] === b[1]) continue;
+        const key = edgeKey(a, b);
+        const existing = edges.get(key);
+        if (existing) {
+          existing.counts.set(macro, (existing.counts.get(macro) ?? 0) + 1);
+        } else {
+          edges.set(key, { a, b, counts: new Map([[macro, 1]]) });
+        }
+      }
+    }
+  }
+  const segments = [];
+  let dropped = 0;
+  for (const edge of edges.values()) {
+    const macros = [...edge.counts.keys()];
+    const only = macros.length === 1 ? edge.counts.get(macros[0]) : 0;
+    if (macros.length === 1 && only >= 2) {
+      dropped += 1;
+      continue;
+    }
+    segments.push([edge.a, edge.b]);
+  }
+  const lines = mergeSegmentsToPolylines(segments)
+    .map((line) => simplifyRing(line, 0.02))
+    .filter((line) => line.length >= 2);
+  console.log(`  macro: dropped ${dropped} interior edges, kept ${lines.length} lines`);
+  return lines;
+}
+
 const prefectureOut = JSON.parse(readFileSync(PREF_PATH, "utf8"));
 
 const bundle = {
@@ -200,6 +261,7 @@ const bundle = {
     national: buildLod(prefectureOut, "national"),
     regional: buildLod(prefectureOut, "regional"),
     detail: { lines: buildLod(prefectureOut, "detail").lines },
+    macro: { lines: buildMacroLines(prefectureOut) },
   },
   regenerate: "npm run build:prefecture-display",
 };

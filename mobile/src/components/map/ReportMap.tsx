@@ -8,10 +8,8 @@ const NativeWebView = WebView as unknown as ComponentType<
 >;
 import { clusterMarkers } from "../../domain/mapClustering";
 import { macroLabelCoordinate } from "../../regions/boundaries";
-import {
-  prefectureBorderLineRings,
-  prefectureFillEntries,
-} from "../../regions/boundaries/prefectureDisplay";
+import { prefectureFillEntries } from "../../regions/boundaries/prefectureDisplay";
+import { borderLevelForHeatLayer, borderLinesForLevel } from "./levelBorders";
 import { heatCellFillColor } from "./heatFillStyle";
 import { buildHeatPolygonParts } from "./heatMapPolygons";
 import {
@@ -442,6 +440,7 @@ export default function ReportMap({
   );
   const lastFocusKey = useRef<number | null>(null);
   const lastZoomKey = useRef<number | null>(null);
+  const lastLayout = useRef<{ width: number; height: number } | null>(null);
   const lastScopeKey = useRef<string | undefined>(undefined);
   const lastReported = useRef<MapRegionView>(sanitizeMapRegion(view));
 
@@ -476,13 +475,18 @@ export default function ReportMap({
     [prefBorderDisplay.lod, heatDisplayLayer],
   );
 
+  const borderLevel = borderLevelForHeatLayer(heatDisplayLayer);
+  const borderViewKey =
+    borderLevel === "municipality"
+      ? `${effectiveLodView.latitude.toFixed(2)}:${effectiveLodView.longitude.toFixed(2)}:${effectiveLodView.latitudeDelta.toFixed(2)}`
+      : borderLevel;
   const prefLines = useMemo(
     () =>
       bridgeRings(
-        prefectureBorderLineRings(prefBorderDisplay.lod).map((line) => line),
-        bridgeEpsilon(heatDisplayLayer === "pins" ? "pins" : heatDisplayLayer),
+        borderLinesForLevel(borderLevel, effectiveLodView),
+        borderLevel === "municipality" ? 0 : bridgeEpsilon(heatDisplayLayer),
       ),
-    [prefBorderDisplay.lod, heatDisplayLayer],
+    [borderLevel, borderViewKey, heatDisplayLayer],
   );
 
   const heatCellMap = useMemo(() => {
@@ -714,7 +718,19 @@ export default function ReportMap({
   return (
     <View
       style={styles.container}
-      onLayout={() => {
+      onLayout={(event) => {
+        const { width, height } = event.nativeEvent.layout;
+        const widthPx = Math.round(width);
+        const heightPx = Math.round(height);
+        if (widthPx < 2 || heightPx < 2) return;
+        if (
+          lastLayout.current &&
+          Math.abs(lastLayout.current.width - widthPx) < 2 &&
+          Math.abs(lastLayout.current.height - heightPx) < 2
+        ) {
+          return;
+        }
+        lastLayout.current = { width: widthPx, height: heightPx };
         if (ready) inject("window.__CR_MAP && window.__CR_MAP.resize()");
       }}
     >

@@ -78,13 +78,15 @@ export function clampMapRegion(view: MapRegionView): MapRegionView {
 }
 
 /**
- * True when zoomed out past the Japan frame — triggers a corrective camera move.
- * Pan clamping is left to the map SDK (maxBounds / region limits), not animated snap-back.
+ * True when the user has zoomed out past the Japan frame on both axes.
+ * A tall or wide screen makes one axis larger than the frame after the map
+ * fills the viewport. Snapping that axis flies the camera, the other axis
+ * then overflows, and the map shakes. Min zoom already blocks a real zoom-out.
  */
 export function mapRegionNeedsSnap(raw: MapRegionView, clamped: MapRegionView): boolean {
-  if (raw.latitudeDelta > clamped.latitudeDelta + SNAP_ZOOM_EPS) return true;
-  if (raw.longitudeDelta > clamped.longitudeDelta + SNAP_ZOOM_EPS) return true;
-  return false;
+  const latOver = raw.latitudeDelta > clamped.latitudeDelta + SNAP_ZOOM_EPS;
+  const lngOver = raw.longitudeDelta > clamped.longitudeDelta + SNAP_ZOOM_EPS;
+  return latOver && lngOver;
 }
 
 export function mapRegionsEqual(a: MapRegionView, b: MapRegionView): boolean {
