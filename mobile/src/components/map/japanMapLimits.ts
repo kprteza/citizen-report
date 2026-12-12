@@ -25,23 +25,35 @@ export const JAPAN_MAX_ZOOM_OUT = {
   longitudeDelta: LAND_LNG_SPAN * JAPAN_VIEW_PADDING,
 };
 
+/**
+ * Opening frame: Hokkaido through Kyushu, with a little padding.
+ * Okinawa sits in a corner inset so the main islands can fill the phone.
+ */
+export const JAPAN_MAIN_ISLANDS = {
+  minLat: 30.05,
+  maxLat: 45.65,
+  minLng: 129.15,
+  maxLng: 145.95,
+} as const;
+
+const MAIN_LAT_SPAN = JAPAN_MAIN_ISLANDS.maxLat - JAPAN_MAIN_ISLANDS.minLat;
+const MAIN_LNG_SPAN = JAPAN_MAIN_ISLANDS.maxLng - JAPAN_MAIN_ISLANDS.minLng;
+
 /** Default national dashboard map view. */
 export const JAPAN_NATIONAL_VIEW: MapRegionView = {
-  latitude: JAPAN_NATIONAL_CENTER.latitude,
-  longitude: JAPAN_NATIONAL_CENTER.longitude,
-  latitudeDelta: JAPAN_MAX_ZOOM_OUT.latitudeDelta,
-  longitudeDelta: JAPAN_MAX_ZOOM_OUT.longitudeDelta,
+  latitude: (JAPAN_MAIN_ISLANDS.minLat + JAPAN_MAIN_ISLANDS.maxLat) / 2,
+  longitude: (JAPAN_MAIN_ISLANDS.minLng + JAPAN_MAIN_ISLANDS.maxLng) / 2,
+  latitudeDelta: MAIN_LAT_SPAN * 1.08,
+  longitudeDelta: MAIN_LNG_SPAN * 1.08,
 };
 
-export const OUTSIDE_MASK_COLOR = "#1e293b";
-export const OUTSIDE_MASK_FILL_OPACITY = 1;
+export const OUTSIDE_MASK_COLOR = "#b7c9d6";
+export const OUTSIDE_MASK_FILL_OPACITY = 0;
 
 export interface MapCoordinate {
   latitude: number;
   longitude: number;
 }
-
-const SNAP_ZOOM_EPS = 0.08;
 
 function nearlyEqual(a: number, b: number, eps = 0.001): boolean {
   return Math.abs(a - b) < eps;
@@ -58,17 +70,15 @@ export function clampMapRegion(view: MapRegionView): MapRegionView {
   let latitude = view.latitude;
   let longitude = view.longitude;
 
-  if (halfLat * 2 >= LAND_LAT_SPAN) {
-    latitude = JAPAN_NATIONAL_CENTER.latitude;
-  } else {
+  // A phone at minimum zoom sees more map than the landmass. Pulling the
+  // center back to the national point fights the finger and shakes the map.
+  if (halfLat * 2 < LAND_LAT_SPAN) {
     const minLat = JAPAN_GEO_BOUNDS.minLat - halfLat;
     const maxLat = JAPAN_GEO_BOUNDS.maxLat + halfLat;
     latitude = Math.min(maxLat, Math.max(minLat, latitude));
   }
 
-  if (halfLng * 2 >= LAND_LNG_SPAN) {
-    longitude = JAPAN_NATIONAL_CENTER.longitude;
-  } else {
+  if (halfLng * 2 < LAND_LNG_SPAN) {
     const minLng = JAPAN_GEO_BOUNDS.minLng - halfLng;
     const maxLng = JAPAN_GEO_BOUNDS.maxLng + halfLng;
     longitude = Math.min(maxLng, Math.max(minLng, longitude));
@@ -78,15 +88,12 @@ export function clampMapRegion(view: MapRegionView): MapRegionView {
 }
 
 /**
- * True when the user has zoomed out past the Japan frame on both axes.
- * A tall or wide screen makes one axis larger than the frame after the map
- * fills the viewport. Snapping that axis flies the camera, the other axis
- * then overflows, and the map shakes. Min zoom already blocks a real zoom-out.
+ * Always false. Minimum zoom already stops a real zoom-out. Flying the camera
+ * back when a tall or wide screen shows more than the Japan frame shakes the map:
+ * one correction overflows the other axis, and the view bounces.
  */
-export function mapRegionNeedsSnap(raw: MapRegionView, clamped: MapRegionView): boolean {
-  const latOver = raw.latitudeDelta > clamped.latitudeDelta + SNAP_ZOOM_EPS;
-  const lngOver = raw.longitudeDelta > clamped.longitudeDelta + SNAP_ZOOM_EPS;
-  return latOver && lngOver;
+export function mapRegionNeedsSnap(_raw: MapRegionView, _clamped: MapRegionView): boolean {
+  return false;
 }
 
 export function mapRegionsEqual(a: MapRegionView, b: MapRegionView): boolean {

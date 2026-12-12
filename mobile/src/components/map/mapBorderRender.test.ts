@@ -44,5 +44,5 @@ test("heat tier drives border LOD, not viewport area alone", () => {
   assert.equal(areaLod, "national");
   const prefHeat = prefectureBorderDisplay(JAPAN_NATIONAL_VIEW, "prefecture");
   assert.equal(prefHeat.lod, geometryLodForHeatLayer("prefecture"));
-  assert.equal(prefHeat.lod, "regional");
+  assert.equal(prefHeat.lod, "detail");
 });

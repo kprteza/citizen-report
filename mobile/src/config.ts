@@ -8,13 +8,24 @@ import type { ReportClientConfig } from "./api/reportClient";
 const env: Record<string, string | undefined> =
   typeof process !== "undefined" && process.env ? process.env : {};
 
-/** Empty string = same-origin `/api/v1/...` (public web dashboard on the gateway). */
+function pageHostname(): string | undefined {
+  if (typeof window === "undefined") return undefined;
+  return window.location?.hostname;
+}
+
+/**
+ * Empty string = same-origin `/api/v1/...`.
+ * The public dashboard bundle does not inline EXPO_PUBLIC_* (it reads `process.env`
+ * through a variable), so a phone would otherwise call http://localhost:4000.
+ */
 export function resolveApiBaseUrl(
   e: Record<string, string | undefined> = env,
+  hostname: string | undefined = pageHostname(),
 ): string {
   const raw = e.EXPO_PUBLIC_API_BASE_URL;
-  if (raw != null && raw !== "") return raw.replace(/\/$/, "");
-  if (e.EXPO_PUBLIC_SITE_DASHBOARD === "1") return "";
+  if (raw != null && raw !== "" && raw !== "same-origin") return raw.replace(/\/$/, "");
+  if (e.EXPO_PUBLIC_SITE_DASHBOARD === "1" || raw === "same-origin") return "";
+  if (hostname && hostname !== "localhost" && hostname !== "127.0.0.1") return "";
   return "http://localhost:4000";
 }
 

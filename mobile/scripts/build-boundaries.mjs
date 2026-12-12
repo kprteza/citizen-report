@@ -2,8 +2,10 @@
  * Downloads Japan administrative boundaries and writes compact JSON bundled in the app.
  * Shapes are static assets — the app does NOT fetch boundaries at runtime.
  *
- * Municipalities: JapanCityGeoJson (MLIT N03, full resolution per city)
- * Prefectures: smartnews-smri/japan-topography (MLIT N03, 1% simplified)
+ * Municipalities: JapanCityGeoJson (MLIT N03). Kept near full resolution so ward
+ * coasts stay smooth; a 30m simplify only drops points you cannot see on a phone.
+ * Prefectures: dataofjapan/land (shared vertices, ~0.5km). Macro regions are the
+ * union of those same rings, so neighboring borders stay one line.
  *
  * Run: npm run build:boundaries
  */
@@ -15,9 +17,9 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT_DIR = join(ROOT, "src/regions/boundaries");
 const MUNI_DIR = join(OUT_DIR, "municipalities");
 
-/** s0001 ≈ 0.1% simplify — sharper coastlines than s0010 for national map borders. */
+/** Higher-resolution prefectures with shared border vertices (not the 4km s0001 set). */
 const PREF_GEOJSON =
-  "https://raw.githubusercontent.com/smartnews-smri/japan-topography/main/data/municipality/geojson/s0001/prefectures.json";
+  "https://raw.githubusercontent.com/dataofjapan/land/master/japan.geojson";
 const NIIYZ_BASE =
   "https://raw.githubusercontent.com/niiyz/JapanCityGeoJson/master/geojson";
 
@@ -71,11 +73,15 @@ const PREFECTURES = [
   { num: "47", code: "okinawa", nameJa: "沖縄県" },
 ];
 
-/** Municipality rings — capped for bundle size. */
-const MUNI_MAX_RING_POINTS = 120;
-/** Prefecture rings — higher cap; used for border linework at all zoom levels. */
-const PREF_MAX_RING_POINTS = 480;
-const PREF_RING_EPSILON = 0.0008;
+/**
+ * Municipality rings. Douglas–Peucker at ~30m keeps bays and ward corners.
+ * The old 120-point uniform decimation turned those corners into long chords.
+ */
+const MUNI_MAX_RING_POINTS = 700;
+const MUNI_RING_EPSILON = 0.00028;
+/** Prefecture rings — keep the source resolution. Do not decimate. */
+const PREF_MAX_RING_POINTS = 0;
+const PREF_RING_EPSILON = 0;
 const FETCH_CONCURRENCY = 24;
 
 function round(n) {
@@ -161,7 +167,7 @@ function compactRing(lngLatRing, maxPoints = MUNI_MAX_RING_POINTS, epsilon = 0) 
   return decimateRing(ring, maxPoints);
 }
 
-function ringsFromGeometry(geometry, maxPoints = MUNI_MAX_RING_POINTS, epsilon = 0) {
+function ringsFromGeometry(geometry, maxPoints = MUNI_MAX_RING_POINTS, epsilon = MUNI_RING_EPSILON) {
   const rings = [];
   if (geometry.type === "Polygon") {
     rings.push(compactRing(geometry.coordinates[0], maxPoints, epsilon));
@@ -215,7 +221,8 @@ console.log("Prefecture boundaries…");
 const prefCollection = await fetchJson(PREF_GEOJSON);
 const prefectureOut = {};
 for (const feature of prefCollection.features) {
-  const pref = PREFECTURES.find((p) => p.nameJa === feature.properties?.N03_001);
+  const nameJa = feature.properties?.nam_ja ?? feature.properties?.N03_001;
+  const pref = PREFECTURES.find((p) => p.nameJa === nameJa);
   if (!pref) continue;
   prefectureOut[pref.code] = shapeFromRings(
     ringsFromGeometry(feature.geometry, PREF_MAX_RING_POINTS, PREF_RING_EPSILON),
@@ -316,7 +323,7 @@ writeFileSync(join(OUT_DIR, "municipalities-by-prefecture.generated.json"), JSON
 const manifest = {
   bundledInApp: true,
   municipalitySource: "niiyz/JapanCityGeoJson (MLIT N03)",
-  prefectureSource: "smartnews-smri/japan-topography s0010 (MLIT N03)",
+  prefectureSource: "dataofjapan/land japan.geojson (shared prefecture borders)",
   municipalityCount: fetched,
   missingMunicipalities: missing,
   missingCodes,

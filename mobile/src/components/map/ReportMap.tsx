@@ -8,15 +8,14 @@ const NativeWebView = WebView as unknown as ComponentType<
 >;
 import { clusterMarkers } from "../../domain/mapClustering";
 import { macroLabelCoordinate } from "../../regions/boundaries";
-import { prefectureFillEntries } from "../../regions/boundaries/prefectureDisplay";
-import { borderLevelForHeatLayer, borderLinesForLevel } from "./levelBorders";
-import { heatCellFillColor } from "./heatFillStyle";
+import { areaLabelsForView } from "./areaLabels";
+import { heatCellFillColor, heatOverlayOpacity } from "./heatFillStyle";
 import { buildHeatPolygonParts } from "./heatMapPolygons";
 import {
   clampMapRegion,
-  JAPAN_GEO_BOUNDS,
+  JAPAN_MAIN_ISLANDS,
+  JAPAN_NATIONAL_VIEW,
   japanMinZoomLevel,
-  mapRegionNeedsSnap,
   mapRegionsEqual,
   outsideJapanMaskLeafletRings,
   OUTSIDE_MASK_COLOR,
@@ -26,19 +25,17 @@ import {
 import {
   geometryLodForHeatLayer,
   heatPolygonStroke,
-  prefectureBorderDisplay,
   resolveHeatDisplayLayer,
   simplifyRing,
 } from "./mapBorderRender";
-import { WEB_MAP_BACKGROUND } from "./minimalMapStyle";
+import { BASEMAP_ATTRIBUTION, BASEMAP_TILE_URL, WEB_MAP_BACKGROUND } from "./minimalMapStyle";
 import type { MapCoordinate } from "./japanMapLimits";
-import type { HeatCellView, MapMarker, MapRegionView, ReportMapProps } from "./types";
+import { zoomForDelta, type HeatCellView, type MapMarker, type MapRegionView, type ReportMapProps } from "./types";
 
-function bridgeEpsilon(layer: string): number {
-  if (layer === "macro") return 0.05;
-  if (layer === "prefecture") return 0.018;
-  if (layer === "municipality") return 0.003;
-  return 0.012;
+function bridgeEpsilon(_layer: string): number {
+  // The bundled rings are already the resolution we want. Simplifying again
+  // on the bridge replaced smooth coasts with long chords.
+  return 0;
 }
 
 /** Fewer vertices over the WebView bridge so a zoom-end redraw stays cheap on Android. */
@@ -84,6 +81,18 @@ const LEAFLET_HTML = `<!doctype html>
     transform: translate(-50%, -50%);
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
   }
+  .cr-area-label-wrap { background: none !important; border: none !important; pointer-events: none !important; }
+  .cr-area-label {
+    transform: translate(-50%, -50%);
+    color: #134e4a;
+    font-weight: 700;
+    line-height: 1;
+    white-space: nowrap;
+    pointer-events: none;
+    font-family: system-ui, -apple-system, sans-serif;
+    text-shadow: 0 0 3px #f8fafc, 0 0 3px #f8fafc, 1px 0 0 #f8fafc, -1px 0 0 #f8fafc, 0 1px 0 #f8fafc, 0 -1px 0 #f8fafc;
+    transition: opacity 180ms linear;
+  }
   .cr-cluster-badge {
     display: flex;
     align-items: center;
@@ -114,15 +123,10 @@ const LEAFLET_HTML = `<!doctype html>
   }
 
   var map = L.map("map", {
-    center: [36.2, 138.2],
-    zoom: ${japanMinZoomLevel()},
+    center: [${JAPAN_NATIONAL_VIEW.latitude}, ${JAPAN_NATIONAL_VIEW.longitude}],
+    zoom: ${zoomForDelta(JAPAN_NATIONAL_VIEW.longitudeDelta)},
     minZoom: ${japanMinZoomLevel()},
     maxZoom: 17,
-    maxBounds: [
-      [${JAPAN_GEO_BOUNDS.minLat - 2}, ${JAPAN_GEO_BOUNDS.minLng - 2}],
-      [${JAPAN_GEO_BOUNDS.maxLat + 2}, ${JAPAN_GEO_BOUNDS.maxLng + 2}]
-    ],
-    maxBoundsViscosity: 0.3,
     zoomSnap: 0,
     zoomDelta: 1,
     zoomControl: false,
@@ -136,16 +140,18 @@ const LEAFLET_HTML = `<!doctype html>
 
   var renderer = L.canvas({ padding: 0.5 });
 
-  var tileLayer = L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-    subdomains: "abcd",
+  var tileLayer = L.tileLayer(${JSON.stringify(BASEMAP_TILE_URL)}, {
     maxZoom: 19,
-    opacity: 0.65
+    opacity: 1,
+    attribution: ${JSON.stringify(BASEMAP_ATTRIBUTION)}
   });
-  var tilesVisible = false;
+  tileLayer.addTo(map);
+  tileLayer.bringToBack();
 
   var baseGroup = L.layerGroup().addTo(map);
   var borderGroup = L.layerGroup().addTo(map);
   var overlayGroup = L.layerGroup().addTo(map);
+  var labelGroup = L.layerGroup().addTo(map);
   var userGroup = L.layerGroup().addTo(map);
 
   var flightId = 0;
@@ -207,10 +213,27 @@ const LEAFLET_HTML = `<!doctype html>
     }
   });
 
+  var viewTimer = null;
+  function postViewSoon() {
+    if (viewTimer) clearTimeout(viewTimer);
+    viewTimer = setTimeout(function() {
+      viewTimer = null;
+      if (!inFlight) post({ type: "view", view: currentView() });
+    }, 80);
+  }
+  map.on("zoom", postViewSoon);
+  map.on("move", postViewSoon);
+  map.on("zoomend", function() {
+    post({ type: "view", view: currentView() });
+  });
   map.on("moveend", function() {
     if (inFlight) return;
     scheduleGestureEnd();
   });
+  map.fitBounds([
+    [${JAPAN_MAIN_ISLANDS.minLat}, ${JAPAN_MAIN_ISLANDS.minLng}],
+    [${JAPAN_MAIN_ISLANDS.maxLat}, ${JAPAN_MAIN_ISLANDS.maxLng}]
+  ], { padding: [28, 16], animate: false });
 
   map.on("click", function() {
     post({ type: "clearMarker" });
@@ -235,7 +258,7 @@ const LEAFLET_HTML = `<!doctype html>
           L.polygon(data.prefFills[i], {
             renderer: renderer,
             color: "transparent",
-            fillColor: "#475569",
+            fillColor: "#e7f8f4",
             fillOpacity: 0.35,
             weight: 0,
             interactive: false
@@ -260,15 +283,6 @@ const LEAFLET_HTML = `<!doctype html>
     setOverlay: function(data) {
       overlayGroup.clearLayers();
 
-      if (data.showPins && !tilesVisible) {
-        tileLayer.addTo(map);
-        tileLayer.bringToBack();
-        tilesVisible = true;
-      } else if (!data.showPins && tilesVisible) {
-        map.removeLayer(tileLayer);
-        tilesVisible = false;
-      }
-
       if (!data.showPins && data.heatPolys) {
         for (var i = 0; i < data.heatPolys.length; i++) {
           (function(hp) {
@@ -276,8 +290,12 @@ const LEAFLET_HTML = `<!doctype html>
               renderer: renderer,
               color: hp.strokeColor,
               weight: hp.strokeWidth,
+              opacity: hp.fillOpacity > 0 ? 1 : 0.45,
               fillColor: hp.fillColor,
-              fillOpacity: 1,
+              fillOpacity: hp.fillOpacity,
+              smoothFactor: 0,
+              lineJoin: "round",
+              lineCap: "round",
               interactive: true
             }).addTo(overlayGroup);
             poly.on("click", function(e) {
@@ -310,7 +328,7 @@ const LEAFLET_HTML = `<!doctype html>
           (function(c) {
             var icon = L.divIcon({
               className: "",
-              html: '<div class="cr-cluster-badge" style="background:' + c.color + '">' + c.count + '</div>',
+              html: '<div class="cr-cluster-badge" style="background:' + c.color + '"></div>',
               iconSize: [0, 0]
             });
             var m = L.marker([c.lat, c.lng], { icon: icon }).addTo(overlayGroup);
@@ -339,6 +357,30 @@ const LEAFLET_HTML = `<!doctype html>
             });
           })(data.pins[p]);
         }
+      }
+    },
+
+    setLabels: function(labels) {
+      labelGroup.clearLayers();
+      if (!labels) return;
+      function esc(value) {
+        return String(value).replace(/[&<>"']/g, function(ch) {
+          if (ch === "&") return "&amp;";
+          if (ch === "<") return "&lt;";
+          if (ch === ">") return "&gt;";
+          if (ch === '"') return "&quot;";
+          return "&#39;";
+        });
+      }
+      for (var i = 0; i < labels.length; i++) {
+        (function(label) {
+          var icon = L.divIcon({
+            className: "cr-area-label-wrap",
+            html: '<div class="cr-area-label" style="opacity:' + label.opacity + ';font-size:' + label.fontSize + 'px">' + esc(label.text) + '</div>',
+            iconSize: [0, 0]
+          });
+          L.marker([label.lat, label.lng], { icon: icon, interactive: false, keyboard: false }).addTo(labelGroup);
+        })(labels[i]);
       }
     },
 
@@ -410,7 +452,7 @@ const LEAFLET_HTML = `<!doctype html>
 /** Leaflet WebView map for native Android & iOS (zero API keys, zero Google Cloud billing). */
 export default function ReportMap({
   view,
-  lodView,
+  lodView: _lodView,
   recenterView,
   fitCoordinates,
   focusTarget,
@@ -428,6 +470,7 @@ export default function ReportMap({
   scopeKey,
   zoomCommand,
   userLocation,
+  locale = "en",
 }: ReportMapProps) {
   const { t } = useTranslation();
   const webViewRef = useRef<WebView>(null);
@@ -441,52 +484,20 @@ export default function ReportMap({
   const lastFocusKey = useRef<number | null>(null);
   const lastZoomKey = useRef<number | null>(null);
   const lastLayout = useRef<{ width: number; height: number } | null>(null);
+  const [mapSize, setMapSize] = useState({ width: 0, height: 0 });
   const lastScopeKey = useRef<string | undefined>(undefined);
   const lastReported = useRef<MapRegionView>(sanitizeMapRegion(view));
 
   const safeView = sanitizeMapRegion(view);
   const targetView = sanitizeMapRegion(recenterView ?? view);
-  const effectiveLodView = sanitizeMapRegion(lodView ?? view);
 
   const heatDisplayLayer = useMemo(
     () => (showPins ? "pins" : (heatTier ?? resolveHeatDisplayLayer(showPins, heatCells))),
     [showPins, heatTier, heatCells],
   );
-  const prefBorderDisplay = useMemo(
-    () => prefectureBorderDisplay(effectiveLodView, heatDisplayLayer),
-    [effectiveLodView, heatDisplayLayer],
-  );
   const geometryLod = useMemo(
     () => geometryLodForHeatLayer(heatDisplayLayer),
     [heatDisplayLayer],
-  );
-
-  const outsideMask = useMemo(
-    () =>
-      bridgeRings(outsideJapanMaskLeafletRings(), 0),
-    [],
-  );
-
-  const prefFills = useMemo(
-    () =>
-      prefectureFillEntries(prefBorderDisplay.lod).flatMap((entry) =>
-        bridgeRings(entry.rings, bridgeEpsilon(heatDisplayLayer === "pins" ? "pins" : heatDisplayLayer)),
-      ),
-    [prefBorderDisplay.lod, heatDisplayLayer],
-  );
-
-  const borderLevel = borderLevelForHeatLayer(heatDisplayLayer);
-  const borderViewKey =
-    borderLevel === "municipality"
-      ? `${effectiveLodView.latitude.toFixed(2)}:${effectiveLodView.longitude.toFixed(2)}:${effectiveLodView.latitudeDelta.toFixed(2)}`
-      : borderLevel;
-  const prefLines = useMemo(
-    () =>
-      bridgeRings(
-        borderLinesForLevel(borderLevel, effectiveLodView),
-        borderLevel === "municipality" ? 0 : bridgeEpsilon(heatDisplayLayer),
-      ),
-    [borderLevel, borderViewKey, heatDisplayLayer],
   );
 
   const heatCellMap = useMemo(() => {
@@ -513,6 +524,7 @@ export default function ReportMap({
           strokeColor: stroke.color,
           strokeWidth: stroke.width,
           fillColor: fill,
+          fillOpacity: heatOverlayOpacity(entry.cell.count, 1),
           rings: bridgeRings(entry.rings, bridgeEpsilon(heatDisplayLayer)),
         };
       });
@@ -533,7 +545,7 @@ export default function ReportMap({
             })
             .filter((x): x is NonNullable<typeof x> => x !== null)
         : [];
-      return { showPins: false, heatPolys, badges, clusters: [], pins: [] };
+      return { showPins: false, heatPolys, badges, clusters: [], pins: [], smoothFactor: 0 };
     }
 
     const items = clusterMarkers(markers, safeView);
@@ -586,29 +598,39 @@ export default function ReportMap({
     webViewRef.current?.injectJavaScript(`${script};true;`);
   }, []);
 
-  // Push base prefecture fills whenever ready or LOD changes.
+  // The heat polygon's own edge is the border. Clear any base mask or
+  // separately simplified line layer so it cannot sit on top of the tiles.
   useEffect(() => {
     if (!ready) return;
-    inject(`window.__CR_MAP && window.__CR_MAP.setBase(${JSON.stringify({ outsideMask, prefFills })})`);
-  }, [ready, outsideMask, prefFills, inject]);
+    inject(`window.__CR_MAP && window.__CR_MAP.setBase({})`);
+    inject(`window.__CR_MAP && window.__CR_MAP.setBorders({lines:[]})`);
+  }, [ready, inject]);
 
-  // Push prefecture border lines whenever ready or LOD/style changes.
-  useEffect(() => {
-    if (!ready) return;
-    inject(
-      `window.__CR_MAP && window.__CR_MAP.setBorders(${JSON.stringify({
-        lines: prefLines,
-        color: prefBorderDisplay.strokeColor,
-        weight: prefBorderDisplay.strokeWidth,
-      })})`,
-    );
-  }, [ready, prefLines, prefBorderDisplay.strokeColor, prefBorderDisplay.strokeWidth, inject]);
+  const placeLabels = useMemo(
+    () =>
+      areaLabelsForView(safeView, heatDisplayLayer, locale, mapSize.width, mapSize.height).map(
+        (label) => ({
+          id: label.id,
+          text: label.text,
+          lat: label.latitude,
+          lng: label.longitude,
+          opacity: label.opacity,
+          fontSize: label.fontSize,
+        }),
+      ),
+    [safeView, heatDisplayLayer, locale, mapSize.width, mapSize.height],
+  );
 
   // Push heat/pin overlays.
   useEffect(() => {
     if (!ready) return;
     inject(`window.__CR_MAP && window.__CR_MAP.setOverlay(${JSON.stringify(overlayPayload)})`);
   }, [ready, overlayPayload, inject]);
+
+  useEffect(() => {
+    if (!ready) return;
+    inject(`window.__CR_MAP && window.__CR_MAP.setLabels(${JSON.stringify(placeLabels)})`);
+  }, [ready, placeLabels, inject]);
 
   // Initial & scope-change camera positioning.
   useEffect(() => {
@@ -680,9 +702,6 @@ export default function ReportMap({
           onGestureStateChange?.(msg.active);
         } else if (msg.type === "view") {
           const next = clampMapRegion(msg.view);
-          if (mapRegionNeedsSnap(msg.view, next)) {
-            inject(`window.__CR_MAP && window.__CR_MAP.flyTo(${JSON.stringify(next)}, null, true)`);
-          }
           if (!mapRegionsEqual(lastReported.current, next)) {
             lastReported.current = next;
             onViewChange?.(next);
@@ -731,6 +750,7 @@ export default function ReportMap({
           return;
         }
         lastLayout.current = { width: widthPx, height: heightPx };
+        setMapSize({ width: widthPx, height: heightPx });
         if (ready) inject("window.__CR_MAP && window.__CR_MAP.resize()");
       }}
     >

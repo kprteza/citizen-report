@@ -27,6 +27,14 @@ export const DETAIL_MAP_STYLE = [
   { featureType: "road", elementType: "labels.text", stylers: [{ visibility: "on" }] },
 ];
 
-/** Web map uses a flat background color — no raster basemap / satellite. */
-export const WEB_MAP_BACKGROUND = "#1e293b";
-export const WEB_JAPAN_LAND_FILL = "#475569";
+/** Shown only until the raster tiles arrive. */
+export const WEB_MAP_BACKGROUND = "#d5e3ee";
+export const WEB_JAPAN_LAND_FILL = "#f4f1ea";
+
+/**
+ * Light street and terrain map. Carto's public raster tiles now require an API
+ * key and return a watermark, so this uses Esri's World Topo Map (z/y/x).
+ */
+export const BASEMAP_TILE_URL =
+  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}";
+export const BASEMAP_ATTRIBUTION = "Tiles © Esri";

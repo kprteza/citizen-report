@@ -18,7 +18,7 @@ interface DisplayBundle {
     national: LodFillPack;
     regional: LodFillPack;
     detail: { lines: CompactRing[] };
-    macro?: { lines: CompactRing[] };
+    macro?: { lines: CompactRing[]; fills?: Record<string, CompactRing[]> };
   };
 }
 
@@ -44,13 +44,19 @@ export function prefectureFillRingMap(
   return new Map(prefectureFillEntries(lod).map((entry) => [entry.code, entry.rings]));
 }
 
+function sourcePrefectureFills(): PrefectureFillEntry[] {
+  return JAPAN_PREFECTURES.flatMap((pref) => {
+    const shape = prefectures[pref.code];
+    if (!shape) return [];
+    return [{ code: pref.code, rings: boundaryRings(shape) }];
+  });
+}
+
 export function prefectureFillEntries(lod: PrefectureDisplayLod): PrefectureFillEntry[] {
-  if (lod === "detail") {
-    return JAPAN_PREFECTURES.flatMap((pref) => {
-      const shape = prefectures[pref.code];
-      if (!shape) return [];
-      return [{ code: pref.code, rings: boundaryRings(shape) }];
-    });
+  // Every tier uses the same prefecture coastline. A coarser copy made the
+  // edge jump when the heat tier changed.
+  if (lod === "detail" || !bundle.lod[lod]?.fills || Object.keys(bundle.lod[lod].fills).length === 0) {
+    return sourcePrefectureFills();
   }
 
   const fills = bundle.lod[lod].fills;
@@ -66,14 +72,29 @@ export function prefectureBorderLineLod(displayLod: PrefectureDisplayLod): Prefe
   return displayLod;
 }
 
-/** Outer boundaries of the nine regions, packaged with the other border LODs. */
+/** Outer boundaries of the nine regions — the same rings as the region fill. */
 export function macroBorderLineRings(): MapCoordinate[][] {
-  return toMapRings(bundle.lod.macro?.lines ?? []);
+  const stored = bundle.lod.macro?.lines ?? [];
+  if (stored.length) return toMapRings(stored);
+  const fills = bundle.lod.macro?.fills ?? {};
+  return Object.values(fills).flatMap((rings) => toMapRings(rings));
+}
+
+/** Dissolved region polygon (islands included). Same coordinates as the region border. */
+export function macroFillRings(macroCode: string): MapCoordinate[][] {
+  const rings = bundle.lod.macro?.fills?.[macroCode];
+  return rings?.length ? toMapRings(rings) : [];
 }
 
 export function prefectureBorderLineRings(displayLod: PrefectureDisplayLod): MapCoordinate[][] {
-  const lineLod = prefectureBorderLineLod(displayLod);
-  const lines =
-    lineLod === "detail" ? bundle.lod.detail.lines : bundle.lod[lineLod].lines;
-  return toMapRings(lines);
+  if (displayLod === "national") return macroBorderLineRings();
+  const stored =
+    displayLod === "detail" ? bundle.lod.detail.lines : bundle.lod[displayLod].lines;
+  if (stored.length) return toMapRings(stored);
+  // Same vertices as the prefecture fill. A second simplification was what made
+  // the stroke miss the coast and look jagged.
+  return JAPAN_PREFECTURES.flatMap((pref) => {
+    const shape = prefectures[pref.code];
+    return shape ? boundaryRings(shape) : [];
+  });
 }

@@ -70,6 +70,8 @@ export interface ReportMapProps {
   zoomCommand?: { key: number; delta: number } | null;
   /** Device location to draw as a dot. Null hides it. The map does not follow it. */
   userLocation?: { latitude: number; longitude: number } | null;
+  /** `ja` shows Japanese area names. Anything else uses English. */
+  locale?: string;
 }
 
 /** Button zoom moves exactly one Leaflet level. Pinch stays continuous. */

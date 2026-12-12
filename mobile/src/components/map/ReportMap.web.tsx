@@ -6,36 +6,30 @@ import {
   MapContainer,
   Marker,
   Polygon,
-  Polyline,
+  TileLayer,
   useMap,
   useMapEvents,
 } from "react-leaflet";
 import { macroLabelCoordinate } from "../../regions/boundaries";
 import { buildHeatPolygonParts } from "./heatMapPolygons";
-import { heatCellFillColor } from "./heatFillStyle";
+import { heatCellFillColor, heatOverlayOpacity } from "./heatFillStyle";
 import { heatCrossfadeWeights } from "./heatCrossfade";
 import { clusterMarkers } from "../../domain/mapClustering";
 import {
   clampMapRegion,
-  JAPAN_GEO_BOUNDS,
   japanMinZoomLevel,
-  mapRegionNeedsSnap,
   mapRegionsEqual,
-  outsideJapanMaskLeafletRings,
-  OUTSIDE_MASK_COLOR,
-  OUTSIDE_MASK_FILL_OPACITY,
-  regionExceedsJapanZoomLimit,
   sanitizeMapRegion,
 } from "./japanMapLimits";
 import {
   MAP_FLY_DURATION_SEC,
-  MAP_SNAP_DURATION_SEC,
   mapFlightActive,
   markMapFlightEnd,
   markMapFlightStart,
   markWheelZoomActivity,
   wheelZoomActive,
 } from "./mapCamera.web";
+import { areaLabelsForView, type AreaLabel } from "./areaLabels";
 import {
   zoomForDelta,
   type HeatCellView,
@@ -43,9 +37,7 @@ import {
   type MapRegionView,
   type ReportMapProps,
 } from "./types";
-import { WEB_MAP_BACKGROUND } from "./minimalMapStyle";
-import { prefectureFillEntries } from "../../regions/boundaries/prefectureDisplay";
-import { borderLevelForHeatLayer, borderLinesForLevel } from "./levelBorders";
+import { BASEMAP_ATTRIBUTION, BASEMAP_TILE_URL, WEB_MAP_BACKGROUND } from "./minimalMapStyle";
 import {
   heatPolygonStroke,
   prefectureBorderDisplay,
@@ -86,12 +78,19 @@ function ensureLeafletCss() {
       `.leaflet-container{background:${WEB_MAP_BACKGROUND};width:100%!important;height:100%!important;` +
       "touch-action:none;overscroll-behavior:none;}" +
       ".leaflet-top.leaflet-left,.leaflet-top.leaflet-right{top:108px;}" +
+      ".leaflet-bottom.leaflet-right{bottom:28px;}" +
+      ".leaflet-control-attribution{font-size:9px;line-height:1.2;background:rgba(255,255,255,0.75);max-width:140px;}" +
       ".cr-heat-badge{background:rgba(15,23,42,0.84);color:#f8fafc;border-radius:12px;" +
       "padding:2px 7px;font-size:11px;font-weight:800;text-align:center;white-space:nowrap;" +
       "transform:translate(-50%,-50%);cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,0.35);}" +
       ".cr-cluster-badge{display:flex;align-items:center;justify-content:center;min-width:32px;height:32px;" +
       "padding:0 6px;border-radius:999px;color:#fff;font-size:12px;font-weight:800;" +
-      "border:2px solid #fff;transform:translate(-50%,-50%);cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,0.45);}";
+      "border:2px solid #fff;transform:translate(-50%,-50%);cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,0.45);}" +
+      ".cr-area-label-wrap{background:none!important;border:none!important;pointer-events:none!important;}" +
+      ".cr-area-label{transform:translate(-50%,-50%);color:#134e4a;font-weight:700;line-height:1;" +
+      "white-space:nowrap;pointer-events:none;font-family:system-ui,-apple-system,sans-serif;" +
+      "text-shadow:0 0 3px #f8fafc,0 0 3px #f8fafc,1px 0 0 #f8fafc,-1px 0 0 #f8fafc,0 1px 0 #f8fafc,0 -1px 0 #f8fafc;" +
+      "transition:opacity 180ms linear;}";
     document.head.appendChild(style);
   }
 }
@@ -217,12 +216,10 @@ function ViewReporter({
 }) {
   const map = useMap();
   const lastReported = useRef<MapRegionView | null>(null);
-  const snappingRef = useRef(false);
-    const reportTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const gestureEndTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reportTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const gestureEndTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     useEffect(() => {
     let disposed = false;
-    let flightWaits = 0;
     const start = () => {
       if (disposed) return;
       if (gestureEndTimer.current) {
@@ -239,7 +236,7 @@ function ViewReporter({
       }, 300);
     };
     const reportNow = () => {
-      if (disposed || snappingRef.current) return;
+      if (disposed) return;
       if (!onViewChange) {
         scheduleGestureEnd();
         return;
@@ -260,32 +257,9 @@ function ViewReporter({
         return;
       }
       const next = sanitizeMapRegion(clampMapRegion(raw));
-      // Keep React (heat tier, marker clusters) off the map until the pinch or
-      // wheel gesture settles. Updating on every tick rebuilt every polygon.
-      // Give up after a short wait so a stuck flight cannot reschedule forever.
-      if ((wheelZoomActive() || mapFlightActive()) && flightWaits < 8) {
-        flightWaits += 1;
-        scheduleReport();
-        return;
-      }
-      flightWaits = 0;
-      if (
-        !mapFlightActive() &&
-        !wheelZoomActive() &&
-        (regionExceedsJapanZoomLimit(raw) || mapRegionNeedsSnap(raw, next))
-      ) {
-        snappingRef.current = true;
-        markMapFlightStart(MAP_SNAP_DURATION_SEC);
-        map.once("moveend", () => {
-          snappingRef.current = false;
-          markMapFlightEnd();
-        });
-        flyMapToRegion(map, next, MAP_SNAP_DURATION_SEC);
-        onViewChange(next);
-        lastReported.current = next;
-        scheduleGestureEnd();
-        return;
-      }
+      // moveend already waits until the pinch or button zoom settles.
+      // Holding the report while a flight flag is stuck kept the heat tier
+      // on the national regions after the camera had zoomed in.
       if (lastReported.current && mapRegionsEqual(lastReported.current, next)) {
         scheduleGestureEnd();
         return;
@@ -294,23 +268,29 @@ function ViewReporter({
       onViewChange(next);
       scheduleGestureEnd();
     };
-    const scheduleReport = () => {
+    const reportSoon = () => {
       if (reportTimer.current) clearTimeout(reportTimer.current);
       reportTimer.current = setTimeout(() => {
         reportTimer.current = null;
         reportNow();
-      }, 90);
+      }, 80);
     };
     map.on("movestart", start);
     map.on("zoomstart", start);
-    map.on("moveend", scheduleReport);
+    map.on("zoom", reportSoon);
+    map.on("move", reportSoon);
+    map.on("zoomend", reportNow);
+    map.on("moveend", reportNow);
     return () => {
       disposed = true;
       if (reportTimer.current) clearTimeout(reportTimer.current);
       if (gestureEndTimer.current) clearTimeout(gestureEndTimer.current);
       map.off("movestart", start);
       map.off("zoomstart", start);
-      map.off("moveend", scheduleReport);
+      map.off("zoom", reportSoon);
+      map.off("move", reportSoon);
+      map.off("zoomend", reportNow);
+      map.off("moveend", reportNow);
     };
   }, [map, onViewChange, onGestureStateChange]);
   return null;
@@ -345,10 +325,109 @@ function badgeIcon(count: number, color: string) {
   });
 }
 
-function clusterIcon(count: number, color: string) {
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (ch) => {
+    if (ch === "&") return "&amp;";
+    if (ch === "<") return "&lt;";
+    if (ch === ">") return "&gt;";
+    if (ch === '"') return "&quot;";
+    return "&#39;";
+  });
+}
+
+function areaLabelIcon(label: AreaLabel) {
+  return L.divIcon({
+    className: "cr-area-label-wrap",
+    html:
+      `<div class="cr-area-label" style="opacity:${label.opacity};font-size:${label.fontSize}px">` +
+      `${escapeHtml(label.text)}</div>`,
+    iconSize: [0, 0],
+  });
+}
+
+/** Names follow the camera. Recomputed when a pinch ends, not on every frame. */
+function AreaNameLabels({
+  layer,
+  locale,
+}: {
+  layer: "macro" | "prefecture" | "municipality" | "pins";
+  locale: string;
+}) {
+  const map = useMap();
+  const [labels, setLabels] = useState<AreaLabel[]>([]);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let waits = 0;
+    const update = () => {
+      if (wheelZoomActive() && waits < 8) {
+        waits += 1;
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(update, 160);
+        return;
+      }
+      const size = map.getSize();
+      if ((size.x < 2 || size.y < 2) && waits < 30) {
+        waits += 1;
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(update, 80);
+        return;
+      }
+      waits = 0;
+      const bounds = map.getBounds();
+      const center = map.getCenter();
+      setLabels(
+        areaLabelsForView(
+          {
+            latitude: center.lat,
+            longitude: center.lng,
+            latitudeDelta: Math.abs(bounds.getNorth() - bounds.getSouth()),
+            longitudeDelta: Math.abs(bounds.getEast() - bounds.getWest()),
+          },
+          layer,
+          locale,
+          size.x,
+          size.y,
+        ),
+      );
+    };
+    update();
+    map.on("zoom", update);
+    map.on("moveend", update);
+    map.on("zoomend", update);
+    map.on("resize", update);
+    // The first camera fly can finish before this listener exists. Poll until
+    // the map has a real size so names are on screen without a touch.
+    const poll = setInterval(update, 300);
+    const stopPoll = setTimeout(() => clearInterval(poll), 5000);
+    return () => {
+      if (timer) clearTimeout(timer);
+      clearInterval(poll);
+      clearTimeout(stopPoll);
+      map.off("zoom", update);
+      map.off("moveend", update);
+      map.off("zoomend", update);
+      map.off("resize", update);
+    };
+  }, [map, layer, locale]);
+  return (
+    <>
+      {labels.map((label) => (
+        <Marker
+          key={label.id}
+          position={[label.latitude, label.longitude]}
+          icon={areaLabelIcon(label)}
+          interactive={false}
+          keyboard={false}
+        />
+      ))}
+    </>
+  );
+}
+
+function clusterIcon(_count: number, color: string) {
   return L.divIcon({
     className: "",
-    html: `<div class="cr-cluster-badge" style="background:${color}">${count}</div>`,
+    html: `<div class="cr-cluster-badge" style="background:${color}"></div>`,
     iconSize: [0, 0],
   });
 }
@@ -373,6 +452,7 @@ export default function ReportMap({
   onViewChange,
   zoomCommand,
   userLocation,
+  locale = "en",
 }: ReportMapProps) {
   useEffect(ensureLeafletCss, []);
   const [mapRevealed, setMapRevealed] = useState(false);
@@ -403,40 +483,16 @@ export default function ReportMap({
     [showPins, markers, clusterView],
   );
 
-  const outsideMaskRings = useMemo(() => outsideJapanMaskLeafletRings(), []);
   const heatDisplayLayer = useMemo(
     () => heatTier ?? resolveHeatDisplayLayer(showPins, heatCells),
     [heatTier, showPins, heatCells],
   );
   const borderLodView = lodView ?? view;
-  const prefBorderDisplay = useMemo(
-    () => prefectureBorderDisplay(borderLodView, heatDisplayLayer),
-    [borderLodView, heatDisplayLayer],
-  );
   const landAndHeatLod = showPins
-    ? prefBorderDisplay.lod
+    ? prefectureBorderDisplay(borderLodView, "pins").lod
     : geometryLodForHeatLayer(heatDisplayLayer);
-  const pathSmoothFactor = useMemo(() => {
-    if (heatDisplayLayer === "macro") return 2.8;
-    if (heatDisplayLayer === "prefecture") return 1.4;
-    if (heatDisplayLayer === "municipality") return 0.85;
-    return 0.35;
-  }, [heatDisplayLayer]);
-
-  const prefectureFills = useMemo(
-    () => prefectureFillEntries(landAndHeatLod),
-    [landAndHeatLod],
-  );
-  const borderLevel = borderLevelForHeatLayer(heatDisplayLayer);
-  const borderViewKey =
-    borderLevel === "municipality"
-      ? `${borderLodView.latitude.toFixed(2)}:${borderLodView.longitude.toFixed(2)}:${borderLodView.latitudeDelta.toFixed(2)}`
-      : borderLevel;
-  const prefectureLines = useMemo(
-    () => borderLinesForLevel(borderLevel, borderLodView),
-    // Quantized key, not the view object: a new view each render was rebuilding lines.
-    [borderLevel, borderViewKey],
-  );
+  // Leaflet re-simplifies paths when smoothFactor > 0, so coasts jump on every zoom frame.
+  const pathSmoothFactor = 0;
 
   const heatPolygonParts = useMemo(
     () => buildHeatPolygonParts(heatCells, landAndHeatLod),
@@ -489,11 +545,6 @@ export default function ReportMap({
         center={[displayView.latitude, displayView.longitude]}
         zoom={zoom}
         minZoom={japanMinZoomLevel()}
-        maxBounds={[
-          [JAPAN_GEO_BOUNDS.minLat - 2, JAPAN_GEO_BOUNDS.minLng - 2],
-          [JAPAN_GEO_BOUNDS.maxLat + 2, JAPAN_GEO_BOUNDS.maxLng + 2],
-        ]}
-        maxBoundsViscosity={0.28}
         zoomSnap={0}
         zoomDelta={1}
         wheelPxPerZoomLevel={110}
@@ -502,7 +553,7 @@ export default function ReportMap({
         doubleClickZoom="center"
         dragging
         style={{ height: "100%", width: "100%", backgroundColor: WEB_MAP_BACKGROUND }}
-        attributionControl={false}
+        attributionControl
         zoomControl={false}
         fadeAnimation
         zoomAnimation
@@ -510,50 +561,13 @@ export default function ReportMap({
           mapRef.current?.invalidateSize({ animate: false });
         }}
       >
-        <Polygon
-          positions={outsideMaskRings.map((ring) =>
-            ring.map((p) => [p.latitude, p.longitude] as [number, number]),
-          )}
-          pathOptions={{
-            color: "transparent",
-            fillColor: OUTSIDE_MASK_COLOR,
-            fillOpacity: OUTSIDE_MASK_FILL_OPACITY,
-            fillRule: "evenodd",
-            weight: 0,
-          }}
-          interactive={false}
-        />
-        {prefectureFills.flatMap((entry) =>
-          entry.rings.map((ring, ringIndex) => (
-            <Polygon
-              key={`pref-fill-${entry.code}-${ringIndex}`}
-              positions={ring.map((p) => [p.latitude, p.longitude] as [number, number])}
-              pathOptions={{
-                color: "transparent",
-                fillColor: "#475569",
-                fillOpacity: 0.35,
-                weight: 0,
-              }}
-              interactive={false}
-            />
-          )),
-        )}
-        {prefectureLines.map((line, index) => (
-          <Polyline
-            key={`pref-line-${prefBorderDisplay.lod}-${index}`}
-            positions={line.map((p) => [p.latitude, p.longitude] as [number, number])}
-            pathOptions={{
-              color: prefBorderDisplay.strokeColor,
-              weight: prefBorderDisplay.strokeWidth,
-            }}
-            interactive={false}
-          />
-        ))}
+        <TileLayer url={BASEMAP_TILE_URL} attribution={BASEMAP_ATTRIBUTION} maxZoom={19} />
         <MapInvalidateOnResize />
         <WebMapWheelZoom />
         <ZoomController zoomCommand={zoomCommand} />
         <FocusController focusTarget={focusTarget} />
-        <MapClickClear onClear={selectedMarkerId ? () => onSelectMarker?.(null) : undefined} />
+        <MapClickClear onClear={() => onSelectMarker?.(null)} />
+        <AreaNameLabels layer={heatDisplayLayer} locale={locale} />
         <ViewReporter
           onViewChange={onViewChange}
           onGestureStateChange={handleGesture}
@@ -577,6 +591,7 @@ export default function ReportMap({
             const isLit = entry.cell.count > 0;
             const stroke = heatPolygonStroke(entry.cell, view, isLit, heatCrossfade!.fromLayer);
             const fill = heatCellFillColor(entry.cell, isLit, heatFillWeights.outgoing);
+            const fillOpacity = heatOverlayOpacity(entry.cell.count, heatFillWeights.outgoing);
             return entry.rings.map((ring, ringIndex) => (
               <Polygon
                 key={`out-${entry.cell.id}-${entry.partId}-${ringIndex}`}
@@ -585,9 +600,12 @@ export default function ReportMap({
                   {
                     color: stroke.color,
                     fillColor: fill,
-                    fillOpacity: 1,
+                    fillOpacity,
+                    opacity: fillOpacity > 0 ? 1 : 0.35,
                     weight: stroke.width,
                     smoothFactor: pathSmoothFactor,
+                    lineJoin: "round",
+                    lineCap: "round",
                   } as L.PathOptions
                 }
                 interactive={false}
@@ -599,6 +617,7 @@ export default function ReportMap({
             const isLit = entry.cell.count > 0;
             const stroke = heatPolygonStroke(entry.cell, view, isLit, heatDisplayLayer);
             const fill = heatCellFillColor(entry.cell, isLit, heatFillWeights.incoming);
+            const fillOpacity = heatOverlayOpacity(entry.cell.count, heatFillWeights.incoming);
             return entry.rings.map((ring, ringIndex) => (
               <Polygon
                 key={`in-${entry.cell.id}-${entry.partId}-${ringIndex}`}
@@ -607,9 +626,12 @@ export default function ReportMap({
                   {
                     color: stroke.color,
                     fillColor: fill,
-                    fillOpacity: 1,
+                    fillOpacity,
+                    opacity: fillOpacity > 0 ? 1 : 0.45,
                     weight: stroke.width,
                     smoothFactor: pathSmoothFactor,
+                    lineJoin: "round",
+                    lineCap: "round",
                   } as L.PathOptions
                 }
                 interactive={Boolean(
@@ -617,7 +639,13 @@ export default function ReportMap({
                 )}
                 eventHandlers={
                   onSelectCell && heatFillWeights.incoming > 0.35
-                    ? { click: () => onSelectCell(entry.cell) }
+                    ? {
+                        click: (event) => {
+                          const original = (event as { originalEvent?: Event }).originalEvent;
+                          if (original) L.DomEvent.stopPropagation(original);
+                          onSelectCell(entry.cell);
+                        },
+                      }
                     : undefined
                 }
               />

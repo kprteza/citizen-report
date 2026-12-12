@@ -1,23 +1,22 @@
 import type { HeatCellView } from "./types";
-import { hexColorWithAlpha } from "./mapColors";
 
-const TIER_ALPHA: Record<HeatCellView["layer"], number> = {
-  macro: 0x7a / 255,
-  prefecture: 0x85 / 255,
-  municipality: 0x94 / 255,
-};
+/**
+ * Heat sits on top of the base map. Opaque fills hid the streets.
+ * About half lets roads, terrain, and labels read through.
+ */
+export const HEAT_FILL_OPACITY = 0.55;
 
-const EMPTY_FILL = "rgba(148, 163, 184, 0.05)";
+/** Thin edge so neighboring areas meet without a dark jagged stroke. */
+export const HEAT_BORDER_COLOR = "rgba(30, 41, 59, 0.4)";
+export const HEAT_BORDER_WIDTH = 0.8;
 
-/** Lit heat fill with optional opacity scale (tier crossfade). */
-export function heatCellFillColor(
-  cell: HeatCellView,
-  isLit: boolean,
-  opacity = 1,
-): string {
-  if (!isLit) return EMPTY_FILL;
-  const hex = cell.color;
-  if (hex.length !== 7) return hex;
-  const scale = Math.max(0, Math.min(1, opacity));
-  return hexColorWithAlpha(hex, TIER_ALPHA[cell.layer] * scale);
+export function heatCellFillColor(cell: HeatCellView, _isLit: boolean, _opacity = 1): string {
+  return cell.color;
+}
+
+/** Zero areas draw no fill. Crossfade scales the overlay, not a second color. */
+export function heatOverlayOpacity(count: number, crossfade = 1): number {
+  if (count <= 0) return 0;
+  const scale = Math.max(0, Math.min(1, crossfade));
+  return HEAT_FILL_OPACITY * scale;
 }

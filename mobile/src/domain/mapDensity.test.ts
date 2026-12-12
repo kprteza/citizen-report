@@ -11,10 +11,6 @@ import {
   ZERO_COUNT_COLOR,
   shouldShowPins,
   viewportAreaSqKm,
-  MACRO_HEAT_OFF_MIN_SQ_KM,
-  MACRO_HEAT_ON_MAX_SQ_KM,
-  PREFECTURE_HEAT_OFF_MIN_SQ_KM,
-  PREFECTURE_HEAT_ON_MAX_SQ_KM,
 } from "./mapDensity";
 
 test("viewportAreaSqKm estimates area from deltas", () => {
@@ -90,12 +86,12 @@ test("buildHeatCellsForView uses macro bins at national zoom", () => {
   assert.equal(kanto?.layer, "macro");
 });
 
-test("buildHeatCellsForView uses prefecture bins at mid zoom", () => {
+test("buildHeatCellsForView uses prefecture bins when one prefecture fills the view", () => {
   const regional = {
-    latitude: 35.69,
-    longitude: 139.69,
-    latitudeDelta: 5,
-    longitudeDelta: 5,
+    latitude: 35.68,
+    longitude: 139.7,
+    latitudeDelta: 0.22,
+    longitudeDelta: 0.25,
   };
   assert.equal(heatLayerForView(regional), "prefecture");
   const cells = buildHeatCellsForView(
@@ -130,62 +126,66 @@ test("buildMunicipalityHeatCells groups reports by municipality polygon", () => 
   assert.ok(cells.every((c) => c.count === 0 || c.count === 2));
 });
 
-test("effectiveHeatLayer upgrades tier when zooming out past thresholds", () => {
+test("effectiveHeatLayer leaves municipality when the view opens up", () => {
   const wide = {
-    latitude: 36.24807,
-    longitude: 138.96861,
-    latitudeDelta: 4.6121,
-    longitudeDelta: 4.1364,
+    latitude: 36.2,
+    longitude: 138.2,
+    latitudeDelta: 12,
+    longitudeDelta: 12,
   };
-  assert.ok(viewportAreaSqKm(wide) > PREFECTURE_HEAT_ON_MAX_SQ_KM);
-  assert.equal(effectiveHeatLayer("municipality", wide), "prefecture");
+  assert.equal(effectiveHeatLayer("municipality", wide), "macro");
 });
 
 test("nextHeatLayer switches municipality back to prefecture when zooming out", () => {
   const municipalityView = {
     latitude: 35.69,
-    longitude: 139.69,
-    latitudeDelta: 0.5,
-    longitudeDelta: 0.5,
+    longitude: 139.7,
+    latitudeDelta: 0.03,
+    longitudeDelta: 0.03,
   };
   const zoomedOut = {
-    latitude: 35.69,
-    longitude: 139.69,
-    latitudeDelta: 2.6,
-    longitudeDelta: 2.6,
+    latitude: 35.68,
+    longitude: 139.7,
+    latitudeDelta: 0.22,
+    longitudeDelta: 0.25,
   };
   assert.equal(nextHeatLayer("municipality", municipalityView), "municipality");
   assert.equal(nextHeatLayer("municipality", zoomedOut), "prefecture");
 });
 
-test("nextHeatLayer hysteresis avoids flip-flop when zooming in and out", () => {
+test("nextHeatLayer hysteresis avoids flip-flop around half the screen", () => {
   const macroView = {
     latitude: 36,
     longitude: 138,
     latitudeDelta: 12,
     longitudeDelta: 12,
   };
+  const almostPrefecture = {
+    latitude: 35.68,
+    longitude: 139.75,
+    latitudeDelta: 0.35,
+    longitudeDelta: 0.4,
+  };
   const prefectureView = {
-    latitude: 35.69,
-    longitude: 139.69,
-    latitudeDelta: 3,
-    longitudeDelta: 3,
+    latitude: 35.68,
+    longitude: 139.7,
+    latitudeDelta: 0.22,
+    longitudeDelta: 0.25,
   };
   const municipalityView = {
     latitude: 35.69,
-    longitude: 139.69,
-    latitudeDelta: 0.5,
-    longitudeDelta: 0.5,
+    longitude: 139.7,
+    latitudeDelta: 0.03,
+    longitudeDelta: 0.03,
   };
-
-  assert.ok(viewportAreaSqKm(macroView) >= MACRO_HEAT_ON_MAX_SQ_KM);
-  assert.ok(viewportAreaSqKm(prefectureView) < MACRO_HEAT_OFF_MIN_SQ_KM);
-  assert.ok(viewportAreaSqKm(prefectureView) >= PREFECTURE_HEAT_ON_MAX_SQ_KM);
-  assert.ok(viewportAreaSqKm(municipalityView) < PREFECTURE_HEAT_OFF_MIN_SQ_KM);
 
   let layer = heatLayerForView(macroView);
   assert.equal(layer, "macro");
+  layer = nextHeatLayer(layer, almostPrefecture);
+  assert.equal(layer, "macro");
   layer = nextHeatLayer(layer, prefectureView);
+  assert.equal(layer, "prefecture");
+  layer = nextHeatLayer(layer, almostPrefecture);
   assert.equal(layer, "prefecture");
   layer = nextHeatLayer(layer, municipalityView);
   assert.equal(layer, "municipality");
@@ -193,17 +193,14 @@ test("nextHeatLayer hysteresis avoids flip-flop when zooming in and out", () => 
   assert.equal(layer, "prefecture");
   layer = nextHeatLayer(layer, macroView);
   assert.equal(layer, "macro");
-
-  assert.ok(MACRO_HEAT_OFF_MIN_SQ_KM < MACRO_HEAT_ON_MAX_SQ_KM);
-  assert.ok(PREFECTURE_HEAT_OFF_MIN_SQ_KM < PREFECTURE_HEAT_ON_MAX_SQ_KM);
 });
 
-test("buildHeatCellsForView uses municipality bins when zoomed in", () => {
+test("buildHeatCellsForView uses municipality bins when one municipality fills the view", () => {
   const regional = {
     latitude: 35.69,
-    longitude: 139.69,
-    latitudeDelta: 1,
-    longitudeDelta: 1,
+    longitude: 139.7,
+    latitudeDelta: 0.03,
+    longitudeDelta: 0.03,
   };
   const cells = buildHeatCellsForView(
     [{ latitude: 35.69, longitude: 139.69 }],

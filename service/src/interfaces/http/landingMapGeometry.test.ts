@@ -1,12 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LANDING_PREFECTURES } from "./landingMapGeometry.js";
+import { LANDING_REGIONS } from "./landingRegionGeometry.js";
 
-test("home map packages every prefecture and its macro region", () => {
-  assert.equal(LANDING_PREFECTURES.length, 47);
-  const tokyo = LANDING_PREFECTURES.find((shape) => shape.code === "tokyo");
-  assert.equal(tokyo?.macro, "kanto");
-  assert.ok(tokyo && tokyo.d.startsWith("M"));
-  const macros = new Set(LANDING_PREFECTURES.map((shape) => shape.macro));
-  assert.equal(macros.size, 9);
+test("home map uses one dissolved shape per region, including an Okinawa inset", () => {
+  const codes = LANDING_REGIONS.map((shape) => shape.code);
+  assert.ok(codes.includes("hokkaido"));
+  assert.ok(codes.includes("kanto"));
+  assert.ok(codes.includes("kyushu"));
+  assert.ok(codes.includes("okinawa"));
+  assert.equal(codes.length, 9);
+  const okinawa = LANDING_REGIONS.find((shape) => shape.code === "okinawa");
+  assert.equal(okinawa?.inset, true);
+  assert.ok((okinawa?.d.length ?? 0) > 20);
 });

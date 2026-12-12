@@ -34,6 +34,7 @@ import { fetchHeatMap, fetchReports, type HeatMapCell, type MapReport } from "..
 import { clientConfig } from "../config";
 import { reportError } from "../errors/reportError";
 import {
+  DENSITY_BUCKETS,
   effectiveHeatLayer,
   heatAggregatesFromReports,
   heatCellsFromAggregates,
@@ -46,6 +47,7 @@ import {
   PIN_MODE_ON_MAX_SQ_KM,
   viewportAreaSqKm,
 } from "../domain/mapDensity";
+import { areaName } from "../components/map/areaLabels";
 import {
   bboxContains,
   bboxOfView,
@@ -62,7 +64,7 @@ import { formatView } from "../components/map/mapDebug";
 import { useIssueTypes } from "../domain/IssueTypesProvider";
 import { issueTypeDef, issueTypeLabel } from "../domain/issueTypes";
 import { JAPAN_NATIONAL } from "../regions/catalog";
-import { clampMapRegion, mapRegionsEqual, sanitizeMapRegion } from "../components/map/japanMapLimits";
+import { clampMapRegion, JAPAN_GEO_BOUNDS, mapRegionsEqual, sanitizeMapRegion } from "../components/map/japanMapLimits";
 import {
   fitCoordinatesForMunicipality,
   mapViewForHeatCell,
@@ -213,6 +215,8 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
 
   const heatTierTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastScopeCameraKey = useRef<string | null>(null);
+  const loadedScopeKeyRef = useRef<string | null>(null);
+  const [pickedCell, setPickedCell] = useState<HeatCellView | null>(null);
 
   useEffect(() => {
     if (scopeCameraKey.startsWith("pending:")) return;
@@ -239,6 +243,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
 
   const handleSelectCell = useCallback(
     (cell: HeatCellView) => {
+      setPickedCell(cell);
       const next = mapViewForHeatCell(cell);
       if (!next) return;
       flyToView(next);
@@ -370,11 +375,20 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     try {
       const data = await fetchReports(clientConfig(deviceId ?? "dashboard"), {
         issueType: layer === "all" ? undefined : layer,
-        bbox: bboxOfView(scopeView.view),
+        bbox:
+          scope === "national"
+            ? [
+                JAPAN_GEO_BOUNDS.minLng,
+                JAPAN_GEO_BOUNDS.minLat,
+                JAPAN_GEO_BOUNDS.maxLng,
+                JAPAN_GEO_BOUNDS.maxLat,
+              ]
+            : bboxOfView(scopeView.view),
         limit: 2000,
         observedSince,
       });
       if (seq !== loadSeq.current) return;
+      loadedScopeKeyRef.current = `${layer}:${observedSince ?? "all"}`;
       setScopeReports(data);
       mapLog("scope reports loaded", { count: data.length, scope, layer, timeRange });
     } catch (err) {
@@ -613,11 +627,14 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
       layer === "all"
         ? scopeReports
         : scopeReports.filter((r) => r.issueType === layer);
+    const scopeStamp = `${layer}:${observedSince ?? "all"}`;
+    const reportsForHeat =
+      loadedScopeKeyRef.current === scopeStamp ? filteredReports : [];
     const cacheKey = heatQueryKey(layer, displayHeatLayer, observedSince);
     const aggregates = resolveHeatAggregatesForLayer(displayHeatLayer, heatState, {
       cacheKey,
       cache: heatCacheRef.current,
-      reports: filteredReports,
+      reports: reportsForHeat,
       view: mapView,
     });
     return heatCellsFromAggregates(aggregates, mapView, displayHeatLayer);
@@ -634,7 +651,25 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
   const mapOverlayView = useDeferredValue(mapView);
   const mapShowPins = useDeferredValue(showPins);
 
-  const showHeatLabels = true;
+  const showHeatLabels = false;
+  const legendRanges = ["0", "1–10", "11–100", "101–1k", "1k–10k", "10k+"];
+  const legendIndexes = useMemo(() => {
+    const present = new Set<number>();
+    const source = heatOverlay.overlayCells.length
+      ? heatOverlay.overlayCells
+      : heatState.cells;
+    for (const cell of source) {
+      const count = cell.count;
+      const index =
+        count <= 0 ? 0 : count <= 10 ? 1 : count <= 100 ? 2 : count <= 1000 ? 3 : count <= 10000 ? 4 : 5;
+      present.add(index);
+    }
+    if (present.size === 0) present.add(0);
+    return [...present].sort((a, b) => a - b);
+  }, [heatOverlay.overlayCells, heatState.cells]);
+  const okinawaCell = heatOverlay.overlayCells.find(
+    (cell) => cell.layer === "macro" && cell.id === "okinawa",
+  );
   const heatMode = showPins ? "pins" : heatOverlay.overlayLayer;
 
   useEffect(() => {
@@ -717,7 +752,10 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
           showPins={mapShowPins}
           showHeatLabels={showHeatLabels}
           selectedMarkerId={selectedMarker?.id ?? null}
-          onSelectMarker={setSelectedMarker}
+          onSelectMarker={(marker) => {
+            setSelectedMarker(marker);
+            if (!marker) setPickedCell(null);
+          }}
           onSelectCell={handleSelectCell}
           onSelectCluster={handleSelectCluster}
           onGestureStateChange={handleGestureStateChange}
@@ -725,6 +763,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
           onViewChange={handleMapViewChange}
           zoomCommand={zoomCommand}
           userLocation={userLocation}
+          locale={locale}
         />
 
         <Animated.View
@@ -808,7 +847,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
           pointerEvents="box-none"
           style={[
             styles.fabStack,
-            (showFloatingBottomCard || showMarkerSheet) && styles.fabStackRaised,
+            (showFloatingBottomCard || showMarkerSheet || pickedCell) && styles.fabStackRaised,
             showMarkerSheet && styles.fabStackSheet,
             { opacity: chromeOpacity },
           ]}
@@ -861,7 +900,63 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
           />
         ) : null}
 
-        {showFloatingBottomCard ? (
+        {displayHeatLayer === "macro" && okinawaCell && !showPins ? (
+          <View
+            pointerEvents="none"
+            style={[
+              styles.okinawaInset,
+              (showFloatingBottomCard || showMarkerSheet || pickedCell) && styles.okinawaRaised,
+            ]}
+          >
+            <View style={[styles.legendSwatch, { backgroundColor: okinawaCell.color }]} />
+            <Text style={styles.legendText}>{areaName("macro", "okinawa", locale)}</Text>
+          </View>
+        ) : null}
+
+        {!showPins ? (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.legend,
+            (showFloatingBottomCard || showMarkerSheet || pickedCell) && styles.legendRaised,
+          ]}
+        >
+          {legendIndexes.map((index) => {
+            const bucket = DENSITY_BUCKETS[index];
+            if (!bucket) return null;
+            return (
+              <View key={bucket.label} style={styles.legendItem}>
+                <View style={[styles.legendSwatch, { backgroundColor: bucket.color }]} />
+                <Text style={styles.legendText}>{legendRanges[index]}</Text>
+              </View>
+            );
+          })}
+        </View>
+        ) : null}
+
+        {pickedCell && !showMarkerSheet ? (
+          <View style={styles.floatingCard}>
+            <View style={styles.markerPreview}>
+              <View style={[styles.markerBadge, { backgroundColor: pickedCell.color }]} />
+              <View style={styles.markerMeta}>
+                <Text style={styles.markerTitle}>
+                  {areaName(pickedCell.layer, pickedCell.id, locale)}
+                </Text>
+                <Text style={styles.markerSub}>
+                  {t("dashboard.reportCount", { count: pickedCell.count })}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setPickedCell(null)}
+                accessibilityLabel={t("common.close")}
+              >
+                <Ionicons name="close" size={20} color={theme.colors.textMuted} />
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : null}
+
+        {showFloatingBottomCard && !pickedCell ? (
           <View style={styles.floatingCard}>
             {error ? (
               <Text style={styles.infoError}>{error}</Text>
@@ -1064,6 +1159,46 @@ function createStyles(
       shadowRadius: 6,
       elevation: 4,
     },
+    okinawaInset: {
+      position: "absolute",
+      left: 10,
+      bottom: 40,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      backgroundColor: glassBg,
+      borderRadius: 999,
+      paddingVertical: 3,
+      paddingHorizontal: 8,
+      borderWidth: 1,
+      borderColor: glassBorder,
+      zIndex: 1100,
+    },
+    okinawaRaised: { bottom: 122 },
+    legend: {
+      position: "absolute",
+      left: 10,
+      bottom: 8,
+      flexDirection: "row",
+      flexWrap: "nowrap",
+      gap: 6,
+      zIndex: 1100,
+      maxWidth: "72%",
+    },
+    legendRaised: { bottom: 92 },
+    legendItem: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      backgroundColor: glassBg,
+      borderRadius: 999,
+      paddingVertical: 3,
+      paddingHorizontal: 6,
+      borderWidth: 1,
+      borderColor: glassBorder,
+    },
+    legendSwatch: { width: 10, height: 10, borderRadius: 2 },
+    legendText: { color: theme.colors.text, fontSize: 10, fontWeight: "700" },
     floatingCard: {
       position: "absolute",
       left: 14,

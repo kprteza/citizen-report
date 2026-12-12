@@ -9,10 +9,10 @@ import {
 
 test("resolveHeatAggregatesForLayer avoids macro ids when display is prefecture", () => {
   const view = {
-    latitude: 35.69,
-    longitude: 139.69,
-    latitudeDelta: 5,
-    longitudeDelta: 5,
+    latitude: 35.68,
+    longitude: 139.7,
+    latitudeDelta: 0.22,
+    longitudeDelta: 0.25,
   };
   assert.equal(heatLayerForView(view), "prefecture");
   const macroState = {

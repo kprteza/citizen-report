@@ -7,7 +7,6 @@ import {
 } from "./index";
 import {
   MACRO_HEAT_OFF_MIN_SQ_KM,
-  PIN_MODE_ON_MAX_SQ_KM,
   PREFECTURE_HEAT_OFF_MIN_SQ_KM,
   viewportAreaSqKm,
 } from "../../domain/mapDensity";
@@ -35,5 +34,5 @@ test("mapViewForHeatCell drills macro -> prefecture -> municipality -> pins clea
 
   const omeView = mapViewForHeatCell({ id: "132055", layer: "municipality" });
   assert.ok(omeView);
-  assert.ok(viewportAreaSqKm(omeView) <= PIN_MODE_ON_MAX_SQ_KM);
+  assert.ok(viewportAreaSqKm(omeView) < 80);
 });

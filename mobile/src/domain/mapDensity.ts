@@ -11,6 +11,12 @@ import { getCity, nearestMunicipality } from "../regions/cities";
 import { JAPAN_PREFECTURES } from "../regions/catalog";
 import { MACRO_REGIONS, macroRegionForPrefecture } from "../regions/macroRegions";
 import { distanceMeters } from "./geo";
+import {
+  COVERAGE_ENTER,
+  COVERAGE_EXIT,
+  maxMunicipalityCoverage,
+  maxPrefectureCoverage,
+} from "./viewportCoverage";
 
 /** Switch from heat cells to individual pins when the viewport is this small or smaller. */
 export const PIN_VIEW_MAX_SQ_KM = 100;
@@ -38,8 +44,13 @@ export interface DensityBucket {
   label: string;
 }
 
-export const ZERO_COUNT_COLOR = "#22c55e";
+/**
+ * No heat. The swatch is a faint land tint; the map itself draws no fill,
+ * so the base map shows through on a quiet day.
+ */
+export const ZERO_COUNT_COLOR = "#e2e8f0";
 
+/** Previous warm ramp: blue → cyan → amber → red. */
 export const DENSITY_BUCKETS: DensityBucket[] = [
   { min: 0, max: 0, color: ZERO_COUNT_COLOR, label: "zero" },
   { min: 1, max: 10, color: "#3b82f6", label: "1_10" },
@@ -50,12 +61,6 @@ export const DENSITY_BUCKETS: DensityBucket[] = [
 ];
 
 export type HeatCellLayer = "macro" | "prefecture" | "municipality";
-
-const HEAT_LAYER_RANK: Record<HeatCellLayer, number> = {
-  macro: 0,
-  prefecture: 1,
-  municipality: 2,
-};
 
 /** Lightweight heat bin — polygon geometry loaded from bundled boundaries at render time. */
 export interface HeatCell {
@@ -78,9 +83,13 @@ export function viewportAreaSqKm(view: MapRegionView): number {
   return Math.abs(latKm * lngKm);
 }
 
-/** Hysteresis thresholds — avoids flip-flopping pin/heat mode at ~100 km². */
-export const PIN_MODE_ON_MAX_SQ_KM = 90;
-export const PIN_MODE_OFF_MIN_SQ_KM = 110;
+/**
+ * Pins start only after a municipality already fills the screen.
+ * The old 90 km² cutoff arrived before a Tokyo ward covered half the view,
+ * so the map skipped municipality heat and jumped to numbered clusters.
+ */
+export const PIN_MODE_ON_MAX_SQ_KM = 12;
+export const PIN_MODE_OFF_MIN_SQ_KM = 18;
 
 export function shouldShowPins(view: MapRegionView): boolean {
   return viewportAreaSqKm(view) <= PIN_VIEW_MAX_SQ_KM;
@@ -189,43 +198,42 @@ export function usesMacroHeat(view: MapRegionView): boolean {
   return viewportAreaSqKm(view) >= MACRO_HEAT_MIN_AREA_SQ_KM;
 }
 
-/** Heat layer for a viewport without hysteresis (scope changes, tests). */
+/**
+ * Heat layer from what fills the screen, not a fixed zoom.
+ * Region outlines until one prefecture covers half the view, then prefectures
+ * until one municipality covers half the view.
+ */
 export function heatLayerForView(view: MapRegionView): HeatCellLayer {
-  const area = viewportAreaSqKm(view);
-  if (area >= MACRO_HEAT_MIN_AREA_SQ_KM) return "macro";
-  if (area >= PREFECTURE_HEAT_MIN_AREA_SQ_KM) return "prefecture";
-  return "municipality";
+  if (maxMunicipalityCoverage(view) >= COVERAGE_ENTER) return "municipality";
+  if (maxPrefectureCoverage(view) >= COVERAGE_ENTER) return "prefecture";
+  return "macro";
 }
 
 /**
- * Stable heat layer while pinching — hysteresis avoids flip-flopping at tier boundaries
- * when zooming in or out.
+ * Same coverage rule with a lower exit threshold so the tier does not flicker
+ * when a boundary sits on half the screen.
  */
 export function nextHeatLayer(current: HeatCellLayer, view: MapRegionView): HeatCellLayer {
-  const area = viewportAreaSqKm(view);
-  if (current === "macro") {
-    if (area < MACRO_HEAT_OFF_MIN_SQ_KM) return "prefecture";
+  const prefecture = maxPrefectureCoverage(view);
+  const municipality = maxMunicipalityCoverage(view);
+  if (current === "municipality") {
+    if (municipality >= COVERAGE_EXIT) return "municipality";
+    if (prefecture >= COVERAGE_EXIT) return "prefecture";
     return "macro";
   }
   if (current === "prefecture") {
-    if (area >= MACRO_HEAT_ON_MAX_SQ_KM) return "macro";
-    if (area < PREFECTURE_HEAT_OFF_MIN_SQ_KM) return "municipality";
-    return "prefecture";
+    if (municipality >= COVERAGE_ENTER) return "municipality";
+    if (prefecture >= COVERAGE_EXIT) return "prefecture";
+    return "macro";
   }
-  if (area >= PREFECTURE_HEAT_ON_MAX_SQ_KM) return "prefecture";
-  return "municipality";
+  if (municipality >= COVERAGE_ENTER) return "municipality";
+  if (prefecture >= COVERAGE_ENTER) return "prefecture";
+  return "macro";
 }
 
-/**
- * Layer used for borders + heat fetch. Never shows a finer tier than the viewport
- * warrants (fixes zoom-out staying on municipality while the bbox grows).
- */
+/** Borders, fill, and labels all follow this layer. */
 export function effectiveHeatLayer(stored: HeatCellLayer, view: MapRegionView): HeatCellLayer {
-  const hysteresis = nextHeatLayer(stored, view);
-  const instantaneous = heatLayerForView(view);
-  return HEAT_LAYER_RANK[instantaneous] < HEAT_LAYER_RANK[hysteresis]
-    ? instantaneous
-    : hysteresis;
+  return nextHeatLayer(stored, view);
 }
 
 function reportCountsForLayer(reports: MapPoint[], layer: HeatCellLayer): Map<string, number> {

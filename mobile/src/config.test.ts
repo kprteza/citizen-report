@@ -15,6 +15,9 @@ test("resolveApiBaseUrl uses same-origin for public site dashboard export", () =
     "https://api.example.com",
   );
   assert.equal(resolveApiBaseUrl({}), "http://localhost:4000");
+  assert.equal(resolveApiBaseUrl({}, "citizen-report-japan.com"), "");
+  assert.equal(resolveApiBaseUrl({}, "localhost"), "http://localhost:4000");
+  assert.equal(resolveApiBaseUrl({ EXPO_PUBLIC_API_BASE_URL: "same-origin" }), "");
 });
 
 test("externalDonationsEnabledFromEnv is true unless explicitly false", () => {
