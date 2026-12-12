@@ -141,7 +141,9 @@ export function heatPolygonStroke(
   isLit: boolean,
   heatLayer?: HeatDisplayLayer,
 ): { color: string; width: number } {
-  if (heatLayer === "prefecture") {
+  // Region and prefecture outlines come from the packaged border lines.
+  // Stroking each prefecture piece of a macro region drew the inner borders.
+  if (heatLayer === "macro" || heatLayer === "prefecture") {
     return { color: "transparent", width: 0 };
   }
   if (!isLit) {

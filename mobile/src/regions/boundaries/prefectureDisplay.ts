@@ -18,6 +18,7 @@ interface DisplayBundle {
     national: LodFillPack;
     regional: LodFillPack;
     detail: { lines: CompactRing[] };
+    macro?: { lines: CompactRing[] };
   };
 }
 
@@ -60,9 +61,14 @@ export function prefectureFillEntries(lod: PrefectureDisplayLod): PrefectureFill
   });
 }
 
-/** Full-resolution linework at every zoom; only land fill uses LOD. */
-export function prefectureBorderLineLod(_displayLod: PrefectureDisplayLod): PrefectureDisplayLod {
-  return "detail";
+/** Linework follows the active zoom tier. Detail coasts stay off the national frame. */
+export function prefectureBorderLineLod(displayLod: PrefectureDisplayLod): PrefectureDisplayLod {
+  return displayLod;
+}
+
+/** Outer boundaries of the nine regions, packaged with the other border LODs. */
+export function macroBorderLineRings(): MapCoordinate[][] {
+  return toMapRings(bundle.lod.macro?.lines ?? []);
 }
 
 export function prefectureBorderLineRings(displayLod: PrefectureDisplayLod): MapCoordinate[][] {

@@ -62,7 +62,7 @@ import { formatView } from "../components/map/mapDebug";
 import { useIssueTypes } from "../domain/IssueTypesProvider";
 import { issueTypeDef, issueTypeLabel } from "../domain/issueTypes";
 import { JAPAN_NATIONAL } from "../regions/catalog";
-import { clampMapRegion, sanitizeMapRegion } from "../components/map/japanMapLimits";
+import { clampMapRegion, mapRegionsEqual, sanitizeMapRegion } from "../components/map/japanMapLimits";
 import {
   fitCoordinatesForMunicipality,
   mapViewForHeatCell,
@@ -334,7 +334,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
 
   const handleMapViewChange = useCallback((next: MapRegionView) => {
     const clamped = sanitizeMapRegion(clampMapRegion(next));
-    setMapView(clamped);
+    setMapView((prev) => (mapRegionsEqual(prev, clamped) ? prev : clamped));
     if (mapPinchingRef.current) return;
     if (heatTierTimer.current) clearTimeout(heatTierTimer.current);
     heatTierTimer.current = setTimeout(() => {

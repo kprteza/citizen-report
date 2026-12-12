@@ -77,6 +77,17 @@ test("mapRegionNeedsSnap ignores pan outside Japan when zoom is regional", () =>
   assert.equal(mapRegionNeedsSnap(raw, clamped), false);
 });
 
+test("mapRegionNeedsSnap ignores the extra span a tall screen adds on one axis", () => {
+  const raw = {
+    latitude: JAPAN_NATIONAL_CENTER.latitude,
+    longitude: JAPAN_NATIONAL_CENTER.longitude,
+    latitudeDelta: JAPAN_MAX_ZOOM_OUT.latitudeDelta + 12,
+    longitudeDelta: JAPAN_MAX_ZOOM_OUT.longitudeDelta,
+  };
+  const clamped = clampMapRegion(raw);
+  assert.equal(mapRegionNeedsSnap(raw, clamped), false);
+});
+
 test("mapRegionNeedsSnap triggers on zoom-out past limit", () => {
   const raw = {
     latitude: 35.1,

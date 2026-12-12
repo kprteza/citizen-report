@@ -15,7 +15,14 @@ function SiteDashboard() {
   const { adsHidden } = useSupportTier();
   const shell =
     Platform.OS === "web"
-      ? ({ flex: 1, height: "100vh", overflow: "hidden", display: "flex", flexDirection: "column" } as unknown as ViewStyle)
+      ? ({
+          flex: 1,
+          height: "100dvh",
+          maxHeight: "100dvh",
+          overflow: "hidden",
+          display: "flex",
+          flexDirection: "column",
+        } as unknown as ViewStyle)
       : styles.fill;
 
   return (
