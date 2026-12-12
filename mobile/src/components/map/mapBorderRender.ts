@@ -127,29 +127,13 @@ export function resolveHeatDisplayLayer(
   return heatCells[0]?.layer ?? "macro";
 }
 
-const LIT_HEAT_STROKE: Record<HeatCellView["layer"], number> = {
-  macro: 1.25,
-  prefecture: 1,
-  municipality: 1,
-};
-
 export function heatPolygonStroke(
-  cell: HeatCellView,
-  view: MapRegionView,
-  isLit: boolean,
-  heatLayer?: HeatDisplayLayer,
+  _cell: HeatCellView,
+  _view: MapRegionView,
+  _isLit: boolean,
+  _heatLayer?: HeatDisplayLayer,
 ): { color: string; width: number } {
-  // Region and prefecture outlines come from the packaged border lines.
-  // Stroking each prefecture piece of a macro region drew the inner borders.
-  if (heatLayer === "macro" || heatLayer === "prefecture") {
-    return { color: "transparent", width: 0 };
-  }
-  if (!isLit) {
-    const area = viewportAreaSqKm(view);
-    if (area >= PREFECTURE_HEAT_MIN_AREA_SQ_KM) {
-      return { color: "transparent", width: 0 };
-    }
-    return { color: "rgba(148, 163, 184, 0.22)", width: 0.55 };
-  }
-  return { color: cell.color, width: LIT_HEAT_STROKE[cell.layer] };
+  // The fill's own edge is the border, so it cannot drift from a second,
+  // differently simplified polyline. Round joins are set by the renderer.
+  return { color: "rgba(30, 41, 59, 0.4)", width: 0.8 };
 }

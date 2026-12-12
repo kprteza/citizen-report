@@ -6,22 +6,19 @@ import {
   MapContainer,
   Marker,
   Polygon,
-  Polyline,
+  TileLayer,
   useMap,
   useMapEvents,
 } from "react-leaflet";
 import { macroLabelCoordinate } from "../../regions/boundaries";
 import { buildHeatPolygonParts } from "./heatMapPolygons";
-import { heatCellFillColor } from "./heatFillStyle";
+import { heatCellFillColor, heatOverlayOpacity } from "./heatFillStyle";
 import { heatCrossfadeWeights } from "./heatCrossfade";
 import { clusterMarkers } from "../../domain/mapClustering";
 import {
   clampMapRegion,
   japanMinZoomLevel,
   mapRegionsEqual,
-  outsideJapanMaskLeafletRings,
-  OUTSIDE_MASK_COLOR,
-  OUTSIDE_MASK_FILL_OPACITY,
   sanitizeMapRegion,
 } from "./japanMapLimits";
 import {
@@ -40,9 +37,7 @@ import {
   type MapRegionView,
   type ReportMapProps,
 } from "./types";
-import { WEB_MAP_BACKGROUND } from "./minimalMapStyle";
-import { prefectureFillEntries } from "../../regions/boundaries/prefectureDisplay";
-import { borderLevelForHeatLayer, borderLinesForLevel } from "./levelBorders";
+import { BASEMAP_ATTRIBUTION, BASEMAP_TILE_URL, WEB_MAP_BACKGROUND } from "./minimalMapStyle";
 import {
   heatPolygonStroke,
   prefectureBorderDisplay,
@@ -83,6 +78,8 @@ function ensureLeafletCss() {
       `.leaflet-container{background:${WEB_MAP_BACKGROUND};width:100%!important;height:100%!important;` +
       "touch-action:none;overscroll-behavior:none;}" +
       ".leaflet-top.leaflet-left,.leaflet-top.leaflet-right{top:108px;}" +
+      ".leaflet-bottom.leaflet-right{bottom:28px;}" +
+      ".leaflet-control-attribution{font-size:9px;line-height:1.2;background:rgba(255,255,255,0.75);max-width:140px;}" +
       ".cr-heat-badge{background:rgba(15,23,42,0.84);color:#f8fafc;border-radius:12px;" +
       "padding:2px 7px;font-size:11px;font-weight:800;text-align:center;white-space:nowrap;" +
       "transform:translate(-50%,-50%);cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,0.35);}" +
@@ -486,40 +483,16 @@ export default function ReportMap({
     [showPins, markers, clusterView],
   );
 
-  const outsideMaskRings = useMemo(() => outsideJapanMaskLeafletRings(), []);
   const heatDisplayLayer = useMemo(
     () => heatTier ?? resolveHeatDisplayLayer(showPins, heatCells),
     [heatTier, showPins, heatCells],
   );
   const borderLodView = lodView ?? view;
-  const prefBorderDisplay = useMemo(
-    () => prefectureBorderDisplay(borderLodView, heatDisplayLayer),
-    [borderLodView, heatDisplayLayer],
-  );
   const landAndHeatLod = showPins
-    ? prefBorderDisplay.lod
+    ? prefectureBorderDisplay(borderLodView, "pins").lod
     : geometryLodForHeatLayer(heatDisplayLayer);
-  const pathSmoothFactor = useMemo(() => {
-    if (heatDisplayLayer === "macro") return 2.8;
-    if (heatDisplayLayer === "prefecture") return 0.45;
-    if (heatDisplayLayer === "municipality") return 0.15;
-    return 0.1;
-  }, [heatDisplayLayer]);
-
-  const prefectureFills = useMemo(
-    () => prefectureFillEntries(landAndHeatLod),
-    [landAndHeatLod],
-  );
-  const borderLevel = borderLevelForHeatLayer(heatDisplayLayer);
-  const borderViewKey =
-    borderLevel === "municipality"
-      ? `${borderLodView.latitude.toFixed(2)}:${borderLodView.longitude.toFixed(2)}:${borderLodView.latitudeDelta.toFixed(2)}`
-      : borderLevel;
-  const prefectureLines = useMemo(
-    () => borderLinesForLevel(borderLevel, borderLodView),
-    // Quantized key, not the view object: a new view each render was rebuilding lines.
-    [borderLevel, borderViewKey],
-  );
+  // Leaflet re-simplifies paths when smoothFactor > 0, so coasts jump on every zoom frame.
+  const pathSmoothFactor = 0;
 
   const heatPolygonParts = useMemo(
     () => buildHeatPolygonParts(heatCells, landAndHeatLod),
@@ -580,7 +553,7 @@ export default function ReportMap({
         doubleClickZoom="center"
         dragging
         style={{ height: "100%", width: "100%", backgroundColor: WEB_MAP_BACKGROUND }}
-        attributionControl={false}
+        attributionControl
         zoomControl={false}
         fadeAnimation
         zoomAnimation
@@ -588,47 +561,7 @@ export default function ReportMap({
           mapRef.current?.invalidateSize({ animate: false });
         }}
       >
-        <Polygon
-          positions={outsideMaskRings.map((ring) =>
-            ring.map((p) => [p.latitude, p.longitude] as [number, number]),
-          )}
-          pathOptions={{
-            color: "transparent",
-            fillColor: OUTSIDE_MASK_COLOR,
-            fillOpacity: OUTSIDE_MASK_FILL_OPACITY,
-            fillRule: "evenodd",
-            weight: 0,
-          }}
-          interactive={false}
-        />
-        {heatDisplayLayer === "macro"
-          ? null
-          : prefectureFills.flatMap((entry) =>
-          entry.rings.map((ring, ringIndex) => (
-            <Polygon
-              key={`pref-fill-${entry.code}-${ringIndex}`}
-              positions={ring.map((p) => [p.latitude, p.longitude] as [number, number])}
-              pathOptions={{
-                color: "transparent",
-                fillColor: "#e7f8f4",
-                fillOpacity: 0.35,
-                weight: 0,
-              }}
-              interactive={false}
-            />
-          )),
-        )}
-        {prefectureLines.map((line, index) => (
-          <Polyline
-            key={`pref-line-${prefBorderDisplay.lod}-${index}`}
-            positions={line.map((p) => [p.latitude, p.longitude] as [number, number])}
-            pathOptions={{
-              color: prefBorderDisplay.strokeColor,
-              weight: prefBorderDisplay.strokeWidth,
-            }}
-            interactive={false}
-          />
-        ))}
+        <TileLayer url={BASEMAP_TILE_URL} attribution={BASEMAP_ATTRIBUTION} maxZoom={19} />
         <MapInvalidateOnResize />
         <WebMapWheelZoom />
         <ZoomController zoomCommand={zoomCommand} />
@@ -658,6 +591,7 @@ export default function ReportMap({
             const isLit = entry.cell.count > 0;
             const stroke = heatPolygonStroke(entry.cell, view, isLit, heatCrossfade!.fromLayer);
             const fill = heatCellFillColor(entry.cell, isLit, heatFillWeights.outgoing);
+            const fillOpacity = heatOverlayOpacity(entry.cell.count, heatFillWeights.outgoing);
             return entry.rings.map((ring, ringIndex) => (
               <Polygon
                 key={`out-${entry.cell.id}-${entry.partId}-${ringIndex}`}
@@ -666,9 +600,12 @@ export default function ReportMap({
                   {
                     color: stroke.color,
                     fillColor: fill,
-                    fillOpacity: 1,
+                    fillOpacity,
+                    opacity: fillOpacity > 0 ? 1 : 0.35,
                     weight: stroke.width,
                     smoothFactor: pathSmoothFactor,
+                    lineJoin: "round",
+                    lineCap: "round",
                   } as L.PathOptions
                 }
                 interactive={false}
@@ -680,6 +617,7 @@ export default function ReportMap({
             const isLit = entry.cell.count > 0;
             const stroke = heatPolygonStroke(entry.cell, view, isLit, heatDisplayLayer);
             const fill = heatCellFillColor(entry.cell, isLit, heatFillWeights.incoming);
+            const fillOpacity = heatOverlayOpacity(entry.cell.count, heatFillWeights.incoming);
             return entry.rings.map((ring, ringIndex) => (
               <Polygon
                 key={`in-${entry.cell.id}-${entry.partId}-${ringIndex}`}
@@ -688,9 +626,12 @@ export default function ReportMap({
                   {
                     color: stroke.color,
                     fillColor: fill,
-                    fillOpacity: 1,
+                    fillOpacity,
+                    opacity: fillOpacity > 0 ? 1 : 0.45,
                     weight: stroke.width,
                     smoothFactor: pathSmoothFactor,
+                    lineJoin: "round",
+                    lineCap: "round",
                   } as L.PathOptions
                 }
                 interactive={Boolean(

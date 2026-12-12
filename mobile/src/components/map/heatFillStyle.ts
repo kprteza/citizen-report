@@ -1,17 +1,22 @@
 import type { HeatCellView } from "./types";
-import { hexColorWithAlpha } from "./mapColors";
 
 /**
- * Solid bucket color so the dashboard matches the home map.
- * `opacity` is only for the short tier crossfade.
+ * Heat sits on top of the base map. Opaque fills hid the streets.
+ * About half lets roads, terrain, and labels read through.
  */
-export function heatCellFillColor(
-  cell: HeatCellView,
-  _isLit: boolean,
-  opacity = 1,
-): string {
-  const hex = cell.color;
-  const scale = Math.max(0, Math.min(1, opacity));
-  if (hex.length !== 7 || scale >= 0.999) return hex;
-  return hexColorWithAlpha(hex, scale);
+export const HEAT_FILL_OPACITY = 0.55;
+
+/** Thin edge so neighboring areas meet without a dark jagged stroke. */
+export const HEAT_BORDER_COLOR = "rgba(30, 41, 59, 0.4)";
+export const HEAT_BORDER_WIDTH = 0.8;
+
+export function heatCellFillColor(cell: HeatCellView, _isLit: boolean, _opacity = 1): string {
+  return cell.color;
+}
+
+/** Zero areas draw no fill. Crossfade scales the overlay, not a second color. */
+export function heatOverlayOpacity(count: number, crossfade = 1): number {
+  if (count <= 0) return 0;
+  const scale = Math.max(0, Math.min(1, crossfade));
+  return HEAT_FILL_OPACITY * scale;
 }

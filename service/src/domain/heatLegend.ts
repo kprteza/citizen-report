@@ -3,12 +3,12 @@
  * The home-page preview and the dashboard must not drift apart.
  */
 export const HEAT_LEGEND = [
-  { max: 0, color: "#e7f8f4" },
-  { max: 10, color: "#99f6e4" },
-  { max: 100, color: "#2dd4bf" },
-  { max: 1000, color: "#0d9488" },
-  { max: 10000, color: "#0f766e" },
-  { max: Number.POSITIVE_INFINITY, color: "#134e4a" },
+  { max: 0, color: "#e2e8f0" },
+  { max: 10, color: "#3b82f6" },
+  { max: 100, color: "#06b6d4" },
+  { max: 1000, color: "#f59e0b" },
+  { max: 10000, color: "#ef4444" },
+  { max: Number.POSITIVE_INFINITY, color: "#991b1b" },
 ] as const;
 
 export function heatColor(count: number): string {

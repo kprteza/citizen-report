@@ -48,7 +48,7 @@ export const JAPAN_NATIONAL_VIEW: MapRegionView = {
 };
 
 export const OUTSIDE_MASK_COLOR = "#b7c9d6";
-export const OUTSIDE_MASK_FILL_OPACITY = 1;
+export const OUTSIDE_MASK_FILL_OPACITY = 0;
 
 export interface MapCoordinate {
   latitude: number;

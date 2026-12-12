@@ -250,8 +250,8 @@ const PAGE_STYLES = `
     gap: 0.65rem;
   }
   .map-preview a { display: block; }
-  .map-preview svg { width: 100%; height: auto; display: block; background: #b7c9d6; border-radius: 12px; }
-  .map-preview path { stroke: rgba(15, 118, 110, 0.45); stroke-width: 0.6; }
+  .map-preview svg { width: 100%; height: auto; display: block; background: #c5d7e6; border-radius: 12px; }
+  .map-preview path { stroke-linejoin: round; stroke-linecap: round; }
   .map-ranges { display: flex; flex-wrap: wrap; gap: 0.35rem; }
   .map-ranges button {
     border: 1px solid var(--border);
@@ -493,9 +493,17 @@ const LANDING_MAP_SCRIPT = `<script>
   var ns = "http://www.w3.org/2000/svg";
   var paths = [];
   shapes.forEach(function (shape) {
+    var land = document.createElementNS(ns, "path");
+    land.setAttribute("d", shape.d);
+    land.setAttribute("fill", "#f4f1ea");
+    land.setAttribute("stroke", "rgba(30, 41, 59, 0.35)");
+    land.setAttribute("stroke-width", "0.7");
+    svg.appendChild(land);
     var el = document.createElementNS(ns, "path");
     el.setAttribute("d", shape.d);
     el.setAttribute("data-macro", shape.code);
+    el.setAttribute("stroke", "none");
+    el.style.fillOpacity = "0.55";
     svg.appendChild(el);
     paths.push(el);
   });
@@ -525,7 +533,14 @@ const LANDING_MAP_SCRIPT = `<script>
           total += count;
         });
         paths.forEach(function (el) {
-          el.style.fill = colorFor(counts[el.getAttribute("data-macro")] || 0);
+          var count = counts[el.getAttribute("data-macro")] || 0;
+          if (!count) {
+            el.style.fill = "transparent";
+            el.style.fillOpacity = "0";
+          } else {
+            el.style.fill = colorFor(count);
+            el.style.fillOpacity = "0.55";
+          }
         });
         var used = {};
         Object.keys(counts).forEach(function (id) {

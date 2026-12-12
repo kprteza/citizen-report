@@ -21,7 +21,8 @@ export function macroBorderLines(): MapCoordinate[][] {
   return macroBorderLineRings();
 }
 
-const MUNICIPALITY_EPSILON = 0.004;
+/** Stored municipality rings are already simplified. Do not chop them again per frame. */
+const MUNICIPALITY_EPSILON = 0;
 
 function municipalityLines(view: MapRegionView): MapCoordinate[][] {
   const lines: MapCoordinate[][] = [];
@@ -44,6 +45,6 @@ function municipalityLines(view: MapRegionView): MapCoordinate[][] {
  */
 export function borderLinesForLevel(level: BorderLevel, view: MapRegionView): MapCoordinate[][] {
   if (level === "macro") return macroBorderLines();
-  if (level === "prefecture") return prefectureBorderLineRings("regional");
+  if (level === "prefecture") return prefectureBorderLineRings("detail");
   return municipalityLines(view);
 }

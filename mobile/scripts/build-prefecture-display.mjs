@@ -203,7 +203,12 @@ const MACRO_PREFECTURES = {
   okinawa: ["okinawa"],
 };
 
-const MACRO_SIMPLIFY = 0.008;
+/**
+ * Do not simplify each prefecture before the union. Independent simplification
+ * pulls a shared border apart and leaves zigzag seams. The union drops interior
+ * edges and keeps the coastline vertices exactly as stored.
+ */
+const MACRO_SIMPLIFY = 0;
 
 function cleanRing(ring) {
   const out = [];
@@ -306,15 +311,15 @@ function buildMacroLines(prefectureOut) {
 
 const prefectureOut = JSON.parse(readFileSync(PREF_PATH, "utf8"));
 
+const macro = buildMacroGeometry(prefectureOut);
 const bundle = {
-  version: 2,
-  fillLod: FILL_LOD_SPECS,
-  lineLod: LINE_LOD_SPECS,
+  version: 3,
+  note: "Macro fills are the union of the prefecture rings. Border lines are derived from those rings so they cannot drift.",
   lod: {
-    national: buildLod(prefectureOut, "national"),
-    regional: buildLod(prefectureOut, "regional"),
-    detail: { lines: buildLod(prefectureOut, "detail").lines },
-    macro: buildMacroGeometry(prefectureOut),
+    national: { fills: {}, lines: [] },
+    regional: { fills: {}, lines: [] },
+    detail: { lines: [] },
+    macro: { fills: macro.fills, lines: [] },
   },
   regenerate: "npm run build:prefecture-display",
 };
