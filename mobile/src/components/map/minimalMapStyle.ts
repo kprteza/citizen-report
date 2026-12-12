@@ -27,14 +27,15 @@ export const DETAIL_MAP_STYLE = [
   { featureType: "road", elementType: "labels.text", stylers: [{ visibility: "on" }] },
 ];
 
-/** Shown only until the raster tiles arrive. */
-export const WEB_MAP_BACKGROUND = "#d5e3ee";
-export const WEB_JAPAN_LAND_FILL = "#f4f1ea";
+/** Shown until the raster tiles arrive. Matches the old dark sea. */
+export const WEB_MAP_BACKGROUND = "#0f172a";
+export const WEB_JAPAN_LAND_FILL = "#1e293b";
 
 /**
- * Light street and terrain map. Carto's public raster tiles now require an API
- * key and return a watermark, so this uses Esri's World Topo Map (z/y/x).
+ * Street tiles, drawn dark. Carto's dark_all tiles now return an API-key
+ * watermark, so these Esri streets are inverted in the tile pane only.
+ * Heat polygons sit above that pane and keep their real colors.
  */
 export const BASEMAP_TILE_URL =
-  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}";
+  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}";
 export const BASEMAP_ATTRIBUTION = "Tiles © Esri";

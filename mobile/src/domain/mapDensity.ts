@@ -16,6 +16,7 @@ import {
   COVERAGE_EXIT,
   maxMunicipalityCoverage,
   maxPrefectureCoverage,
+  maxRegionCoverage,
 } from "./viewportCoverage";
 
 /** Switch from heat cells to individual pins when the viewport is this small or smaller. */
@@ -84,23 +85,21 @@ export function viewportAreaSqKm(view: MapRegionView): number {
 }
 
 /**
- * Pins start only after a municipality already fills the screen.
- * The old 90 km² cutoff arrived before a Tokyo ward covered half the view,
- * so the map skipped municipality heat and jumped to numbered clusters.
+ * Pins replace municipality heat when one municipality covers half the screen.
+ * The same 50% sends the map back to municipality heat on the way out.
  */
 export const PIN_MODE_ON_MAX_SQ_KM = 12;
 export const PIN_MODE_OFF_MIN_SQ_KM = 18;
 
 export function shouldShowPins(view: MapRegionView): boolean {
-  return viewportAreaSqKm(view) <= PIN_VIEW_MAX_SQ_KM;
+  return maxMunicipalityCoverage(view) >= COVERAGE_ENTER;
 }
 
-/** Pin mode with hysteresis; pass previous value to get stable next state. */
+/** Enter pins at 50% municipality coverage. Leave only under 45%, so the edge does not flicker. */
 export function nextPinMode(currentPinMode: boolean, view: MapRegionView): boolean {
-  const area = viewportAreaSqKm(view);
-  if (!currentPinMode && area <= PIN_MODE_ON_MAX_SQ_KM) return true;
-  if (currentPinMode && area >= PIN_MODE_OFF_MIN_SQ_KM) return false;
-  return currentPinMode;
+  const covered = maxMunicipalityCoverage(view);
+  if (currentPinMode) return covered >= COVERAGE_EXIT;
+  return covered >= COVERAGE_ENTER;
 }
 
 export function countToColor(count: number): string {
@@ -199,36 +198,55 @@ export function usesMacroHeat(view: MapRegionView): boolean {
 }
 
 /**
- * Heat layer from what fills the screen, not a fixed zoom.
- * Region outlines until one prefecture covers half the view, then prefectures
- * until one municipality covers half the view.
+ * Heat from what fills the screen, ignoring the tier already on screen.
+ * One region covering half the view opens prefectures.
+ * One prefecture covering half the view opens municipalities.
  */
 export function heatLayerForView(view: MapRegionView): HeatCellLayer {
-  if (maxMunicipalityCoverage(view) >= COVERAGE_ENTER) return "municipality";
-  if (maxPrefectureCoverage(view) >= COVERAGE_ENTER) return "prefecture";
+  if (maxPrefectureCoverage(view) >= COVERAGE_ENTER) return "municipality";
+  if (maxRegionCoverage(view) >= COVERAGE_ENTER) return "prefecture";
   return "macro";
 }
 
 /**
- * Same coverage rule with a lower exit threshold so the tier does not flicker
- * when a boundary sits on half the screen.
+ * Zoom in at 50%. Zoom out at 45% so a pinch that wobbles on the line
+ * does not flip the fill back and forth. Panning uses the same test.
  */
 export function nextHeatLayer(current: HeatCellLayer, view: MapRegionView): HeatCellLayer {
+  const region = maxRegionCoverage(view);
   const prefecture = maxPrefectureCoverage(view);
-  const municipality = maxMunicipalityCoverage(view);
   if (current === "municipality") {
-    if (municipality >= COVERAGE_EXIT) return "municipality";
-    if (prefecture >= COVERAGE_EXIT) return "prefecture";
+    if (prefecture >= COVERAGE_EXIT) return "municipality";
+    if (region >= COVERAGE_EXIT) return "prefecture";
     return "macro";
   }
   if (current === "prefecture") {
-    if (municipality >= COVERAGE_ENTER) return "municipality";
-    if (prefecture >= COVERAGE_EXIT) return "prefecture";
+    if (prefecture >= COVERAGE_ENTER) return "municipality";
+    if (region >= COVERAGE_EXIT) return "prefecture";
     return "macro";
   }
-  if (municipality >= COVERAGE_ENTER) return "municipality";
-  if (prefecture >= COVERAGE_ENTER) return "prefecture";
+  if (prefecture >= COVERAGE_ENTER) return "municipality";
+  if (region >= COVERAGE_ENTER) return "prefecture";
   return "macro";
+}
+
+export interface TierCoverage {
+  region: number;
+  prefecture: number;
+  municipality: number;
+  heat: HeatCellLayer;
+  pins: boolean;
+}
+
+/** Coverage of the largest region, prefecture, and municipality, plus the tier that follows. */
+export function tierCoverage(view: MapRegionView): TierCoverage {
+  return {
+    region: maxRegionCoverage(view),
+    prefecture: maxPrefectureCoverage(view),
+    municipality: maxMunicipalityCoverage(view),
+    heat: heatLayerForView(view),
+    pins: shouldShowPins(view),
+  };
 }
 
 /** Borders, fill, and labels all follow this layer. */

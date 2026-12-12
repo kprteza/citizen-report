@@ -78,8 +78,10 @@ function ensureLeafletCss() {
       `.leaflet-container{background:${WEB_MAP_BACKGROUND};width:100%!important;height:100%!important;` +
       "touch-action:none;overscroll-behavior:none;}" +
       ".leaflet-top.leaflet-left,.leaflet-top.leaflet-right{top:108px;}" +
+      ".leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(0.88) contrast(0.92);}" +
       ".leaflet-bottom.leaflet-right{bottom:28px;}" +
-      ".leaflet-control-attribution{font-size:9px;line-height:1.2;background:rgba(255,255,255,0.75);max-width:140px;}" +
+      ".leaflet-control-attribution{font-size:9px;line-height:1.2;background:rgba(15,23,42,0.72);color:#e2e8f0;max-width:140px;}" +
+      ".leaflet-control-attribution a{color:#93c5fd;}" +
       ".cr-heat-badge{background:rgba(15,23,42,0.84);color:#f8fafc;border-radius:12px;" +
       "padding:2px 7px;font-size:11px;font-weight:800;text-align:center;white-space:nowrap;" +
       "transform:translate(-50%,-50%);cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,0.35);}" +
@@ -87,9 +89,9 @@ function ensureLeafletCss() {
       "padding:0 6px;border-radius:999px;color:#fff;font-size:12px;font-weight:800;" +
       "border:2px solid #fff;transform:translate(-50%,-50%);cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,0.45);}" +
       ".cr-area-label-wrap{background:none!important;border:none!important;pointer-events:none!important;}" +
-      ".cr-area-label{transform:translate(-50%,-50%);color:#134e4a;font-weight:700;line-height:1;" +
+      ".cr-area-label{transform:translate(-50%,-50%);color:#f8fafc;font-weight:700;line-height:1;" +
       "white-space:nowrap;pointer-events:none;font-family:system-ui,-apple-system,sans-serif;" +
-      "text-shadow:0 0 3px #f8fafc,0 0 3px #f8fafc,1px 0 0 #f8fafc,-1px 0 0 #f8fafc,0 1px 0 #f8fafc,0 -1px 0 #f8fafc;" +
+      "text-shadow:0 0 3px #0f172a,0 0 3px #0f172a,1px 0 0 #0f172a,-1px 0 0 #0f172a,0 1px 0 #0f172a,0 -1px 0 #0f172a;" +
       "transition:opacity 180ms linear;}";
     document.head.appendChild(style);
   }
@@ -232,7 +234,12 @@ function ViewReporter({
       if (gestureEndTimer.current) clearTimeout(gestureEndTimer.current);
       gestureEndTimer.current = setTimeout(() => {
         gestureEndTimer.current = null;
-        if (!disposed && !wheelZoomActive()) onGestureStateChange?.(false);
+        if (disposed) return;
+      if (wheelZoomActive()) {
+        scheduleGestureEnd();
+        return;
+      }
+      onGestureStateChange?.(false);
       }, 300);
     };
     const reportNow = () => {

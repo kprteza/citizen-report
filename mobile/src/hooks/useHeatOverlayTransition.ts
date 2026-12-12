@@ -27,8 +27,8 @@ function overlayCellsWhenIdle(
 
 /**
  * Smooth heat overlay across zoom:
- * - While pinching: freeze tier + cells (shapes scale with the map).
- * - On tier change: dual-layer fill crossfade (outgoing → incoming).
+ * - While pinching: keep painting the tier the camera is on now.
+ * - On a tier change after the gesture: dual-layer fill crossfade.
  * - While panning at one tier: deferred cells reduce churn.
  */
 export function useHeatOverlayTransition(
@@ -141,7 +141,11 @@ export function useHeatOverlayTransition(
   );
 
   useEffect(() => {
-    if (pinching || crossfadeActiveRef.current) return;
+    if (pinching) {
+      tierSnapshotRef.current = { layer: displayLayer, cells: cellsImmediate };
+      return;
+    }
+    if (crossfadeActiveRef.current) return;
     const prev = tierSnapshotRef.current;
     if (prev.layer === displayLayer) {
       tierSnapshotRef.current = { layer: displayLayer, cells: cellsImmediate };
@@ -153,11 +157,11 @@ export function useHeatOverlayTransition(
     }
   }, [displayLayer, cellsImmediate, pinching, startCrossfade]);
 
-  const overlayLayer = pinching ? pinchSnapshot.current.layer : displayLayer;
-  const overlayCells = pinching
-    ? pinchSnapshot.current.cells
-    : (commitCellsRef.current ??
-        overlayCellsWhenIdle(cellsImmediate, deferredCells));
+  // The tier follows the camera while the fingers are still down. Freezing
+  // the snapshot until pinch-end kept the previous region's colors on screen.
+  const overlayLayer = displayLayer;
+  const overlayCells =
+    commitCellsRef.current ?? overlayCellsWhenIdle(cellsImmediate, deferredCells);
 
   return {
     overlayLayer,

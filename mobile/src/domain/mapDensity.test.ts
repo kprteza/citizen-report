@@ -23,22 +23,22 @@ test("viewportAreaSqKm estimates area from deltas", () => {
   assert.ok(area > 50 && area < 150);
 });
 
-test("shouldShowPins is true for ~100 sq km views", () => {
+test("shouldShowPins follows one municipality covering half the view", () => {
   assert.equal(
     shouldShowPins({
-      latitude: 35,
-      longitude: 139,
-      latitudeDelta: 0.08,
-      longitudeDelta: 0.08,
+      latitude: 35.69,
+      longitude: 139.7,
+      latitudeDelta: 0.02,
+      longitudeDelta: 0.02,
     }),
     true,
   );
   assert.equal(
     shouldShowPins({
-      latitude: 35,
-      longitude: 139,
-      latitudeDelta: 1.4,
-      longitudeDelta: 1.4,
+      latitude: 36,
+      longitude: 138,
+      latitudeDelta: 8,
+      longitudeDelta: 8,
     }),
     false,
   );
@@ -86,12 +86,12 @@ test("buildHeatCellsForView uses macro bins at national zoom", () => {
   assert.equal(kanto?.layer, "macro");
 });
 
-test("buildHeatCellsForView uses prefecture bins when one prefecture fills the view", () => {
+test("buildHeatCellsForView uses prefecture bins when one region fills the view", () => {
   const regional = {
     latitude: 35.68,
     longitude: 139.7,
-    latitudeDelta: 0.22,
-    longitudeDelta: 0.25,
+    latitudeDelta: 1.4278,
+    longitudeDelta: 1.1316,
   };
   assert.equal(heatLayerForView(regional), "prefecture");
   const cells = buildHeatCellsForView(
@@ -136,63 +136,31 @@ test("effectiveHeatLayer leaves municipality when the view opens up", () => {
   assert.equal(effectiveHeatLayer("municipality", wide), "macro");
 });
 
-test("nextHeatLayer switches municipality back to prefecture when zooming out", () => {
-  const municipalityView = {
-    latitude: 35.69,
-    longitude: 139.7,
-    latitudeDelta: 0.03,
-    longitudeDelta: 0.03,
-  };
-  const zoomedOut = {
-    latitude: 35.68,
-    longitude: 139.7,
-    latitudeDelta: 0.22,
-    longitudeDelta: 0.25,
-  };
-  assert.equal(nextHeatLayer("municipality", municipalityView), "municipality");
-  assert.equal(nextHeatLayer("municipality", zoomedOut), "prefecture");
-});
-
-test("nextHeatLayer hysteresis avoids flip-flop around half the screen", () => {
+test("nextHeatLayer steps in at 50% and back out under 45%", () => {
   const macroView = {
-    latitude: 36,
-    longitude: 138,
-    latitudeDelta: 12,
-    longitudeDelta: 12,
-  };
-  const almostPrefecture = {
-    latitude: 35.68,
-    longitude: 139.75,
-    latitudeDelta: 0.35,
-    longitudeDelta: 0.4,
+    latitude: 36.2,
+    longitude: 139.5,
+    latitudeDelta: 22.6256,
+    longitudeDelta: 18.1055,
   };
   const prefectureView = {
     latitude: 35.68,
     longitude: 139.7,
-    latitudeDelta: 0.22,
-    longitudeDelta: 0.25,
+    latitudeDelta: 1.4278,
+    longitudeDelta: 1.1316,
   };
   const municipalityView = {
-    latitude: 35.69,
+    latitude: 35.68,
     longitude: 139.7,
-    latitudeDelta: 0.03,
-    longitudeDelta: 0.03,
+    latitudeDelta: 0.357,
+    longitudeDelta: 0.2829,
   };
-
-  let layer = heatLayerForView(macroView);
-  assert.equal(layer, "macro");
-  layer = nextHeatLayer(layer, almostPrefecture);
-  assert.equal(layer, "macro");
-  layer = nextHeatLayer(layer, prefectureView);
-  assert.equal(layer, "prefecture");
-  layer = nextHeatLayer(layer, almostPrefecture);
-  assert.equal(layer, "prefecture");
-  layer = nextHeatLayer(layer, municipalityView);
-  assert.equal(layer, "municipality");
-  layer = nextHeatLayer(layer, prefectureView);
-  assert.equal(layer, "prefecture");
-  layer = nextHeatLayer(layer, macroView);
-  assert.equal(layer, "macro");
+  assert.equal(heatLayerForView(macroView), "macro");
+  assert.equal(nextHeatLayer("macro", prefectureView), "prefecture");
+  assert.equal(nextHeatLayer("prefecture", macroView), "macro");
+  assert.equal(nextHeatLayer("prefecture", municipalityView), "municipality");
+  assert.equal(nextHeatLayer("municipality", prefectureView), "prefecture");
+  assert.equal(nextHeatLayer("municipality", macroView), "macro");
 });
 
 test("buildHeatCellsForView uses municipality bins when one municipality fills the view", () => {

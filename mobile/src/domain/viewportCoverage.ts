@@ -5,6 +5,8 @@ import {
   municipalityCodesInView,
   prefectureCodesInView,
 } from "../regions/boundaries";
+import { macroFillRings } from "../regions/boundaries/prefectureDisplay";
+import { MACRO_REGIONS } from "../regions/macroRegions";
 import type { BoundaryBbox, CompactRing } from "../regions/boundaries/types";
 
 function viewportAreaSqKm(view: MapRegionView): number {
@@ -13,10 +15,16 @@ function viewportAreaSqKm(view: MapRegionView): number {
   return Math.abs(latKm * lngKm);
 }
 
-/** Enter a finer tier when one area covers this much of the screen. */
+/**
+ * Enter a finer tier when one area covers this much of the screen.
+ * Zooming out uses the same fraction, so the switch is symmetric.
+ */
 export const COVERAGE_ENTER = 0.5;
-/** Leave that tier only after coverage falls to this, so the switch does not flicker. */
-export const COVERAGE_EXIT = 0.38;
+/**
+ * Zooming in crosses 50%. A continuous pinch can wobble a couple of points
+ * around that line, so the way back waits until coverage falls under 45%.
+ */
+export const COVERAGE_EXIT = 0.45;
 
 interface XY {
   x: number;
@@ -137,6 +145,41 @@ function shapeCoverage(
   return covered;
 }
 
+function bboxOfRings(rings: CompactRing[]): BoundaryBbox {
+  let minLat = 90;
+  let maxLat = -90;
+  let minLng = 180;
+  let maxLng = -180;
+  for (const ring of rings) {
+    for (const [lat, lng] of ring) {
+      if (lat < minLat) minLat = lat;
+      if (lat > maxLat) maxLat = lat;
+      if (lng < minLng) minLng = lng;
+      if (lng > maxLng) maxLng = lng;
+    }
+  }
+  return [minLat, minLng, maxLat, maxLng];
+}
+
+const REGION_SHAPES: { code: string; rings: CompactRing[]; bbox: BoundaryBbox }[] =
+  MACRO_REGIONS.map((region) => {
+    const rings = macroFillRings(region.code).map(
+      (ring) => ring.map((point) => [point.latitude, point.longitude] as [number, number]),
+    );
+    return { code: region.code, rings, bbox: bboxOfRings(rings) };
+  });
+
+/** Largest share of the viewport covered by one dissolved region (Kanto, Kansai, …). */
+export function maxRegionCoverage(view: MapRegionView): number {
+  let max = 0;
+  for (const region of REGION_SHAPES) {
+    if (!region.rings.length) continue;
+    const covered = shapeCoverage(region.rings, region.bbox, view);
+    if (covered > max) max = covered;
+  }
+  return max;
+}
+
 /** Largest share of the viewport covered by one prefecture. */
 export function maxPrefectureCoverage(view: MapRegionView): number {
   let max = 0;
@@ -151,8 +194,6 @@ export function maxPrefectureCoverage(view: MapRegionView): number {
 
 /** Largest share of the viewport covered by one municipality. */
 export function maxMunicipalityCoverage(view: MapRegionView): number {
-  // No municipality is large enough to fill the exit threshold on a wide view.
-  if (viewportAreaSqKm(view) > 8_000) return 0;
   let max = 0;
   for (const code of municipalityCodesInView(view)) {
     const shape = getMunicipalityBoundary(code);

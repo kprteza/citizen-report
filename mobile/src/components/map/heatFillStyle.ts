@@ -7,7 +7,7 @@ import type { HeatCellView } from "./types";
 export const HEAT_FILL_OPACITY = 0.55;
 
 /** Thin edge so neighboring areas meet without a dark jagged stroke. */
-export const HEAT_BORDER_COLOR = "rgba(30, 41, 59, 0.4)";
+export const HEAT_BORDER_COLOR = "rgba(248, 250, 252, 0.55)";
 export const HEAT_BORDER_WIDTH = 0.8;
 
 export function heatCellFillColor(cell: HeatCellView, _isLit: boolean, _opacity = 1): string {

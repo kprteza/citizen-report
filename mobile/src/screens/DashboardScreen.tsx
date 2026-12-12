@@ -340,31 +340,11 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
   const handleMapViewChange = useCallback((next: MapRegionView) => {
     const clamped = sanitizeMapRegion(clampMapRegion(next));
     setMapView((prev) => (mapRegionsEqual(prev, clamped) ? prev : clamped));
-    if (mapPinchingRef.current) return;
-    if (heatTierTimer.current) clearTimeout(heatTierTimer.current);
-    heatTierTimer.current = setTimeout(() => {
-      heatTierTimer.current = null;
-      setPinMode((prev) => {
-        const nextMode = nextPinMode(prev, clamped);
-        if (nextMode !== prev) {
-          mapLog("pin mode toggle", {
-            pinMode: nextMode,
-            areaSqKm: viewportAreaSqKm(clamped).toFixed(1),
-          });
-        }
-        return nextMode;
-      });
-      setHeatLayer((prev) => {
-        const nextLayer = nextHeatLayer(prev, clamped);
-        if (nextLayer !== prev) {
-          mapLog("heat layer toggle", {
-            heatLayer: nextLayer,
-            areaSqKm: viewportAreaSqKm(clamped).toFixed(0),
-          });
-        }
-        return nextLayer;
-      });
-    }, 420);
+    // Re-evaluate on every camera report, including while a pinch is still moving
+    // and while the user pans at one zoom. The 50% rule is symmetric, so waiting
+    // for the gesture to end left the previous tier on screen.
+    setPinMode((prev) => nextPinMode(prev, clamped));
+    setHeatLayer((prev) => nextHeatLayer(prev, clamped));
   }, []);
 
   const loadSeq = useRef(0);

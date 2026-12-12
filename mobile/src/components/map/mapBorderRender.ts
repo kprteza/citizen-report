@@ -135,5 +135,5 @@ export function heatPolygonStroke(
 ): { color: string; width: number } {
   // The fill's own edge is the border, so it cannot drift from a second,
   // differently simplified polyline. Round joins are set by the renderer.
-  return { color: "rgba(30, 41, 59, 0.4)", width: 0.8 };
+  return { color: "rgba(248, 250, 252, 0.55)", width: 0.8 };
 }

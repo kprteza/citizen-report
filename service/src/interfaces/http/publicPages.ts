@@ -250,7 +250,7 @@ const PAGE_STYLES = `
     gap: 0.65rem;
   }
   .map-preview a { display: block; }
-  .map-preview svg { width: 100%; height: auto; display: block; background: #c5d7e6; border-radius: 12px; }
+  .map-preview svg { width: 100%; height: auto; display: block; background: #0f172a; border-radius: 12px; }
   .map-preview path { stroke-linejoin: round; stroke-linecap: round; }
   .map-ranges { display: flex; flex-wrap: wrap; gap: 0.35rem; }
   .map-ranges button {
@@ -495,8 +495,8 @@ const LANDING_MAP_SCRIPT = `<script>
   shapes.forEach(function (shape) {
     var land = document.createElementNS(ns, "path");
     land.setAttribute("d", shape.d);
-    land.setAttribute("fill", "#f4f1ea");
-    land.setAttribute("stroke", "rgba(30, 41, 59, 0.35)");
+    land.setAttribute("fill", "#1e293b");
+    land.setAttribute("stroke", "rgba(248, 250, 252, 0.45)");
     land.setAttribute("stroke-width", "0.7");
     svg.appendChild(land);
     var el = document.createElementNS(ns, "path");

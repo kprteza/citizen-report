@@ -68,6 +68,7 @@ const LEAFLET_HTML = `<!doctype html>
     user-select: none;
   }
   .leaflet-container { background: ${WEB_MAP_BACKGROUND}; }
+  .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.88) contrast(0.92); }
   .cr-heat-badge {
     background: rgba(15, 23, 42, 0.86);
     color: #f8fafc;
@@ -84,13 +85,13 @@ const LEAFLET_HTML = `<!doctype html>
   .cr-area-label-wrap { background: none !important; border: none !important; pointer-events: none !important; }
   .cr-area-label {
     transform: translate(-50%, -50%);
-    color: #134e4a;
+    color: #f8fafc;
     font-weight: 700;
     line-height: 1;
     white-space: nowrap;
     pointer-events: none;
     font-family: system-ui, -apple-system, sans-serif;
-    text-shadow: 0 0 3px #f8fafc, 0 0 3px #f8fafc, 1px 0 0 #f8fafc, -1px 0 0 #f8fafc, 0 1px 0 #f8fafc, 0 -1px 0 #f8fafc;
+    text-shadow: 0 0 3px #0f172a, 0 0 3px #0f172a, 1px 0 0 #0f172a, -1px 0 0 #0f172a, 0 1px 0 #0f172a, 0 -1px 0 #0f172a;
     transition: opacity 180ms linear;
   }
   .cr-cluster-badge {
