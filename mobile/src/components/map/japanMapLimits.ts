@@ -25,15 +25,29 @@ export const JAPAN_MAX_ZOOM_OUT = {
   longitudeDelta: LAND_LNG_SPAN * JAPAN_VIEW_PADDING,
 };
 
+/**
+ * Opening frame: Hokkaido through Kyushu, with a little padding.
+ * Okinawa sits in a corner inset so the main islands can fill the phone.
+ */
+export const JAPAN_MAIN_ISLANDS = {
+  minLat: 30.05,
+  maxLat: 45.65,
+  minLng: 129.15,
+  maxLng: 145.95,
+} as const;
+
+const MAIN_LAT_SPAN = JAPAN_MAIN_ISLANDS.maxLat - JAPAN_MAIN_ISLANDS.minLat;
+const MAIN_LNG_SPAN = JAPAN_MAIN_ISLANDS.maxLng - JAPAN_MAIN_ISLANDS.minLng;
+
 /** Default national dashboard map view. */
 export const JAPAN_NATIONAL_VIEW: MapRegionView = {
-  latitude: JAPAN_NATIONAL_CENTER.latitude,
-  longitude: JAPAN_NATIONAL_CENTER.longitude,
-  latitudeDelta: JAPAN_MAX_ZOOM_OUT.latitudeDelta,
-  longitudeDelta: JAPAN_MAX_ZOOM_OUT.longitudeDelta,
+  latitude: (JAPAN_MAIN_ISLANDS.minLat + JAPAN_MAIN_ISLANDS.maxLat) / 2,
+  longitude: (JAPAN_MAIN_ISLANDS.minLng + JAPAN_MAIN_ISLANDS.maxLng) / 2,
+  latitudeDelta: MAIN_LAT_SPAN * 1.08,
+  longitudeDelta: MAIN_LNG_SPAN * 1.08,
 };
 
-export const OUTSIDE_MASK_COLOR = "#1e293b";
+export const OUTSIDE_MASK_COLOR = "#b7c9d6";
 export const OUTSIDE_MASK_FILL_OPACITY = 1;
 
 export interface MapCoordinate {

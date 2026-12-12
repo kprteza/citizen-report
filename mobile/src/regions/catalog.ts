@@ -57,10 +57,13 @@ export const JAPAN_PREFECTURES: Prefecture[] = [
   { code: "okinawa", name: "Okinawa", nameJa: "沖縄県", latitude: 26.21, longitude: 127.68 },
 ];
 
-/** National view — kept in sync with {@link JAPAN_NATIONAL_VIEW} in japanMapLimits. */
+/**
+ * Opening national camera — Hokkaido through Kyushu, matching
+ * {@link JAPAN_NATIONAL_VIEW} in japanMapLimits. Okinawa is a corner inset.
+ */
 export const JAPAN_NATIONAL = {
-  latitude: 35.1,
-  longitude: 138.25,
-  latitudeDelta: 22.2 * 1.06,
-  longitudeDelta: 32.5 * 1.06,
+  latitude: (30.05 + 45.65) / 2,
+  longitude: (129.15 + 145.95) / 2,
+  latitudeDelta: (45.65 - 30.05) * 1.08,
+  longitudeDelta: (145.95 - 129.15) * 1.08,
 };

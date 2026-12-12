@@ -64,7 +64,7 @@ import { formatView } from "../components/map/mapDebug";
 import { useIssueTypes } from "../domain/IssueTypesProvider";
 import { issueTypeDef, issueTypeLabel } from "../domain/issueTypes";
 import { JAPAN_NATIONAL } from "../regions/catalog";
-import { clampMapRegion, mapRegionsEqual, sanitizeMapRegion } from "../components/map/japanMapLimits";
+import { clampMapRegion, JAPAN_GEO_BOUNDS, mapRegionsEqual, sanitizeMapRegion } from "../components/map/japanMapLimits";
 import {
   fitCoordinatesForMunicipality,
   mapViewForHeatCell,
@@ -375,7 +375,15 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     try {
       const data = await fetchReports(clientConfig(deviceId ?? "dashboard"), {
         issueType: layer === "all" ? undefined : layer,
-        bbox: bboxOfView(scopeView.view),
+        bbox:
+          scope === "national"
+            ? [
+                JAPAN_GEO_BOUNDS.minLng,
+                JAPAN_GEO_BOUNDS.minLat,
+                JAPAN_GEO_BOUNDS.maxLng,
+                JAPAN_GEO_BOUNDS.maxLat,
+              ]
+            : bboxOfView(scopeView.view),
         limit: 2000,
         observedSince,
       });
@@ -645,6 +653,23 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
 
   const showHeatLabels = false;
   const legendRanges = ["0", "1–10", "11–100", "101–1k", "1k–10k", "10k+"];
+  const legendIndexes = useMemo(() => {
+    const present = new Set<number>();
+    const source = heatOverlay.overlayCells.length
+      ? heatOverlay.overlayCells
+      : heatState.cells;
+    for (const cell of source) {
+      const count = cell.count;
+      const index =
+        count <= 0 ? 0 : count <= 10 ? 1 : count <= 100 ? 2 : count <= 1000 ? 3 : count <= 10000 ? 4 : 5;
+      present.add(index);
+    }
+    if (present.size === 0) present.add(0);
+    return [...present].sort((a, b) => a - b);
+  }, [heatOverlay.overlayCells, heatState.cells]);
+  const okinawaCell = heatOverlay.overlayCells.find(
+    (cell) => cell.layer === "macro" && cell.id === "okinawa",
+  );
   const heatMode = showPins ? "pins" : heatOverlay.overlayLayer;
 
   useEffect(() => {
@@ -875,6 +900,20 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
           />
         ) : null}
 
+        {displayHeatLayer === "macro" && okinawaCell && !showPins ? (
+          <View
+            pointerEvents="none"
+            style={[
+              styles.okinawaInset,
+              (showFloatingBottomCard || showMarkerSheet || pickedCell) && styles.okinawaRaised,
+            ]}
+          >
+            <View style={[styles.legendSwatch, { backgroundColor: okinawaCell.color }]} />
+            <Text style={styles.legendText}>{areaName("macro", "okinawa", locale)}</Text>
+          </View>
+        ) : null}
+
+        {!showPins ? (
         <View
           pointerEvents="none"
           style={[
@@ -882,13 +921,18 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
             (showFloatingBottomCard || showMarkerSheet || pickedCell) && styles.legendRaised,
           ]}
         >
-          {DENSITY_BUCKETS.map((bucket, index) => (
-            <View key={bucket.label} style={styles.legendItem}>
-              <View style={[styles.legendSwatch, { backgroundColor: bucket.color }]} />
-              <Text style={styles.legendText}>{legendRanges[index]}</Text>
-            </View>
-          ))}
+          {legendIndexes.map((index) => {
+            const bucket = DENSITY_BUCKETS[index];
+            if (!bucket) return null;
+            return (
+              <View key={bucket.label} style={styles.legendItem}>
+                <View style={[styles.legendSwatch, { backgroundColor: bucket.color }]} />
+                <Text style={styles.legendText}>{legendRanges[index]}</Text>
+              </View>
+            );
+          })}
         </View>
+        ) : null}
 
         {pickedCell && !showMarkerSheet ? (
           <View style={styles.floatingCard}>
@@ -1115,15 +1159,31 @@ function createStyles(
       shadowRadius: 6,
       elevation: 4,
     },
+    okinawaInset: {
+      position: "absolute",
+      left: 10,
+      bottom: 40,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      backgroundColor: glassBg,
+      borderRadius: 999,
+      paddingVertical: 3,
+      paddingHorizontal: 8,
+      borderWidth: 1,
+      borderColor: glassBorder,
+      zIndex: 1100,
+    },
+    okinawaRaised: { bottom: 122 },
     legend: {
       position: "absolute",
       left: 10,
-      right: 72,
-      bottom: 10,
+      bottom: 8,
       flexDirection: "row",
-      flexWrap: "wrap",
+      flexWrap: "nowrap",
       gap: 6,
       zIndex: 1100,
+      maxWidth: "72%",
     },
     legendRaised: { bottom: 92 },
     legendItem: {

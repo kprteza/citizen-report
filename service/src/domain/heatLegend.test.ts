@@ -3,16 +3,16 @@ import assert from "node:assert/strict";
 import { heatColor, heatSinceIso } from "./heatLegend.js";
 
 test("home-page heat colors match the dashboard buckets", () => {
-  assert.equal(heatColor(0), "#64748b");
-  assert.equal(heatColor(1), "#3b82f6");
-  assert.equal(heatColor(10), "#3b82f6");
-  assert.equal(heatColor(11), "#06b6d4");
-  assert.equal(heatColor(100), "#06b6d4");
-  assert.equal(heatColor(101), "#f59e0b");
-  assert.equal(heatColor(1000), "#f59e0b");
-  assert.equal(heatColor(1001), "#ef4444");
-  assert.equal(heatColor(10000), "#ef4444");
-  assert.equal(heatColor(10001), "#991b1b");
+  assert.equal(heatColor(0), "#e7f8f4");
+  assert.equal(heatColor(1), "#99f6e4");
+  assert.equal(heatColor(10), "#99f6e4");
+  assert.equal(heatColor(11), "#2dd4bf");
+  assert.equal(heatColor(100), "#2dd4bf");
+  assert.equal(heatColor(101), "#0d9488");
+  assert.equal(heatColor(1000), "#0d9488");
+  assert.equal(heatColor(1001), "#0f766e");
+  assert.equal(heatColor(10000), "#0f766e");
+  assert.equal(heatColor(10001), "#134e4a");
 });
 
 test("time windows match the dashboard chips", () => {

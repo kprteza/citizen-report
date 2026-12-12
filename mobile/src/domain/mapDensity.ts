@@ -44,16 +44,16 @@ export interface DensityBucket {
   label: string;
 }
 
-/** Neutral slate. Zero is "no reports", not a green "all clear" that clashes with the heat scale. */
-export const ZERO_COUNT_COLOR = "#64748b";
+/** Light land. Quiet regions stay visible against the blue-gray sea. */
+export const ZERO_COUNT_COLOR = "#e7f8f4";
 
 export const DENSITY_BUCKETS: DensityBucket[] = [
   { min: 0, max: 0, color: ZERO_COUNT_COLOR, label: "zero" },
-  { min: 1, max: 10, color: "#3b82f6", label: "1_10" },
-  { min: 11, max: 100, color: "#06b6d4", label: "11_100" },
-  { min: 101, max: 1000, color: "#f59e0b", label: "101_1000" },
-  { min: 1001, max: 10000, color: "#ef4444", label: "1001_10000" },
-  { min: 10001, max: Infinity, color: "#991b1b", label: "10000plus" },
+  { min: 1, max: 10, color: "#99f6e4", label: "1_10" },
+  { min: 11, max: 100, color: "#2dd4bf", label: "11_100" },
+  { min: 101, max: 1000, color: "#0d9488", label: "101_1000" },
+  { min: 1001, max: 10000, color: "#0f766e", label: "1001_10000" },
+  { min: 10001, max: Infinity, color: "#134e4a", label: "10000plus" },
 ];
 
 export type HeatCellLayer = "macro" | "prefecture" | "municipality";

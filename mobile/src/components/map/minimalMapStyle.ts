@@ -28,5 +28,5 @@ export const DETAIL_MAP_STYLE = [
 ];
 
 /** Web map uses a flat background color — no raster basemap / satellite. */
-export const WEB_MAP_BACKGROUND = "#1e293b";
-export const WEB_JAPAN_LAND_FILL = "#475569";
+export const WEB_MAP_BACKGROUND = "#b7c9d6";
+export const WEB_JAPAN_LAND_FILL = "#e7f8f4";

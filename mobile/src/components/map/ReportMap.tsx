@@ -15,6 +15,8 @@ import { heatCellFillColor } from "./heatFillStyle";
 import { buildHeatPolygonParts } from "./heatMapPolygons";
 import {
   clampMapRegion,
+  JAPAN_MAIN_ISLANDS,
+  JAPAN_NATIONAL_VIEW,
   japanMinZoomLevel,
   mapRegionsEqual,
   outsideJapanMaskLeafletRings,
@@ -31,13 +33,13 @@ import {
 } from "./mapBorderRender";
 import { WEB_MAP_BACKGROUND } from "./minimalMapStyle";
 import type { MapCoordinate } from "./japanMapLimits";
-import type { HeatCellView, MapMarker, MapRegionView, ReportMapProps } from "./types";
+import { zoomForDelta, type HeatCellView, type MapMarker, type MapRegionView, type ReportMapProps } from "./types";
 
 function bridgeEpsilon(layer: string): number {
   if (layer === "macro") return 0.05;
-  if (layer === "prefecture") return 0.018;
-  if (layer === "municipality") return 0.003;
-  return 0.012;
+  if (layer === "prefecture") return 0.004;
+  if (layer === "municipality") return 0.0012;
+  return 0.002;
 }
 
 /** Fewer vertices over the WebView bridge so a zoom-end redraw stays cheap on Android. */
@@ -86,13 +88,13 @@ const LEAFLET_HTML = `<!doctype html>
   .cr-area-label-wrap { background: none !important; border: none !important; pointer-events: none !important; }
   .cr-area-label {
     transform: translate(-50%, -50%);
-    color: #f8fafc;
+    color: #134e4a;
     font-weight: 700;
     line-height: 1;
     white-space: nowrap;
     pointer-events: none;
     font-family: system-ui, -apple-system, sans-serif;
-    text-shadow: 0 0 3px #0f172a, 0 0 3px #0f172a, 1px 0 0 #0f172a, -1px 0 0 #0f172a, 0 1px 0 #0f172a, 0 -1px 0 #0f172a;
+    text-shadow: 0 0 3px #f8fafc, 0 0 3px #f8fafc, 1px 0 0 #f8fafc, -1px 0 0 #f8fafc, 0 1px 0 #f8fafc, 0 -1px 0 #f8fafc;
     transition: opacity 180ms linear;
   }
   .cr-cluster-badge {
@@ -125,8 +127,8 @@ const LEAFLET_HTML = `<!doctype html>
   }
 
   var map = L.map("map", {
-    center: [36.2, 138.2],
-    zoom: ${japanMinZoomLevel()},
+    center: [${JAPAN_NATIONAL_VIEW.latitude}, ${JAPAN_NATIONAL_VIEW.longitude}],
+    zoom: ${zoomForDelta(JAPAN_NATIONAL_VIEW.longitudeDelta)},
     minZoom: ${japanMinZoomLevel()},
     maxZoom: 17,
     zoomSnap: 0,
@@ -214,10 +216,27 @@ const LEAFLET_HTML = `<!doctype html>
     }
   });
 
+  var viewTimer = null;
+  function postViewSoon() {
+    if (viewTimer) clearTimeout(viewTimer);
+    viewTimer = setTimeout(function() {
+      viewTimer = null;
+      if (!inFlight) post({ type: "view", view: currentView() });
+    }, 80);
+  }
+  map.on("zoom", postViewSoon);
+  map.on("move", postViewSoon);
+  map.on("zoomend", function() {
+    post({ type: "view", view: currentView() });
+  });
   map.on("moveend", function() {
     if (inFlight) return;
     scheduleGestureEnd();
   });
+  map.fitBounds([
+    [${JAPAN_MAIN_ISLANDS.minLat}, ${JAPAN_MAIN_ISLANDS.minLng}],
+    [${JAPAN_MAIN_ISLANDS.maxLat}, ${JAPAN_MAIN_ISLANDS.maxLng}]
+  ], { padding: [28, 16], animate: false });
 
   map.on("click", function() {
     post({ type: "clearMarker" });
@@ -242,7 +261,7 @@ const LEAFLET_HTML = `<!doctype html>
           L.polygon(data.prefFills[i], {
             renderer: renderer,
             color: "transparent",
-            fillColor: "#475569",
+            fillColor: "#e7f8f4",
             fillOpacity: 0.35,
             weight: 0,
             interactive: false
@@ -285,6 +304,7 @@ const LEAFLET_HTML = `<!doctype html>
               weight: hp.strokeWidth,
               fillColor: hp.fillColor,
               fillOpacity: 1,
+              smoothFactor: data.smoothFactor == null ? 1 : data.smoothFactor,
               interactive: true
             }).addTo(overlayGroup);
             poly.on("click", function(e) {
@@ -317,7 +337,7 @@ const LEAFLET_HTML = `<!doctype html>
           (function(c) {
             var icon = L.divIcon({
               className: "",
-              html: '<div class="cr-cluster-badge" style="background:' + c.color + '">' + c.count + '</div>',
+              html: '<div class="cr-cluster-badge" style="background:' + c.color + '"></div>',
               iconSize: [0, 0]
             });
             var m = L.marker([c.lat, c.lng], { icon: icon }).addTo(overlayGroup);
@@ -568,7 +588,9 @@ export default function ReportMap({
             })
             .filter((x): x is NonNullable<typeof x> => x !== null)
         : [];
-      return { showPins: false, heatPolys, badges, clusters: [], pins: [] };
+      const smoothFactor =
+        heatDisplayLayer === "macro" ? 2.8 : heatDisplayLayer === "prefecture" ? 0.45 : 0.15;
+      return { showPins: false, heatPolys, badges, clusters: [], pins: [], smoothFactor };
     }
 
     const items = clusterMarkers(markers, safeView);

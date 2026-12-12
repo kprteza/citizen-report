@@ -90,9 +90,9 @@ function ensureLeafletCss() {
       "padding:0 6px;border-radius:999px;color:#fff;font-size:12px;font-weight:800;" +
       "border:2px solid #fff;transform:translate(-50%,-50%);cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,0.45);}" +
       ".cr-area-label-wrap{background:none!important;border:none!important;pointer-events:none!important;}" +
-      ".cr-area-label{transform:translate(-50%,-50%);color:#f8fafc;font-weight:700;line-height:1;" +
-      "white-space:nowrap;pointer-events:none;font-weight:700;font-family:system-ui,-apple-system,sans-serif;" +
-      "text-shadow:0 0 3px #0f172a,0 0 3px #0f172a,1px 0 0 #0f172a,-1px 0 0 #0f172a,0 1px 0 #0f172a,0 -1px 0 #0f172a;" +
+      ".cr-area-label{transform:translate(-50%,-50%);color:#134e4a;font-weight:700;line-height:1;" +
+      "white-space:nowrap;pointer-events:none;font-family:system-ui,-apple-system,sans-serif;" +
+      "text-shadow:0 0 3px #f8fafc,0 0 3px #f8fafc,1px 0 0 #f8fafc,-1px 0 0 #f8fafc,0 1px 0 #f8fafc,0 -1px 0 #f8fafc;" +
       "transition:opacity 180ms linear;}";
     document.head.appendChild(style);
   }
@@ -271,23 +271,29 @@ function ViewReporter({
       onViewChange(next);
       scheduleGestureEnd();
     };
-    const scheduleReport = () => {
+    const reportSoon = () => {
       if (reportTimer.current) clearTimeout(reportTimer.current);
       reportTimer.current = setTimeout(() => {
         reportTimer.current = null;
         reportNow();
-      }, 90);
+      }, 80);
     };
     map.on("movestart", start);
     map.on("zoomstart", start);
-    map.on("moveend", scheduleReport);
+    map.on("zoom", reportSoon);
+    map.on("move", reportSoon);
+    map.on("zoomend", reportNow);
+    map.on("moveend", reportNow);
     return () => {
       disposed = true;
       if (reportTimer.current) clearTimeout(reportTimer.current);
       if (gestureEndTimer.current) clearTimeout(gestureEndTimer.current);
       map.off("movestart", start);
       map.off("zoomstart", start);
-      map.off("moveend", scheduleReport);
+      map.off("zoom", reportSoon);
+      map.off("move", reportSoon);
+      map.off("zoomend", reportNow);
+      map.off("moveend", reportNow);
     };
   }, [map, onViewChange, onGestureStateChange]);
   return null;
@@ -388,6 +394,7 @@ function AreaNameLabels({
       );
     };
     update();
+    map.on("zoom", update);
     map.on("moveend", update);
     map.on("zoomend", update);
     map.on("resize", update);
@@ -399,6 +406,7 @@ function AreaNameLabels({
       if (timer) clearTimeout(timer);
       clearInterval(poll);
       clearTimeout(stopPoll);
+      map.off("zoom", update);
       map.off("moveend", update);
       map.off("zoomend", update);
       map.off("resize", update);
@@ -419,10 +427,10 @@ function AreaNameLabels({
   );
 }
 
-function clusterIcon(count: number, color: string) {
+function clusterIcon(_count: number, color: string) {
   return L.divIcon({
     className: "",
-    html: `<div class="cr-cluster-badge" style="background:${color}">${count}</div>`,
+    html: `<div class="cr-cluster-badge" style="background:${color}"></div>`,
     iconSize: [0, 0],
   });
 }
@@ -493,9 +501,9 @@ export default function ReportMap({
     : geometryLodForHeatLayer(heatDisplayLayer);
   const pathSmoothFactor = useMemo(() => {
     if (heatDisplayLayer === "macro") return 2.8;
-    if (heatDisplayLayer === "prefecture") return 1.4;
-    if (heatDisplayLayer === "municipality") return 0.85;
-    return 0.35;
+    if (heatDisplayLayer === "prefecture") return 0.45;
+    if (heatDisplayLayer === "municipality") return 0.15;
+    return 0.1;
   }, [heatDisplayLayer]);
 
   const prefectureFills = useMemo(
@@ -602,7 +610,7 @@ export default function ReportMap({
               positions={ring.map((p) => [p.latitude, p.longitude] as [number, number])}
               pathOptions={{
                 color: "transparent",
-                fillColor: "#475569",
+                fillColor: "#e7f8f4",
                 fillOpacity: 0.35,
                 weight: 0,
               }}

@@ -74,7 +74,6 @@ export function simplifyEpsilonForView(view: MapRegionView): number {
   const area = viewportAreaSqKm(view);
   if (area >= MACRO_HEAT_MIN_AREA_SQ_KM) return 0.11;
   if (area >= PREFECTURE_HEAT_MIN_AREA_SQ_KM) return 0.035;
-  if (area >= 120) return 0.012;
   return 0;
 }
 

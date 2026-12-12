@@ -46,10 +46,10 @@ test("shouldShowPins is true for ~100 sq km views", () => {
 
 test("countToColor maps buckets cool to hot", () => {
   assert.equal(countToColor(0), ZERO_COUNT_COLOR);
-  assert.equal(countToColor(5), "#3b82f6");
-  assert.equal(countToColor(50), "#06b6d4");
-  assert.equal(countToColor(500), "#f59e0b");
-  assert.equal(countToColor(5000), "#ef4444");
+  assert.equal(countToColor(5), "#99f6e4");
+  assert.equal(countToColor(50), "#2dd4bf");
+  assert.equal(countToColor(500), "#0d9488");
+  assert.equal(countToColor(5000), "#0f766e");
 });
 
 test("buildPrefectureHeatCells groups reports by containing prefecture polygon", () => {

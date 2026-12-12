@@ -120,6 +120,36 @@ function inView(latitude: number, longitude: number, view: MapRegionView): boole
   );
 }
 
+/**
+ * Use the stored anchor when it is on screen. If this area covers most of the
+ * frame but the anchor sits outside it (Tokyo's label is in the west, the
+ * wards are in the east), pin the name to the middle of the visible overlap.
+ */
+function labelAnchor(
+  latitude: number,
+  longitude: number,
+  bbox: BoundaryBbox,
+  view: MapRegionView,
+): { latitude: number; longitude: number } | null {
+  if (inView(latitude, longitude, view)) return { latitude, longitude };
+  const [minLat, minLng, maxLat, maxLng] = bbox;
+  const halfLat = view.latitudeDelta / 2;
+  const halfLng = view.longitudeDelta / 2;
+  const viewMinLat = view.latitude - halfLat;
+  const viewMaxLat = view.latitude + halfLat;
+  const viewMinLng = view.longitude - halfLng;
+  const viewMaxLng = view.longitude + halfLng;
+  const overlapLat = Math.min(maxLat, viewMaxLat) - Math.max(minLat, viewMinLat);
+  const overlapLng = Math.min(maxLng, viewMaxLng) - Math.max(minLng, viewMinLng);
+  if (overlapLat <= 0 || overlapLng <= 0) return null;
+  const fraction = (overlapLat * overlapLng) / (view.latitudeDelta * view.longitudeDelta);
+  if (fraction < 0.45) return null;
+  return {
+    latitude: (Math.max(minLat, viewMinLat) + Math.min(maxLat, viewMaxLat)) / 2,
+    longitude: (Math.max(minLng, viewMinLng) + Math.min(maxLng, viewMaxLng)) / 2,
+  };
+}
+
 function candidatesFor(
   view: MapRegionView,
   layer: HeatCellLayer,
@@ -150,12 +180,13 @@ function candidatesFor(
       const shape = getPrefectureBoundary(pref.code);
       if (!shape) continue;
       const [latitude, longitude] = shape.label;
-      if (!inView(latitude, longitude, view)) continue;
+      const anchor = labelAnchor(latitude, longitude, shape.bbox, view);
+      if (!anchor) continue;
       items.push({
         id: pref.code,
         text: ja ? pref.nameJa : pref.name,
-        latitude,
-        longitude,
+        latitude: anchor.latitude,
+        longitude: anchor.longitude,
         priority: bboxAreaSqKm(shape.bbox),
       });
     }
@@ -217,19 +248,36 @@ export function areaLabelsForView(
     const x = ((item.longitude - west) / view.longitudeDelta) * width;
     const y = ((north - item.latitude) / view.latitudeDelta) * height;
     if (x < -8 || y < -8 || x > width + 8 || y > height + 8) continue;
-    const box: Box = {
-      x: x - textWidth(item.text, fontSize) / 2,
-      y: y - fontSize / 2,
-      w: textWidth(item.text, fontSize),
-      h: fontSize,
-    };
-    if (placed.some((other) => overlaps(box, other, 8))) continue;
+    const w = textWidth(item.text, fontSize);
+    const h = fontSize;
+    let box: Box = { x: x - w / 2, y: y - h / 2, w, h };
+    const mustShow = layer === "macro";
+    if (placed.some((other) => overlaps(box, other, 6))) {
+      const shifts = [
+        [0, 16],
+        [0, -16],
+        [18, 8],
+        [-18, 8],
+        [0, 28],
+      ];
+      let placedBox: Box | null = null;
+      for (const [dx, dy] of shifts) {
+        const nudged = { x: box.x + dx, y: box.y + dy, w, h };
+        if (nudged.x < 0 || nudged.y < 0 || nudged.x + w > width || nudged.y + h > height) continue;
+        if (!placed.some((other) => overlaps(nudged, other, 4))) {
+          placedBox = nudged;
+          break;
+        }
+      }
+      if (!placedBox && !mustShow) continue;
+      box = placedBox ?? box;
+    }
     placed.push(box);
     labels.push({
       id: item.id,
       text: item.text,
-      latitude: item.latitude,
-      longitude: item.longitude,
+      latitude: item.latitude + ((box.y + h / 2 - y) / height) * view.latitudeDelta * -1,
+      longitude: item.longitude + ((box.x + w / 2 - x) / width) * view.longitudeDelta,
       opacity,
       fontSize,
     });
