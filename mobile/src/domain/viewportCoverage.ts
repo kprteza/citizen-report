@@ -1,0 +1,165 @@
+import type { MapRegionView } from "../components/map/types";
+import {
+  getMunicipalityBoundary,
+  getPrefectureBoundary,
+  municipalityCodesInView,
+  prefectureCodesInView,
+} from "../regions/boundaries";
+import type { BoundaryBbox, CompactRing } from "../regions/boundaries/types";
+
+function viewportAreaSqKm(view: MapRegionView): number {
+  const latKm = view.latitudeDelta * 111.32;
+  const lngKm = view.longitudeDelta * 111.32 * Math.cos((view.latitude * Math.PI) / 180);
+  return Math.abs(latKm * lngKm);
+}
+
+/** Enter a finer tier when one area covers this much of the screen. */
+export const COVERAGE_ENTER = 0.5;
+/** Leave that tier only after coverage falls to this, so the switch does not flicker. */
+export const COVERAGE_EXIT = 0.38;
+
+interface XY {
+  x: number;
+  y: number;
+}
+
+function project(latitude: number, longitude: number, lat0: number): XY {
+  return {
+    x: longitude * 111.32 * Math.cos((lat0 * Math.PI) / 180),
+    y: latitude * 111.32,
+  };
+}
+
+function shoelace(points: XY[]): number {
+  let area = 0;
+  for (let i = 0; i < points.length; i++) {
+    const next = points[(i + 1) % points.length]!;
+    const cur = points[i]!;
+    area += cur.x * next.y - next.x * cur.y;
+  }
+  return Math.abs(area) / 2;
+}
+
+function clip(poly: XY[], inside: (p: XY) => boolean, cross: (a: XY, b: XY) => XY): XY[] {
+  if (poly.length === 0) return [];
+  const out: XY[] = [];
+  for (let i = 0; i < poly.length; i++) {
+    const current = poly[i]!;
+    const previous = poly[(i + poly.length - 1) % poly.length]!;
+    const currentIn = inside(current);
+    const previousIn = inside(previous);
+    if (currentIn) {
+      if (!previousIn) out.push(cross(previous, current));
+      out.push(current);
+    } else if (previousIn) {
+      out.push(cross(previous, current));
+    }
+  }
+  return out;
+}
+
+function clipToRect(poly: XY[], west: number, east: number, south: number, north: number): XY[] {
+  const lerp = (a: XY, b: XY, t: number): XY => ({
+    x: a.x + (b.x - a.x) * t,
+    y: a.y + (b.y - a.y) * t,
+  });
+  let next = clip(
+    poly,
+    (p) => p.x >= west,
+    (a, b) => lerp(a, b, (west - a.x) / (b.x - a.x || 1e-9)),
+  );
+  next = clip(
+    next,
+    (p) => p.x <= east,
+    (a, b) => lerp(a, b, (east - a.x) / (b.x - a.x || 1e-9)),
+  );
+  next = clip(
+    next,
+    (p) => p.y >= south,
+    (a, b) => lerp(a, b, (south - a.y) / (b.y - a.y || 1e-9)),
+  );
+  next = clip(
+    next,
+    (p) => p.y <= north,
+    (a, b) => lerp(a, b, (north - a.y) / (b.y - a.y || 1e-9)),
+  );
+  return next;
+}
+
+function bboxFraction(bbox: BoundaryBbox, view: MapRegionView): number {
+  const viewArea = viewportAreaSqKm(view);
+  if (viewArea <= 0) return 0;
+  const south = view.latitude - view.latitudeDelta / 2;
+  const north = view.latitude + view.latitudeDelta / 2;
+  const west = view.longitude - view.longitudeDelta / 2;
+  const east = view.longitude + view.longitudeDelta / 2;
+  const [minLat, minLng, maxLat, maxLng] = bbox;
+  const latSpan = Math.max(0, Math.min(north, maxLat) - Math.max(south, minLat));
+  const lngSpan = Math.max(0, Math.min(east, maxLng) - Math.max(west, minLng));
+  const mid = (Math.max(south, minLat) + Math.min(north, maxLat)) / 2;
+  const overlap = latSpan * 111.32 * lngSpan * 111.32 * Math.cos((mid * Math.PI) / 180);
+  return overlap / viewArea;
+}
+
+function ringCoverage(
+  ring: CompactRing,
+  view: MapRegionView,
+  west: number,
+  east: number,
+  south: number,
+  north: number,
+  viewArea: number,
+): number {
+  const lat0 = view.latitude;
+  const projected = ring.map(([latitude, longitude]) => project(latitude, longitude, lat0));
+  const clipped = clipToRect(projected, west, east, south, north);
+  if (clipped.length < 3) return 0;
+  return shoelace(clipped) / viewArea;
+}
+
+function shapeCoverage(
+  rings: CompactRing[],
+  bbox: BoundaryBbox,
+  view: MapRegionView,
+): number {
+  if (bboxFraction(bbox, view) < COVERAGE_EXIT) return 0;
+  const viewArea = viewportAreaSqKm(view);
+  if (viewArea <= 0) return 0;
+  const lat0 = view.latitude;
+  const north = project(view.latitude + view.latitudeDelta / 2, view.longitude, lat0).y;
+  const south = project(view.latitude - view.latitudeDelta / 2, view.longitude, lat0).y;
+  const east = project(view.latitude, view.longitude + view.longitudeDelta / 2, lat0).x;
+  const west = project(view.latitude, view.longitude - view.longitudeDelta / 2, lat0).x;
+  let covered = 0;
+  for (const ring of rings) {
+    covered += ringCoverage(ring, view, west, east, south, north, viewArea);
+  }
+  return covered;
+}
+
+/** Largest share of the viewport covered by one prefecture. */
+export function maxPrefectureCoverage(view: MapRegionView): number {
+  let max = 0;
+  for (const code of prefectureCodesInView(view)) {
+    const shape = getPrefectureBoundary(code);
+    if (!shape) continue;
+    const covered = shapeCoverage(shape.rings, shape.bbox, view);
+    if (covered > max) max = covered;
+  }
+  return max;
+}
+
+/** Largest share of the viewport covered by one municipality. */
+export function maxMunicipalityCoverage(view: MapRegionView): number {
+  // No municipality is large enough to fill the exit threshold on a wide view.
+  if (viewportAreaSqKm(view) > 8_000) return 0;
+  let max = 0;
+  for (const code of municipalityCodesInView(view)) {
+    const shape = getMunicipalityBoundary(code);
+    if (!shape) continue;
+    if (bboxFraction(shape.bbox, view) < COVERAGE_EXIT) continue;
+    const covered = shapeCoverage(shape.rings, shape.bbox, view);
+    if (covered > max) max = covered;
+  }
+  return max;
+}

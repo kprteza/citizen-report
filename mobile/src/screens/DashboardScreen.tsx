@@ -34,6 +34,7 @@ import { fetchHeatMap, fetchReports, type HeatMapCell, type MapReport } from "..
 import { clientConfig } from "../config";
 import { reportError } from "../errors/reportError";
 import {
+  DENSITY_BUCKETS,
   effectiveHeatLayer,
   heatAggregatesFromReports,
   heatCellsFromAggregates,
@@ -46,6 +47,7 @@ import {
   PIN_MODE_ON_MAX_SQ_KM,
   viewportAreaSqKm,
 } from "../domain/mapDensity";
+import { areaName } from "../components/map/areaLabels";
 import {
   bboxContains,
   bboxOfView,
@@ -213,6 +215,8 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
 
   const heatTierTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastScopeCameraKey = useRef<string | null>(null);
+  const loadedScopeKeyRef = useRef<string | null>(null);
+  const [pickedCell, setPickedCell] = useState<HeatCellView | null>(null);
 
   useEffect(() => {
     if (scopeCameraKey.startsWith("pending:")) return;
@@ -239,6 +243,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
 
   const handleSelectCell = useCallback(
     (cell: HeatCellView) => {
+      setPickedCell(cell);
       const next = mapViewForHeatCell(cell);
       if (!next) return;
       flyToView(next);
@@ -375,6 +380,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
         observedSince,
       });
       if (seq !== loadSeq.current) return;
+      loadedScopeKeyRef.current = `${layer}:${observedSince ?? "all"}`;
       setScopeReports(data);
       mapLog("scope reports loaded", { count: data.length, scope, layer, timeRange });
     } catch (err) {
@@ -613,11 +619,14 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
       layer === "all"
         ? scopeReports
         : scopeReports.filter((r) => r.issueType === layer);
+    const scopeStamp = `${layer}:${observedSince ?? "all"}`;
+    const reportsForHeat =
+      loadedScopeKeyRef.current === scopeStamp ? filteredReports : [];
     const cacheKey = heatQueryKey(layer, displayHeatLayer, observedSince);
     const aggregates = resolveHeatAggregatesForLayer(displayHeatLayer, heatState, {
       cacheKey,
       cache: heatCacheRef.current,
-      reports: filteredReports,
+      reports: reportsForHeat,
       view: mapView,
     });
     return heatCellsFromAggregates(aggregates, mapView, displayHeatLayer);
@@ -634,7 +643,8 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
   const mapOverlayView = useDeferredValue(mapView);
   const mapShowPins = useDeferredValue(showPins);
 
-  const showHeatLabels = true;
+  const showHeatLabels = false;
+  const legendRanges = ["0", "1–10", "11–100", "101–1k", "1k–10k", "10k+"];
   const heatMode = showPins ? "pins" : heatOverlay.overlayLayer;
 
   useEffect(() => {
@@ -717,7 +727,10 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
           showPins={mapShowPins}
           showHeatLabels={showHeatLabels}
           selectedMarkerId={selectedMarker?.id ?? null}
-          onSelectMarker={setSelectedMarker}
+          onSelectMarker={(marker) => {
+            setSelectedMarker(marker);
+            if (!marker) setPickedCell(null);
+          }}
           onSelectCell={handleSelectCell}
           onSelectCluster={handleSelectCluster}
           onGestureStateChange={handleGestureStateChange}
@@ -725,6 +738,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
           onViewChange={handleMapViewChange}
           zoomCommand={zoomCommand}
           userLocation={userLocation}
+          locale={locale}
         />
 
         <Animated.View
@@ -808,7 +822,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
           pointerEvents="box-none"
           style={[
             styles.fabStack,
-            (showFloatingBottomCard || showMarkerSheet) && styles.fabStackRaised,
+            (showFloatingBottomCard || showMarkerSheet || pickedCell) && styles.fabStackRaised,
             showMarkerSheet && styles.fabStackSheet,
             { opacity: chromeOpacity },
           ]}
@@ -861,7 +875,44 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
           />
         ) : null}
 
-        {showFloatingBottomCard ? (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.legend,
+            (showFloatingBottomCard || showMarkerSheet || pickedCell) && styles.legendRaised,
+          ]}
+        >
+          {DENSITY_BUCKETS.map((bucket, index) => (
+            <View key={bucket.label} style={styles.legendItem}>
+              <View style={[styles.legendSwatch, { backgroundColor: bucket.color }]} />
+              <Text style={styles.legendText}>{legendRanges[index]}</Text>
+            </View>
+          ))}
+        </View>
+
+        {pickedCell && !showMarkerSheet ? (
+          <View style={styles.floatingCard}>
+            <View style={styles.markerPreview}>
+              <View style={[styles.markerBadge, { backgroundColor: pickedCell.color }]} />
+              <View style={styles.markerMeta}>
+                <Text style={styles.markerTitle}>
+                  {areaName(pickedCell.layer, pickedCell.id, locale)}
+                </Text>
+                <Text style={styles.markerSub}>
+                  {t("dashboard.reportCount", { count: pickedCell.count })}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setPickedCell(null)}
+                accessibilityLabel={t("common.close")}
+              >
+                <Ionicons name="close" size={20} color={theme.colors.textMuted} />
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : null}
+
+        {showFloatingBottomCard && !pickedCell ? (
           <View style={styles.floatingCard}>
             {error ? (
               <Text style={styles.infoError}>{error}</Text>
@@ -1064,6 +1115,30 @@ function createStyles(
       shadowRadius: 6,
       elevation: 4,
     },
+    legend: {
+      position: "absolute",
+      left: 10,
+      right: 72,
+      bottom: 10,
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 6,
+      zIndex: 1100,
+    },
+    legendRaised: { bottom: 92 },
+    legendItem: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      backgroundColor: glassBg,
+      borderRadius: 999,
+      paddingVertical: 3,
+      paddingHorizontal: 6,
+      borderWidth: 1,
+      borderColor: glassBorder,
+    },
+    legendSwatch: { width: 10, height: 10, borderRadius: 2 },
+    legendText: { color: theme.colors.text, fontSize: 10, fontWeight: "700" },
     floatingCard: {
       position: "absolute",
       left: 14,

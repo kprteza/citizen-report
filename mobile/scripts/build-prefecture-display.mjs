@@ -5,6 +5,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import polygonClipping from "polygon-clipping";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT_DIR = join(ROOT, "src/regions/boundaries");
@@ -202,6 +203,58 @@ const MACRO_PREFECTURES = {
   okinawa: ["okinawa"],
 };
 
+const MACRO_SIMPLIFY = 0.008;
+
+function cleanRing(ring) {
+  const out = [];
+  for (const point of ring) {
+    const q = quantize(point);
+    const prev = out[out.length - 1];
+    if (prev && prev[0] === q[0] && prev[1] === q[1]) continue;
+    out.push(q);
+  }
+  return closeRing(out);
+}
+
+/**
+ * One polygon per region. Prefecture rings are simplified the same way first so
+ * a shared border stays one line, then unioned so interior edges disappear.
+ */
+function buildMacroGeometry(prefectureOut) {
+  const fills = {};
+  const lines = [];
+  for (const [macro, codes] of Object.entries(MACRO_PREFECTURES)) {
+    const polygons = [];
+    for (const code of codes) {
+      const shape = prefectureOut[code];
+      if (!shape) continue;
+      for (const ring of shape.rings) {
+        const simplified = cleanRing(simplifyRing(ring, MACRO_SIMPLIFY));
+        if (simplified.length < 4) continue;
+        polygons.push([simplified.map(([lat, lng]) => [lng, lat])]);
+      }
+    }
+    let merged = polygons;
+    try {
+      if (polygons.length > 1) merged = polygonClipping.union(...polygons);
+    } catch (err) {
+      console.warn(`  macro ${macro}: union failed (${err.message}), keeping pieces`);
+      merged = polygons;
+    }
+    const rings = [];
+    for (const polygon of merged) {
+      for (const ring of polygon) {
+        const latlng = cleanRing(ring.map(([lng, lat]) => [lat, lng]));
+        if (latlng.length >= 4) rings.push(latlng);
+      }
+    }
+    fills[macro] = rings;
+    lines.push(...rings);
+    console.log(`  macro ${macro}: ${rings.length} rings`);
+  }
+  return { fills, lines };
+}
+
 /** Region outlines: drop prefecture borders that sit inside one macro region. */
 function buildMacroLines(prefectureOut) {
   const prefMacro = new Map();
@@ -261,7 +314,7 @@ const bundle = {
     national: buildLod(prefectureOut, "national"),
     regional: buildLod(prefectureOut, "regional"),
     detail: { lines: buildLod(prefectureOut, "detail").lines },
-    macro: { lines: buildMacroLines(prefectureOut) },
+    macro: buildMacroGeometry(prefectureOut),
   },
   regenerate: "npm run build:prefecture-display",
 };

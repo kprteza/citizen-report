@@ -20,7 +20,7 @@ test("national max zoom uses landmass padding", () => {
   assert.ok(Math.abs(JAPAN_MAX_ZOOM_OUT.longitudeDelta - landLngSpan * JAPAN_VIEW_PADDING) < 0.01);
 });
 
-test("clampMapRegion limits maximum zoom out", () => {
+test("clampMapRegion limits maximum zoom out without pulling the center back", () => {
   const clamped = clampMapRegion({
     latitude: 37.5,
     longitude: 137,
@@ -29,8 +29,8 @@ test("clampMapRegion limits maximum zoom out", () => {
   });
   assert.equal(clamped.latitudeDelta, JAPAN_MAX_ZOOM_OUT.latitudeDelta);
   assert.equal(clamped.longitudeDelta, JAPAN_MAX_ZOOM_OUT.longitudeDelta);
-  assert.equal(clamped.latitude, JAPAN_NATIONAL_CENTER.latitude);
-  assert.equal(clamped.longitude, JAPAN_NATIONAL_CENTER.longitude);
+  assert.equal(clamped.latitude, 37.5);
+  assert.equal(clamped.longitude, 137);
 });
 
 test("clampMapRegion keeps center near Japan when panned far away", () => {
@@ -88,7 +88,7 @@ test("mapRegionNeedsSnap ignores the extra span a tall screen adds on one axis",
   assert.equal(mapRegionNeedsSnap(raw, clamped), false);
 });
 
-test("mapRegionNeedsSnap triggers on zoom-out past limit", () => {
+test("mapRegionNeedsSnap does not fly back when the screen is larger than Japan", () => {
   const raw = {
     latitude: 35.1,
     longitude: 138.25,
@@ -96,7 +96,7 @@ test("mapRegionNeedsSnap triggers on zoom-out past limit", () => {
     longitudeDelta: 45,
   };
   const clamped = clampMapRegion(raw);
-  assert.equal(mapRegionNeedsSnap(raw, clamped), true);
+  assert.equal(mapRegionNeedsSnap(raw, clamped), false);
 });
 
 test("regionExceedsJapanZoomLimit detects world-scale zoom", () => {

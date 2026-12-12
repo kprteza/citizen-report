@@ -54,6 +54,7 @@
   "devDependencies": {
     "@types/leaflet": "^1.9.22",
     "@types/react": "~19.3.0",
+    "polygon-clipping": "^0.15.7",
     "tsx": "^4.19.2",
     "typescript": "~6.0.3",
     "wanakana": "^5.3.1"

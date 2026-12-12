@@ -266,6 +266,12 @@ const PAGE_STYLES = `
   }
   .map-ranges button.active { background: var(--primary); border-color: var(--primary); color: #fff; }
   .map-caption { color: var(--muted); font-size: 0.82rem; font-weight: 700; }
+  .heat-legend { display: flex; flex-wrap: wrap; gap: 0.35rem 0.55rem; }
+  .heat-legend span {
+    display: inline-flex; align-items: center; gap: 0.28rem;
+    color: #e2e8f0; font-size: 0.72rem; font-weight: 700;
+  }
+  .heat-legend i { width: 0.7rem; height: 0.7rem; border-radius: 2px; display: inline-block; }
   @media (max-width: 800px) {
     .hero-grid { grid-template-columns: 1fr; }
   }
@@ -563,6 +569,10 @@ export function homePage(req: Request, res: Response): void {
     <button type="button" data-range="30d"><span class="i18n-en">30 days</span><span class="i18n-ja">30日間</span></button>
     <button type="button" data-range="all" class="active"><span class="i18n-en">All time</span><span class="i18n-ja">全期間</span></button>
   </div>
+  <div class="heat-legend" aria-label="Count ranges">${HEAT_LEGEND.map((bucket, index) => {
+    const label = ["0", "1–10", "11–100", "101–1k", "1k–10k", "10k+"][index] ?? "";
+    return `<span><i style="background:${bucket.color}"></i>${label}</span>`;
+  }).join("")}</div>
   <div class="map-caption"><span id="landing-heat-count">–</span> <span class="i18n-en">reports</span><span class="i18n-ja">件</span></div>
 </aside>
 </div>

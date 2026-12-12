@@ -1,12 +1,13 @@
 import {
   boundaryLabel,
   boundaryRings,
-  getMacroBoundary,
   getMunicipalityBoundary,
   getPrefectureBoundary,
+  macroLabelCoordinate,
 } from "../../regions/boundaries";
 import {
   type PrefectureDisplayLod,
+  macroFillRings,
   prefectureFillRingMap,
 } from "../../regions/boundaries/prefectureDisplay";
 import type { MapCoordinate } from "./japanMapLimits";
@@ -27,15 +28,17 @@ export function buildHeatPolygonParts(
   const prefByCode = prefectureFillRingMap(geometryLod);
 
   return cells.flatMap((cell) => {
-    if (cell.layer === "municipality" && cell.count <= 0) return [];
-
     if (cell.layer === "macro") {
-      return getMacroBoundary(cell.id).map((shape) => ({
-        cell,
-        partId: shape.partId,
-        rings: prefByCode.get(shape.partId) ?? boundaryRings(shape),
-        label: boundaryLabel(shape),
-      }));
+      const rings = macroFillRings(cell.id);
+      if (!rings.length) return [];
+      return [
+        {
+          cell,
+          partId: cell.id,
+          rings,
+          label: macroLabelCoordinate(cell.id),
+        },
+      ];
     }
 
     if (cell.layer === "prefecture") {

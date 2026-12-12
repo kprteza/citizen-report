@@ -22,7 +22,7 @@ export function geometryLodForHeatLayer(
   layer: HeatCellView["layer"] | "pins",
 ): PrefectureDisplayLod {
   if (layer === "macro") return "national";
-  if (layer === "prefecture") return "regional";
+  // A prefecture that fills the screen needs the full coastline, not the zoomed-out simplification.
   return "detail";
 }
 
@@ -102,8 +102,7 @@ export function prefectureBorderDisplay(
   const lod =
     heatLayer === "pins" ? prefectureDisplayLodForView(view) : geometryLodForHeatLayer(heatLayer);
   const subtle = heatLayer === "municipality" || heatLayer === "pins";
-  const area = viewportAreaSqKm(view);
-  const strokeWidth = subtle ? 0.75 : area >= MACRO_HEAT_MIN_AREA_SQ_KM ? 0.85 : 1;
+  const strokeWidth = heatLayer === "macro" ? 1.5 : heatLayer === "prefecture" ? 1.15 : 0.8;
   return {
     lod,
     showLines: true,

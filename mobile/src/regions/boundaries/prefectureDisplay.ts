@@ -18,7 +18,7 @@ interface DisplayBundle {
     national: LodFillPack;
     regional: LodFillPack;
     detail: { lines: CompactRing[] };
-    macro?: { lines: CompactRing[] };
+    macro?: { lines: CompactRing[]; fills?: Record<string, CompactRing[]> };
   };
 }
 
@@ -69,6 +69,12 @@ export function prefectureBorderLineLod(displayLod: PrefectureDisplayLod): Prefe
 /** Outer boundaries of the nine regions, packaged with the other border LODs. */
 export function macroBorderLineRings(): MapCoordinate[][] {
   return toMapRings(bundle.lod.macro?.lines ?? []);
+}
+
+/** Dissolved region polygon (islands included). Same coordinates as the region border. */
+export function macroFillRings(macroCode: string): MapCoordinate[][] {
+  const rings = bundle.lod.macro?.fills?.[macroCode];
+  return rings?.length ? toMapRings(rings) : [];
 }
 
 export function prefectureBorderLineRings(displayLod: PrefectureDisplayLod): MapCoordinate[][] {

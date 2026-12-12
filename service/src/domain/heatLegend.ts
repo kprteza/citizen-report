@@ -3,7 +3,7 @@
  * The home-page preview and the dashboard must not drift apart.
  */
 export const HEAT_LEGEND = [
-  { max: 0, color: "#22c55e" },
+  { max: 0, color: "#64748b" },
   { max: 10, color: "#3b82f6" },
   { max: 100, color: "#06b6d4" },
   { max: 1000, color: "#f59e0b" },

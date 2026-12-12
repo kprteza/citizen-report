@@ -10,13 +10,12 @@ import { clusterMarkers } from "../../domain/mapClustering";
 import { macroLabelCoordinate } from "../../regions/boundaries";
 import { prefectureFillEntries } from "../../regions/boundaries/prefectureDisplay";
 import { borderLevelForHeatLayer, borderLinesForLevel } from "./levelBorders";
+import { areaLabelsForView } from "./areaLabels";
 import { heatCellFillColor } from "./heatFillStyle";
 import { buildHeatPolygonParts } from "./heatMapPolygons";
 import {
   clampMapRegion,
-  JAPAN_GEO_BOUNDS,
   japanMinZoomLevel,
-  mapRegionNeedsSnap,
   mapRegionsEqual,
   outsideJapanMaskLeafletRings,
   OUTSIDE_MASK_COLOR,
@@ -84,6 +83,18 @@ const LEAFLET_HTML = `<!doctype html>
     transform: translate(-50%, -50%);
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
   }
+  .cr-area-label-wrap { background: none !important; border: none !important; pointer-events: none !important; }
+  .cr-area-label {
+    transform: translate(-50%, -50%);
+    color: #f8fafc;
+    font-weight: 700;
+    line-height: 1;
+    white-space: nowrap;
+    pointer-events: none;
+    font-family: system-ui, -apple-system, sans-serif;
+    text-shadow: 0 0 3px #0f172a, 0 0 3px #0f172a, 1px 0 0 #0f172a, -1px 0 0 #0f172a, 0 1px 0 #0f172a, 0 -1px 0 #0f172a;
+    transition: opacity 180ms linear;
+  }
   .cr-cluster-badge {
     display: flex;
     align-items: center;
@@ -118,11 +129,6 @@ const LEAFLET_HTML = `<!doctype html>
     zoom: ${japanMinZoomLevel()},
     minZoom: ${japanMinZoomLevel()},
     maxZoom: 17,
-    maxBounds: [
-      [${JAPAN_GEO_BOUNDS.minLat - 2}, ${JAPAN_GEO_BOUNDS.minLng - 2}],
-      [${JAPAN_GEO_BOUNDS.maxLat + 2}, ${JAPAN_GEO_BOUNDS.maxLng + 2}]
-    ],
-    maxBoundsViscosity: 0.3,
     zoomSnap: 0,
     zoomDelta: 1,
     zoomControl: false,
@@ -146,6 +152,7 @@ const LEAFLET_HTML = `<!doctype html>
   var baseGroup = L.layerGroup().addTo(map);
   var borderGroup = L.layerGroup().addTo(map);
   var overlayGroup = L.layerGroup().addTo(map);
+  var labelGroup = L.layerGroup().addTo(map);
   var userGroup = L.layerGroup().addTo(map);
 
   var flightId = 0;
@@ -342,6 +349,30 @@ const LEAFLET_HTML = `<!doctype html>
       }
     },
 
+    setLabels: function(labels) {
+      labelGroup.clearLayers();
+      if (!labels) return;
+      function esc(value) {
+        return String(value).replace(/[&<>"']/g, function(ch) {
+          if (ch === "&") return "&amp;";
+          if (ch === "<") return "&lt;";
+          if (ch === ">") return "&gt;";
+          if (ch === '"') return "&quot;";
+          return "&#39;";
+        });
+      }
+      for (var i = 0; i < labels.length; i++) {
+        (function(label) {
+          var icon = L.divIcon({
+            className: "cr-area-label-wrap",
+            html: '<div class="cr-area-label" style="opacity:' + label.opacity + ';font-size:' + label.fontSize + 'px">' + esc(label.text) + '</div>',
+            iconSize: [0, 0]
+          });
+          L.marker([label.lat, label.lng], { icon: icon, interactive: false, keyboard: false }).addTo(labelGroup);
+        })(labels[i]);
+      }
+    },
+
     zoomBy: function(delta) {
       var next = map.getZoom() + delta;
       next = Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), next));
@@ -428,6 +459,7 @@ export default function ReportMap({
   scopeKey,
   zoomCommand,
   userLocation,
+  locale = "en",
 }: ReportMapProps) {
   const { t } = useTranslation();
   const webViewRef = useRef<WebView>(null);
@@ -441,6 +473,7 @@ export default function ReportMap({
   const lastFocusKey = useRef<number | null>(null);
   const lastZoomKey = useRef<number | null>(null);
   const lastLayout = useRef<{ width: number; height: number } | null>(null);
+  const [mapSize, setMapSize] = useState({ width: 0, height: 0 });
   const lastScopeKey = useRef<string | undefined>(undefined);
   const lastReported = useRef<MapRegionView>(sanitizeMapRegion(view));
 
@@ -469,9 +502,11 @@ export default function ReportMap({
 
   const prefFills = useMemo(
     () =>
-      prefectureFillEntries(prefBorderDisplay.lod).flatMap((entry) =>
-        bridgeRings(entry.rings, bridgeEpsilon(heatDisplayLayer === "pins" ? "pins" : heatDisplayLayer)),
-      ),
+      heatDisplayLayer === "macro"
+        ? []
+        : prefectureFillEntries(prefBorderDisplay.lod).flatMap((entry) =>
+            bridgeRings(entry.rings, bridgeEpsilon(heatDisplayLayer === "pins" ? "pins" : heatDisplayLayer)),
+          ),
     [prefBorderDisplay.lod, heatDisplayLayer],
   );
 
@@ -604,11 +639,31 @@ export default function ReportMap({
     );
   }, [ready, prefLines, prefBorderDisplay.strokeColor, prefBorderDisplay.strokeWidth, inject]);
 
+  const placeLabels = useMemo(
+    () =>
+      areaLabelsForView(safeView, heatDisplayLayer, locale, mapSize.width, mapSize.height).map(
+        (label) => ({
+          id: label.id,
+          text: label.text,
+          lat: label.latitude,
+          lng: label.longitude,
+          opacity: label.opacity,
+          fontSize: label.fontSize,
+        }),
+      ),
+    [safeView, heatDisplayLayer, locale, mapSize.width, mapSize.height],
+  );
+
   // Push heat/pin overlays.
   useEffect(() => {
     if (!ready) return;
     inject(`window.__CR_MAP && window.__CR_MAP.setOverlay(${JSON.stringify(overlayPayload)})`);
   }, [ready, overlayPayload, inject]);
+
+  useEffect(() => {
+    if (!ready) return;
+    inject(`window.__CR_MAP && window.__CR_MAP.setLabels(${JSON.stringify(placeLabels)})`);
+  }, [ready, placeLabels, inject]);
 
   // Initial & scope-change camera positioning.
   useEffect(() => {
@@ -680,9 +735,6 @@ export default function ReportMap({
           onGestureStateChange?.(msg.active);
         } else if (msg.type === "view") {
           const next = clampMapRegion(msg.view);
-          if (mapRegionNeedsSnap(msg.view, next)) {
-            inject(`window.__CR_MAP && window.__CR_MAP.flyTo(${JSON.stringify(next)}, null, true)`);
-          }
           if (!mapRegionsEqual(lastReported.current, next)) {
             lastReported.current = next;
             onViewChange?.(next);
@@ -731,6 +783,7 @@ export default function ReportMap({
           return;
         }
         lastLayout.current = { width: widthPx, height: heightPx };
+        setMapSize({ width: widthPx, height: heightPx });
         if (ready) inject("window.__CR_MAP && window.__CR_MAP.resize()");
       }}
     >
