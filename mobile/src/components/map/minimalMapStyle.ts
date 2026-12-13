@@ -33,8 +33,9 @@ export const WEB_JAPAN_LAND_FILL = "#1e293b";
 
 /**
  * Street tiles, drawn dark. Carto's dark_all tiles now return an API-key
- * watermark, so these Esri streets are inverted in the tile pane only.
- * Heat polygons sit above that pane and keep their real colors.
+ * watermark, so these Esri streets are inverted on each tile image.
+ * The filter must not sit on `.leaflet-tile-pane`: that pane is what Leaflet
+ * transforms during a pinch, and filtering it shifts the tiles off the heat.
  */
 export const BASEMAP_TILE_URL =
   "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}";

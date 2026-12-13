@@ -1,0 +1,77 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { installLeafletPinchLock, LEAFLET_PINCH_CSS } from "./pinchLock.js";
+
+test("desktop chrome keeps leaflet's 3d svg transform", () => {
+  const el = { tagName: "svg", style: { transform: "" } };
+  let calls = 0;
+  const L = {
+    DomUtil: {
+      setTransform() {
+        calls += 1;
+      },
+    },
+  };
+  installLeafletPinchLock(L);
+  L.DomUtil.setTransform(el, { x: 1, y: 2 }, 1.2);
+  assert.equal(calls, 1);
+  assert.equal(el.style.transform, "");
+});
+
+test("ios webkit uses a 2d svg translate so the heat stays on the tiles", () => {
+  const previous = globalThis.navigator;
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)" },
+  });
+  try {
+    const el = { tagName: "svg", style: { transform: "" } };
+    const tile = { tagName: "DIV", style: { transform: "3d" } };
+    const L = {
+      DomUtil: {
+        setTransform(element: { style: { transform: string } }) {
+          element.style.transform = "3d";
+        },
+      },
+    };
+    installLeafletPinchLock(L);
+    L.DomUtil.setTransform(el, { x: 12, y: 4 }, 1.5);
+    L.DomUtil.setTransform(tile, { x: 1, y: 2 }, 2);
+    assert.equal(el.style.transform, "translate(12px,4px) scale(1.5)");
+    assert.equal(tile.style.transform, "3d");
+  } finally {
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: previous });
+  }
+});
+
+test("installing the pinch lock twice does not wrap the transform twice", () => {
+  const previous = globalThis.navigator;
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)" },
+  });
+  try {
+    const el = { tagName: "svg", style: { transform: "" } };
+    let calls = 0;
+    const L = {
+      DomUtil: {
+        setTransform() {
+          calls += 1;
+        },
+      },
+    };
+    installLeafletPinchLock(L);
+    installLeafletPinchLock(L);
+    L.DomUtil.setTransform(el, { x: 1, y: 2 }, 1);
+    assert.equal(calls, 0);
+    assert.equal(el.style.transform, "translate(1px,2px) scale(1)");
+  } finally {
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: previous });
+  }
+});
+
+test("the tile filter is not on the pane leaflet transforms", () => {
+  assert.match(LEAFLET_PINCH_CSS, /leaflet-tile-pane\{filter:none/);
+  assert.match(LEAFLET_PINCH_CSS, /img\.leaflet-tile\{filter:invert/);
+  assert.match(LEAFLET_PINCH_CSS, /transition:none/);
+});

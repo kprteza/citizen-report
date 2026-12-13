@@ -15,9 +15,9 @@ import {
   clampMapRegion,
   JAPAN_MAIN_ISLANDS,
   JAPAN_NATIONAL_VIEW,
+  japanLandMaskLeafletRings,
   japanMinZoomLevel,
   mapRegionsEqual,
-  outsideJapanMaskLeafletRings,
   OUTSIDE_MASK_COLOR,
   OUTSIDE_MASK_FILL_OPACITY,
   sanitizeMapRegion,
@@ -29,6 +29,12 @@ import {
   simplifyRing,
 } from "./mapBorderRender";
 import { BASEMAP_ATTRIBUTION, BASEMAP_TILE_URL, WEB_MAP_BACKGROUND } from "./minimalMapStyle";
+import {
+  japanMaxBounds,
+  LEAFLET_PINCH_CSS,
+  PINCH_LOCK_BODY,
+  ZOOM_OUT_STEPS_PAST_JAPAN,
+} from "../../../../packages/map/src/index";
 import type { MapCoordinate } from "./japanMapLimits";
 import { zoomForDelta, type HeatCellView, type MapMarker, type MapRegionView, type ReportMapProps } from "./types";
 
@@ -68,7 +74,7 @@ const LEAFLET_HTML = `<!doctype html>
     user-select: none;
   }
   .leaflet-container { background: ${WEB_MAP_BACKGROUND}; }
-  .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.88) contrast(0.92); }
+  ${LEAFLET_PINCH_CSS}
   .cr-heat-badge {
     background: rgba(15, 23, 42, 0.86);
     color: #f8fafc;
@@ -117,6 +123,9 @@ const LEAFLET_HTML = `<!doctype html>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 (function() {
+  (function(L) {
+    ${PINCH_LOCK_BODY}
+  })(typeof L !== "undefined" ? L : window.L);
   function post(msg) {
     if (window.ReactNativeWebView) {
       window.ReactNativeWebView.postMessage(JSON.stringify(msg));
@@ -132,14 +141,17 @@ const LEAFLET_HTML = `<!doctype html>
     zoomDelta: 1,
     zoomControl: false,
     attributionControl: false,
-    preferCanvas: true,
+    preferCanvas: false,
+    zoomAnimation: true,
+    maxBoundsViscosity: 1,
+    maxBounds: L.latLngBounds(${JSON.stringify(japanMaxBounds())}),
     touchZoom: true,
     dragging: true,
     inertia: true,
     bounceAtZoomLimits: false
   });
 
-  var renderer = L.canvas({ padding: 0.5 });
+  var renderer = L.svg({ padding: 0.5 });
 
   var tileLayer = L.tileLayer(${JSON.stringify(BASEMAP_TILE_URL)}, {
     maxZoom: 19,
@@ -214,27 +226,23 @@ const LEAFLET_HTML = `<!doctype html>
     }
   });
 
-  var viewTimer = null;
-  function postViewSoon() {
-    if (viewTimer) clearTimeout(viewTimer);
-    viewTimer = setTimeout(function() {
-      viewTimer = null;
-      if (!inFlight) post({ type: "view", view: currentView() });
-    }, 80);
-  }
-  map.on("zoom", postViewSoon);
-  map.on("move", postViewSoon);
   map.on("zoomend", function() {
     post({ type: "view", view: currentView() });
+    if (!inFlight) scheduleGestureEnd();
   });
   map.on("moveend", function() {
     if (inFlight) return;
+    post({ type: "view", view: currentView() });
     scheduleGestureEnd();
   });
-  map.fitBounds([
+  var fitBox = L.latLngBounds([
     [${JAPAN_MAIN_ISLANDS.minLat}, ${JAPAN_MAIN_ISLANDS.minLng}],
     [${JAPAN_MAIN_ISLANDS.maxLat}, ${JAPAN_MAIN_ISLANDS.maxLng}]
-  ], { padding: [28, 16], animate: false });
+  ]);
+  map.fitBounds(fitBox, { padding: [28, 16], animate: false });
+  map.setMinZoom(1);
+  var fitZoom = map.getBoundsZoom(fitBox, false);
+  map.setMinZoom(Math.max(1, fitZoom - ${ZOOM_OUT_STEPS_PAST_JAPAN}));
 
   map.on("click", function() {
     post({ type: "clearMarker" });
@@ -599,13 +607,19 @@ export default function ReportMap({
     webViewRef.current?.injectJavaScript(`${script};true;`);
   }, []);
 
-  // The heat polygon's own edge is the border. Clear any base mask or
-  // separately simplified line layer so it cannot sit on top of the tiles.
+  const landMask = useMemo(
+    () =>
+      japanLandMaskLeafletRings().map((ring) =>
+        ring.map((point) => [point.latitude, point.longitude] as [number, number]),
+      ),
+    [],
+  );
+
   useEffect(() => {
     if (!ready) return;
-    inject(`window.__CR_MAP && window.__CR_MAP.setBase({})`);
+    inject(`window.__CR_MAP && window.__CR_MAP.setBase(${JSON.stringify({ outsideMask: landMask })})`);
     inject(`window.__CR_MAP && window.__CR_MAP.setBorders({lines:[]})`);
-  }, [ready, inject]);
+  }, [ready, landMask, inject]);
 
   const placeLabels = useMemo(
     () =>

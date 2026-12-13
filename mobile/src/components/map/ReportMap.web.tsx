@@ -17,10 +17,20 @@ import { heatCrossfadeWeights } from "./heatCrossfade";
 import { clusterMarkers } from "../../domain/mapClustering";
 import {
   clampMapRegion,
+  japanLandMaskLeafletRings,
   japanMinZoomLevel,
+  JAPAN_MAIN_ISLANDS,
   mapRegionsEqual,
+  OUTSIDE_MASK_COLOR,
+  OUTSIDE_MASK_FILL_OPACITY,
   sanitizeMapRegion,
 } from "./japanMapLimits";
+import {
+  installLeafletPinchLock,
+  japanMaxBounds,
+  LEAFLET_PINCH_CSS,
+  minZoomBelowJapanFit,
+} from "../../../../packages/map/src/index";
 import {
   MAP_FLY_DURATION_SEC,
   mapFlightActive,
@@ -44,6 +54,8 @@ import {
   geometryLodForHeatLayer,
   resolveHeatDisplayLayer,
 } from "./mapBorderRender";
+
+installLeafletPinchLock(L);
 
 const LEAFLET_CSS = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
 
@@ -78,7 +90,7 @@ function ensureLeafletCss() {
       `.leaflet-container{background:${WEB_MAP_BACKGROUND};width:100%!important;height:100%!important;` +
       "touch-action:none;overscroll-behavior:none;}" +
       ".leaflet-top.leaflet-left,.leaflet-top.leaflet-right{top:108px;}" +
-      ".leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(0.88) contrast(0.92);}" +
+      LEAFLET_PINCH_CSS +
       ".leaflet-bottom.leaflet-right{bottom:28px;}" +
       ".leaflet-control-attribution{font-size:9px;line-height:1.2;background:rgba(15,23,42,0.72);color:#e2e8f0;max-width:140px;}" +
       ".leaflet-control-attribution a{color:#93c5fd;}" +
@@ -218,7 +230,6 @@ function ViewReporter({
 }) {
   const map = useMap();
   const lastReported = useRef<MapRegionView | null>(null);
-  const reportTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const gestureEndTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     useEffect(() => {
     let disposed = false;
@@ -275,31 +286,41 @@ function ViewReporter({
       onViewChange(next);
       scheduleGestureEnd();
     };
-    const reportSoon = () => {
-      if (reportTimer.current) clearTimeout(reportTimer.current);
-      reportTimer.current = setTimeout(() => {
-        reportTimer.current = null;
-        reportNow();
-      }, 80);
-    };
     map.on("movestart", start);
     map.on("zoomstart", start);
-    map.on("zoom", reportSoon);
-    map.on("move", reportSoon);
+    // zoom/move would rebuild the React polygons and cancel Leaflet's CSS
+    // zoom transform, so the heat appeared to sit still until the gesture ended.
     map.on("zoomend", reportNow);
     map.on("moveend", reportNow);
     return () => {
       disposed = true;
-      if (reportTimer.current) clearTimeout(reportTimer.current);
       if (gestureEndTimer.current) clearTimeout(gestureEndTimer.current);
       map.off("movestart", start);
       map.off("zoomstart", start);
-      map.off("zoom", reportSoon);
-      map.off("move", reportSoon);
       map.off("zoomend", reportNow);
       map.off("moveend", reportNow);
     };
   }, [map, onViewChange, onGestureStateChange]);
+  return null;
+}
+
+function JapanFrameLock() {
+  const map = useMap();
+  useEffect(() => {
+    map.invalidateSize({ animate: false });
+    const fit = L.latLngBounds([
+      [JAPAN_MAIN_ISLANDS.minLat, JAPAN_MAIN_ISLANDS.minLng],
+      [JAPAN_MAIN_ISLANDS.maxLat, JAPAN_MAIN_ISLANDS.maxLng],
+    ]);
+    map.setMinZoom(1);
+    const fitZoom = map.getBoundsZoom(fit, false);
+    // Do not raise this to the zoom where the pan bounds cover a tall phone.
+    // That floor crops Japan. Two steps out shows more ocean; the mask hides
+    // other countries, and maxBounds stops a pan when the view is smaller.
+    map.setMinZoom(minZoomBelowJapanFit(fitZoom));
+    map.setMaxBounds(L.latLngBounds(japanMaxBounds()));
+    map.options.maxBoundsViscosity = 1;
+  }, [map]);
   return null;
 }
 
@@ -398,7 +419,8 @@ function AreaNameLabels({
       );
     };
     update();
-    map.on("zoom", update);
+    // `zoom` fires on every pinch frame. Repositioning markers then cancels
+    // the transform that is carrying them with the tiles.
     map.on("moveend", update);
     map.on("zoomend", update);
     map.on("resize", update);
@@ -410,7 +432,6 @@ function AreaNameLabels({
       if (timer) clearTimeout(timer);
       clearInterval(poll);
       clearTimeout(stopPoll);
-      map.off("zoom", update);
       map.off("moveend", update);
       map.off("zoomend", update);
       map.off("resize", update);
@@ -500,6 +521,13 @@ export default function ReportMap({
     : geometryLodForHeatLayer(heatDisplayLayer);
   // Leaflet re-simplifies paths when smoothFactor > 0, so coasts jump on every zoom frame.
   const pathSmoothFactor = 0;
+  const landMask = useMemo(
+    () =>
+      japanLandMaskLeafletRings().map((ring) =>
+        ring.map((point) => [point.latitude, point.longitude] as [number, number]),
+      ),
+    [],
+  );
 
   const heatPolygonParts = useMemo(
     () => buildHeatPolygonParts(heatCells, landAndHeatLod),
@@ -562,6 +590,8 @@ export default function ReportMap({
         style={{ height: "100%", width: "100%", backgroundColor: WEB_MAP_BACKGROUND }}
         attributionControl
         zoomControl={false}
+        maxBounds={japanMaxBounds()}
+        maxBoundsViscosity={1}
         fadeAnimation
         zoomAnimation
         whenReady={() => {
@@ -569,6 +599,18 @@ export default function ReportMap({
         }}
       >
         <TileLayer url={BASEMAP_TILE_URL} attribution={BASEMAP_ATTRIBUTION} maxZoom={19} />
+        <Polygon
+          positions={landMask}
+          pathOptions={{
+            color: "transparent",
+            fillColor: OUTSIDE_MASK_COLOR,
+            fillOpacity: OUTSIDE_MASK_FILL_OPACITY,
+            fillRule: "evenodd",
+            weight: 0,
+          }}
+          interactive={false}
+        />
+        <JapanFrameLock />
         <MapInvalidateOnResize />
         <WebMapWheelZoom />
         <ZoomController zoomCommand={zoomCommand} />

@@ -547,20 +547,6 @@ const LANDING_MAP_SCRIPT = `<script>
             el.style.fillOpacity = "0.55";
           }
         });
-        var used = {};
-        Object.keys(counts).forEach(function (id) {
-          var count = counts[id] || 0;
-          for (var i = 0; i < legend.length; i++) {
-            if (legend[i].max == null || count <= legend[i].max) { used[String(legend[i].max == null ? "" : legend[i].max)] = true; break; }
-          }
-        });
-        paths.forEach(function (el) {
-          if (!counts[el.getAttribute("data-macro")]) used["0"] = true;
-        });
-        if (!Object.keys(used).length) used["0"] = true;
-        document.querySelectorAll(".heat-legend span").forEach(function (chip) {
-          chip.style.display = used[chip.getAttribute("data-max") || ""] ? "" : "none";
-        });
         if (countEl) countEl.textContent = String(total);
       })
       .catch(function () {

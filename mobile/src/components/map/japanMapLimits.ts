@@ -1,4 +1,6 @@
 import type { MapRegionView } from "./types";
+import { macroFillRings } from "../../regions/boundaries/prefectureDisplay";
+import { MACRO_REGIONS } from "../../regions/macroRegions";
 
 /** Geographic extent of Japan (main islands + Okinawa). */
 export const JAPAN_GEO_BOUNDS = {
@@ -47,8 +49,8 @@ export const JAPAN_NATIONAL_VIEW: MapRegionView = {
   longitudeDelta: MAIN_LNG_SPAN * 1.08,
 };
 
-export const OUTSIDE_MASK_COLOR = "#b7c9d6";
-export const OUTSIDE_MASK_FILL_OPACITY = 0;
+export const OUTSIDE_MASK_COLOR = "#0b1220";
+export const OUTSIDE_MASK_FILL_OPACITY = 1;
 
 export interface MapCoordinate {
   latitude: number;
@@ -152,6 +154,21 @@ export function outsideJapanMaskLeafletRings(): MapCoordinate[][] {
   const outer = boxRing(-85, -180, 85, 180);
   const hole = boxRing(minLat, minLng, maxLat, maxLng).reverse();
   return [outer, hole];
+}
+
+/**
+ * World fill with a hole for every Japanese coastline, including Okinawa.
+ * Other countries' tiles stay covered. Japan's land stays open so streets show.
+ */
+export function japanLandMaskLeafletRings(): MapCoordinate[][] {
+  const outer = boxRing(-85, -180, 85, 180);
+  const holes: MapCoordinate[][] = [];
+  for (const region of MACRO_REGIONS) {
+    for (const ring of macroFillRings(region.code)) {
+      if (ring.length >= 3) holes.push([...ring].reverse());
+    }
+  }
+  return [outer, ...holes];
 }
 
 /** Leaflet / Google Maps min zoom for the national Japan frame. */

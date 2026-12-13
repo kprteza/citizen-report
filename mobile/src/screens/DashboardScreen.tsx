@@ -19,6 +19,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
 import ReportMap from "../components/map/ReportMap";
+import { HeatLegend } from "../../../packages/map/src/HeatLegend";
 import { useHeatOverlayTransition } from "../hooks/useHeatOverlayTransition";
 import { mapLog } from "../components/map/mapDebug";
 import type {
@@ -632,24 +633,15 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
   const mapShowPins = useDeferredValue(showPins);
 
   const showHeatLabels = false;
-  const legendRanges = ["0", "1–10", "11–100", "101–1k", "1k–10k", "10k+"];
-  const legendIndexes = useMemo(() => {
-    const present = new Set<number>();
-    const source = heatOverlay.overlayCells.length
-      ? heatOverlay.overlayCells
-      : heatState.cells;
-    for (const cell of source) {
-      const count = cell.count;
-      const index =
-        count <= 0 ? 0 : count <= 10 ? 1 : count <= 100 ? 2 : count <= 1000 ? 3 : count <= 10000 ? 4 : 5;
-      present.add(index);
-    }
-    if (present.size === 0) present.add(0);
-    return [...present].sort((a, b) => a - b);
-  }, [heatOverlay.overlayCells, heatState.cells]);
-  const okinawaCell = heatOverlay.overlayCells.find(
-    (cell) => cell.layer === "macro" && cell.id === "okinawa",
-  );
+  const [touchUi, setTouchUi] = useState(Platform.OS !== "web");
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof window === "undefined") return;
+    const media = window.matchMedia("(pointer: coarse)");
+    const apply = () => setTouchUi(media.matches);
+    apply();
+    media.addEventListener("change", apply);
+    return () => media.removeEventListener("change", apply);
+  }, []);
   const heatMode = showPins ? "pins" : heatOverlay.overlayLayer;
 
   useEffect(() => {
@@ -788,29 +780,6 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
             style={styles.scopeRow}
             contentContainerStyle={styles.scopeRowContent}
           >
-            <ScopeTab
-              label={t("dashboard.national")}
-              active={scope === "national"}
-              onPress={() => setScope("national")}
-              styles={styles}
-            />
-            {regions.map((r) => (
-              <ScopeTab
-                key={r.id}
-                label={savedRegionLabel(r, locale)}
-                active={scope === r.id}
-                onPress={() => setScope(r.id)}
-                styles={styles}
-              />
-            ))}
-          </ScrollView>
-
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.scopeRow}
-            contentContainerStyle={styles.scopeRowContent}
-          >
             {TIME_RANGES.map((range) => (
               <ScopeTab
                 key={range}
@@ -832,20 +801,24 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
             { opacity: chromeOpacity },
           ]}
         >
-          <TouchableOpacity
-            style={styles.recenterBtn}
-            accessibilityLabel={t("dashboard.zoomIn")}
-            onPress={() => handleZoom(1)}
-          >
-            <Ionicons name="add" size={22} color={theme.colors.text} />
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.recenterBtn}
-            accessibilityLabel={t("dashboard.zoomOut")}
-            onPress={() => handleZoom(-1)}
-          >
-            <Ionicons name="remove" size={22} color={theme.colors.text} />
-          </TouchableOpacity>
+          {touchUi ? null : (
+            <>
+              <TouchableOpacity
+                style={styles.recenterBtn}
+                accessibilityLabel={t("dashboard.zoomIn")}
+                onPress={() => handleZoom(1)}
+              >
+                <Ionicons name="add" size={22} color={theme.colors.text} />
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.recenterBtn}
+                accessibilityLabel={t("dashboard.zoomOut")}
+                onPress={() => handleZoom(-1)}
+              >
+                <Ionicons name="remove" size={22} color={theme.colors.text} />
+              </TouchableOpacity>
+            </>
+          )}
           <TouchableOpacity
             style={styles.recenterBtn}
             accessibilityLabel={t("dashboard.myLocation")}
@@ -880,20 +853,6 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
           />
         ) : null}
 
-        {displayHeatLayer === "macro" && okinawaCell && !showPins ? (
-          <View
-            pointerEvents="none"
-            style={[
-              styles.okinawaInset,
-              (showFloatingBottomCard || showMarkerSheet || pickedCell) && styles.okinawaRaised,
-            ]}
-          >
-            <View style={[styles.legendSwatch, { backgroundColor: okinawaCell.color }]} />
-            <Text style={styles.legendText}>{areaName("macro", "okinawa", locale)}</Text>
-          </View>
-        ) : null}
-
-        {!showPins ? (
         <View
           pointerEvents="none"
           style={[
@@ -901,18 +860,12 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
             (showFloatingBottomCard || showMarkerSheet || pickedCell) && styles.legendRaised,
           ]}
         >
-          {legendIndexes.map((index) => {
-            const bucket = DENSITY_BUCKETS[index];
-            if (!bucket) return null;
-            return (
-              <View key={bucket.label} style={styles.legendItem}>
-                <View style={[styles.legendSwatch, { backgroundColor: bucket.color }]} />
-                <Text style={styles.legendText}>{legendRanges[index]}</Text>
-              </View>
-            );
-          })}
+          <HeatLegend
+            textColor={theme.colors.text}
+            backgroundColor={mode === "dark" ? "rgba(15, 23, 42, 0.86)" : "rgba(255, 255, 255, 0.92)"}
+            borderColor={mode === "dark" ? "rgba(148, 163, 184, 0.22)" : "rgba(15, 23, 42, 0.12)"}
+          />
         </View>
-        ) : null}
 
         {pickedCell && !showMarkerSheet ? (
           <View style={styles.floatingCard}>
