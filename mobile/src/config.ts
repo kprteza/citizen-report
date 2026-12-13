@@ -23,9 +23,12 @@ export function resolveApiBaseUrl(
   hostname: string | undefined = pageHostname(),
 ): string {
   const raw = e.EXPO_PUBLIC_API_BASE_URL;
-  if (raw != null && raw !== "" && raw !== "same-origin") return raw.replace(/\/$/, "");
-  if (e.EXPO_PUBLIC_SITE_DASHBOARD === "1" || raw === "same-origin") return "";
+  if (raw === "same-origin") return "";
+  if (raw != null && raw !== "") return raw.replace(/\/$/, "");
+  if (e.EXPO_PUBLIC_SITE_DASHBOARD === "1") return "";
   if (hostname && hostname !== "localhost" && hostname !== "127.0.0.1") return "";
+  // Native Expo has no page hostname. Talk to the public site, not the laptop.
+  if (!hostname) return "https://citizen-report-japan.com";
   return "http://localhost:4000";
 }
 

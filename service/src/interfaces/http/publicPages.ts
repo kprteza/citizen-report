@@ -1,7 +1,12 @@
 import type { Request, Response } from "express";
 import { readApkReleaseManifest } from "./appReleases.js";
 import { HEAT_LEGEND } from "../../domain/heatLegend.js";
-import { LANDING_MAP_VIEWBOX, LANDING_REGIONS } from "./landingRegionGeometry.js";
+import {
+  LANDING_MAP_HEIGHT,
+  LANDING_MAP_VIEWBOX,
+  LANDING_MAP_WIDTH,
+  LANDING_REGIONS,
+} from "./landingRegionGeometry.js";
 
 type SiteLang = "ja" | "en";
 
@@ -590,7 +595,7 @@ export function homePage(req: Request, res: Response): void {
 </section>
 <aside class="map-preview">
   <a href="/dashboard/">
-    <svg id="landing-heat" viewBox="${LANDING_MAP_VIEWBOX}" role="img" aria-label="Japan heat map"></svg>
+    <svg id="landing-heat" viewBox="${LANDING_MAP_VIEWBOX}" width="${LANDING_MAP_WIDTH}" height="${LANDING_MAP_HEIGHT}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Japan heat map"></svg>
   </a>
   <div class="map-ranges" role="group" aria-label="Time range">
     <button type="button" data-range="24h"><span class="i18n-en">24 hours</span><span class="i18n-ja">24時間</span></button>
