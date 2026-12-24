@@ -32,11 +32,10 @@ export const WEB_MAP_BACKGROUND = "#0f172a";
 export const WEB_JAPAN_LAND_FILL = "#1e293b";
 
 /**
- * Street tiles, drawn dark. Carto's dark_all tiles now return an API-key
- * watermark, so these Esri streets are inverted on each tile image.
- * The filter must not sit on `.leaflet-tile-pane`: that pane is what Leaflet
- * transforms during a pinch, and filtering it shifts the tiles off the heat.
+ * Street tiles, only at municipality / pin zoom. The national frame is the
+ * local dark sea and Japan polygons — no raster wait, no "JAPAN" label.
  */
-export const BASEMAP_TILE_URL =
-  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}";
-export const BASEMAP_ATTRIBUTION = "Tiles © Esri";
+export {
+  STREET_TILE_URL as BASEMAP_TILE_URL,
+  STREET_TILE_ATTRIBUTION as BASEMAP_ATTRIBUTION,
+} from "../../../../packages/map/src/basemap";

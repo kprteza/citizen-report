@@ -1,8 +1,11 @@
-import { test } from "node:test";
+import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import { JAPAN_NATIONAL_VIEW } from "./japanMapLimits";
 import { borderLevelForHeatLayer, borderLinesForLevel, macroBorderLines } from "./levelBorders";
+import { loadMunicipalitiesForPrefectures } from "../../regions/boundaries";
 import { prefectureBorderLineRings } from "../../regions/boundaries/prefectureDisplay";
+
+before(() => loadMunicipalitiesForPrefectures(["tokyo"]));
 
 function vertices(lines: { length: number }[]): number {
   return lines.reduce((n, line) => n + line.length, 0);

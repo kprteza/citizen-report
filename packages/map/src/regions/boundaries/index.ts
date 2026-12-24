@@ -4,12 +4,21 @@ import { JAPAN_PREFECTURES } from "../catalog";
 import { getMacroRegion, MACRO_REGIONS } from "../macroRegions";
 import { shapeToCoordinates, toMapRing } from "./types";
 import prefectureData from "./prefectures.generated.json";
-import municipalityData from "./municipalities.generated.json";
 import municipalitiesByPrefectureData from "./municipalities-by-prefecture.generated.json";
+import { getLoadedMunicipalityBoundary, municipalityPrefectureLoaded } from "./municipalityLoad";
+
+export {
+  loadAllMunicipalityBoundaries,
+  loadMunicipalitiesForPrefectures,
+  municipalityPrefectureLoaded,
+  subscribeMunicipalityBoundaries,
+} from "./municipalityLoad";
 
 const prefectures = prefectureData as unknown as Record<string, BoundaryShape>;
-const municipalities = municipalityData as unknown as Record<string, BoundaryShape>;
-const municipalitiesByPrefecture = municipalitiesByPrefectureData as unknown as Record<string, string[]>;
+const municipalitiesByPrefecture = municipalitiesByPrefectureData as unknown as Record<
+  string,
+  string[]
+>;
 
 const prefCodesInViewCache = new Map<string, string[]>();
 const muniCodesInViewCache = new Map<string, string[]>();
@@ -19,7 +28,7 @@ export function getPrefectureBoundary(code: string): BoundaryShape | undefined {
 }
 
 export function getMunicipalityBoundary(lgCode: string): BoundaryShape | undefined {
-  return municipalities[lgCode];
+  return getLoadedMunicipalityBoundary(lgCode);
 }
 
 /** One polygon part of a macro region (prefecture outline, shared fill color at render). */
@@ -72,15 +81,18 @@ function pointInCompactRing(latitude: number, longitude: number, ring: CompactRi
     const [yi, xi] = ring[i]!;
     const [yj, xj] = ring[j]!;
     const intersect =
-      yi > latitude !== yj > latitude &&
-      longitude < ((xj - xi) * (latitude - yi)) / (yj - yi) + xi;
+      yi > latitude !== yj > latitude && longitude < ((xj - xi) * (latitude - yi)) / (yj - yi) + xi;
     if (intersect) inside = !inside;
   }
   return inside;
 }
 
 /** True when a coordinate lies inside a boundary polygon (outer ring minus holes). */
-export function pointInBoundary(shape: BoundaryShape, latitude: number, longitude: number): boolean {
+export function pointInBoundary(
+  shape: BoundaryShape,
+  latitude: number,
+  longitude: number,
+): boolean {
   const [minLat, minLng, maxLat, maxLng] = shape.bbox;
   if (latitude < minLat || latitude > maxLat || longitude < minLng || longitude > maxLng) {
     return false;
@@ -104,12 +116,10 @@ export function prefectureCodeForPoint(point: MapCoordinate): string | undefined
 /** Municipality lgCode whose polygon contains the point — same units as the region picker. */
 export function municipalityCodeForPoint(point: MapCoordinate): string | undefined {
   const prefCode = prefectureCodeForPoint(point);
-  const candidates = prefCode
-    ? (municipalitiesByPrefecture[prefCode] ?? [])
-    : Object.keys(municipalities);
+  const candidates = prefCode ? (municipalitiesByPrefecture[prefCode] ?? []) : [];
 
   for (const lgCode of candidates) {
-    const shape = municipalities[lgCode];
+    const shape = getLoadedMunicipalityBoundary(lgCode);
     if (shape && pointInBoundary(shape, point.latitude, point.longitude)) {
       return lgCode;
     }
@@ -184,8 +194,14 @@ export function mapViewForHeatCell(cell: {
     const lngs = coords.map((p) => p.longitude);
     const latitude = (Math.min(...lats) + Math.max(...lats)) / 2;
     const longitude = (Math.min(...lngs) + Math.max(...lngs)) / 2;
-    const latitudeDelta = Math.min(5.2, Math.max(2.4, (Math.max(...lats) - Math.min(...lats)) * 1.45 + 0.9));
-    const longitudeDelta = Math.min(5.2, Math.max(2.4, (Math.max(...lngs) - Math.min(...lngs)) * 1.45 + 0.9));
+    const latitudeDelta = Math.min(
+      5.2,
+      Math.max(2.4, (Math.max(...lats) - Math.min(...lats)) * 1.45 + 0.9),
+    );
+    const longitudeDelta = Math.min(
+      5.2,
+      Math.max(2.4, (Math.max(...lngs) - Math.min(...lngs)) * 1.45 + 0.9),
+    );
     return { latitude, longitude, latitudeDelta, longitudeDelta };
   }
 
@@ -240,13 +256,15 @@ export function prefectureCodesInView(view: MapRegionView): string[] {
 
 /** Municipality lgCodes whose boundary overlaps the current map viewport. */
 export function municipalityCodesInView(view: MapRegionView): string[] {
-  const key = `m:${viewCacheKey(view)}`;
+  const prefs = prefectureCodesInView(view);
+  const loadedMark = prefs.map((code) => (municipalityPrefectureLoaded(code) ? "1" : "0")).join("");
+  const key = `m:${viewCacheKey(view)}:${loadedMark}`;
   const cached = muniCodesInViewCache.get(key);
   if (cached) return cached;
   const codes: string[] = [];
-  for (const prefCode of prefectureCodesInView(view)) {
+  for (const prefCode of prefs) {
     for (const lgCode of municipalitiesByPrefecture[prefCode] ?? []) {
-      const boundary = municipalities[lgCode];
+      const boundary = getLoadedMunicipalityBoundary(lgCode);
       if (boundary && bboxIntersectsView(boundary.bbox, view)) codes.push(lgCode);
     }
   }
@@ -259,4 +277,7 @@ export function municipalityCodesInView(view: MapRegionView): string[] {
 }
 
 export const PREFECTURE_BOUNDARY_COUNT = Object.keys(prefectures).length;
-export const MUNICIPALITY_BOUNDARY_COUNT = Object.keys(municipalities).length;
+export const MUNICIPALITY_BOUNDARY_COUNT = Object.values(municipalitiesByPrefecture).reduce(
+  (n, codes) => n + codes.length,
+  0,
+);

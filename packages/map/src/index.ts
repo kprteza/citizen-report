@@ -33,9 +33,14 @@ export { HEAT_FILL_OPACITY, heatCellFillColor, heatOverlayOpacity } from "./heat
 export { areaLabelsForView, areaName } from "./areaLabels";
 export type { AreaLabel } from "./areaLabels";
 export type { MapRegionView } from "./mapView";
+export { STREET_TILE_ATTRIBUTION, STREET_TILE_URL, streetTilesEnabled } from "./basemap";
 export {
   DARK_TILE_IMAGE_FILTER,
   LEAFLET_PINCH_CSS,
   PINCH_LOCK_BODY,
   installLeafletPinchLock,
 } from "./pinchLock";
+export {
+  loadMunicipalitiesForPrefectures,
+  loadAllMunicipalityBoundaries,
+} from "./regions/boundaries";

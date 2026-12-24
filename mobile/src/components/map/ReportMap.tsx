@@ -1,13 +1,24 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type Ref } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+  type Ref,
+} from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import WebView, { type WebViewMessageEvent, type WebViewProps } from "react-native-webview";
 
-const NativeWebView = WebView as unknown as ComponentType<
-  WebViewProps & { ref?: Ref<WebView> }
->;
+const NativeWebView = WebView as unknown as ComponentType<WebViewProps & { ref?: Ref<WebView> }>;
 import { clusterMarkers } from "../../domain/mapClustering";
-import { macroLabelCoordinate } from "../../regions/boundaries";
+import {
+  loadMunicipalitiesForPrefectures,
+  macroLabelCoordinate,
+  prefectureCodesInView,
+  subscribeMunicipalityBoundaries,
+} from "../../regions/boundaries";
 import { areaLabelsForView } from "./areaLabels";
 import { heatCellFillColor, heatOverlayOpacity } from "./heatFillStyle";
 import { buildHeatPolygonParts } from "./heatMapPolygons";
@@ -27,14 +38,23 @@ import {
   resolveHeatDisplayLayer,
   simplifyRing,
 } from "./mapBorderRender";
-import { BASEMAP_ATTRIBUTION, BASEMAP_TILE_URL, WEB_MAP_BACKGROUND } from "./minimalMapStyle";
+import { WEB_MAP_BACKGROUND } from "./minimalMapStyle";
 import {
   japanFillZoomSource,
   LEAFLET_PINCH_CSS,
   PINCH_LOCK_BODY,
+  STREET_TILE_ATTRIBUTION,
+  STREET_TILE_URL,
+  streetTilesEnabled,
 } from "../../../../packages/map/src/index";
 import type { MapCoordinate } from "./japanMapLimits";
-import { zoomForDelta, type HeatCellView, type MapMarker, type MapRegionView, type ReportMapProps } from "./types";
+import {
+  zoomForDelta,
+  type HeatCellView,
+  type MapMarker,
+  type MapRegionView,
+  type ReportMapProps,
+} from "./types";
 
 function bridgeEpsilon(_layer: string): number {
   // The bundled rings are already the resolution we want. Simplifying again
@@ -167,13 +187,7 @@ const LEAFLET_HTML = `<!doctype html>
 
   var renderer = L.svg({ padding: 0.5 });
 
-  var tileLayer = L.tileLayer(${JSON.stringify(BASEMAP_TILE_URL)}, {
-    maxZoom: 19,
-    opacity: 1,
-    attribution: ${JSON.stringify(BASEMAP_ATTRIBUTION)}
-  });
-  tileLayer.addTo(map);
-  tileLayer.bringToBack();
+  var streetLayer = null;
 
   var baseGroup = L.layerGroup().addTo(map);
   var borderGroup = L.layerGroup().addTo(map);
@@ -408,6 +422,21 @@ const LEAFLET_HTML = `<!doctype html>
       map.flyTo(map.getCenter(), next, { duration: 0.28, easeLinearity: 0.25 });
     },
 
+    setStreetTiles: function(on) {
+      if (on && !streetLayer) {
+        streetLayer = L.tileLayer(${JSON.stringify(STREET_TILE_URL)}, {
+          maxZoom: 19,
+          opacity: 1,
+          attribution: ${JSON.stringify(STREET_TILE_ATTRIBUTION)}
+        });
+        streetLayer.addTo(map);
+        streetLayer.bringToBack();
+      } else if (!on && streetLayer) {
+        map.removeLayer(streetLayer);
+        streetLayer = null;
+      }
+    },
+
     setUser: function(lat, lng) {
       userGroup.clearLayers();
       if (typeof lat !== "number" || typeof lng !== "number") return;
@@ -522,10 +551,13 @@ export default function ReportMap({
     () => (showPins ? "pins" : (heatTier ?? resolveHeatDisplayLayer(showPins, heatCells))),
     [showPins, heatTier, heatCells],
   );
-  const geometryLod = useMemo(
-    () => geometryLodForHeatLayer(heatDisplayLayer),
-    [heatDisplayLayer],
-  );
+  const [muniGen, setMuniGen] = useState(0);
+  useEffect(() => subscribeMunicipalityBoundaries(() => setMuniGen((n) => n + 1)), []);
+  useEffect(() => {
+    if (heatDisplayLayer === "macro") return;
+    void loadMunicipalitiesForPrefectures(prefectureCodesInView(_lodView ?? view));
+  }, [_lodView, view, heatDisplayLayer]);
+  const geometryLod = useMemo(() => geometryLodForHeatLayer(heatDisplayLayer), [heatDisplayLayer]);
 
   const heatCellMap = useMemo(() => {
     const map = new Map<string, HeatCellView>();
@@ -619,6 +651,7 @@ export default function ReportMap({
     showHeatLabels,
     markers,
     selectedMarkerId,
+    muniGen,
   ]);
 
   const inject = useCallback((script: string) => {
@@ -635,9 +668,17 @@ export default function ReportMap({
 
   useEffect(() => {
     if (!ready) return;
-    inject(`window.__CR_MAP && window.__CR_MAP.setBase(${JSON.stringify({ outsideMask: landMask })})`);
+    inject(
+      `window.__CR_MAP && window.__CR_MAP.setBase(${JSON.stringify({ outsideMask: landMask })})`,
+    );
     inject(`window.__CR_MAP && window.__CR_MAP.setBorders({lines:[]})`);
   }, [ready, landMask, inject]);
+
+  useEffect(() => {
+    if (!ready) return;
+    const on = streetTilesEnabled(heatDisplayLayer) || showPins;
+    inject(`window.__CR_MAP && window.__CR_MAP.setStreetTiles(${on ? "true" : "false"})`);
+  }, [ready, heatDisplayLayer, showPins, inject]);
 
   const placeLabels = useMemo(
     () =>

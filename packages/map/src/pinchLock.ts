@@ -6,15 +6,15 @@
  * slide the viewport off the painted area.
  */
 
-/** Invert street tiles without filtering the pane that carries the zoom transform. */
-export const DARK_TILE_IMAGE_FILTER =
-  "invert(1) hue-rotate(180deg) brightness(0.88) contrast(0.92)";
+/** Street tiles are already a dark canvas; do not invert the pane Leaflet transforms. */
+export const DARK_TILE_IMAGE_FILTER = "none";
 
 export const LEAFLET_PINCH_CSS =
   ".leaflet-container{background:#0b1220 !important;}" +
   ".leaflet-container:not(.cr-ready){opacity:0 !important;}" +
   ".leaflet-tile-pane{filter:none !important;}" +
-  `.leaflet-tile-pane img.leaflet-tile{filter:${DARK_TILE_IMAGE_FILTER};}` +
+  ".leaflet-tile-pane img.leaflet-tile{filter:none;}" +
+  ".cr-lock-tile{background:transparent;}" +
   ".leaflet-zoom-animated{transform-origin:0 0 !important;-webkit-transform-origin:0 0 !important;}" +
   ".leaflet-zoom-anim .leaflet-zoom-animated{transition:none !important;}";
 
@@ -38,6 +38,18 @@ export const PINCH_LOCK_BODY = `
   if (!L.Map || !L.Map.addInitHook) return;
   L.Map.addInitHook(function () {
     var map = this;
+    if (L.GridLayer) {
+      var LockGrid = L.GridLayer.extend({
+        createTile: function () { return L.DomUtil.create("div", "cr-lock-tile"); }
+      });
+      map.addLayer(new LockGrid({
+        pane: "tilePane",
+        opacity: 1,
+        className: "cr-lock-grid",
+        updateWhenIdle: true,
+        keepBuffer: 0
+      }));
+    }
     var canvas = document.createElement("canvas");
     canvas.setAttribute("data-cr-lock", "1");
     canvas.style.position = "absolute";
@@ -57,7 +69,9 @@ export const PINCH_LOCK_BODY = `
     function tileLevel() {
       var found = null;
       map.eachLayer(function (layer) {
-        if (layer._level && layer._level.el && layer._url) found = layer._level;
+        if (!layer._level || !layer._level.el) return;
+        if (layer._url) found = layer._level;
+        else if (!found) found = layer._level;
       });
       return found;
     }
@@ -132,14 +146,6 @@ export const PINCH_LOCK_BODY = `
 
     function maybeReveal() {
       if (!masked || !canvas.parentNode || canvas.getAttribute("data-cr-drawn") !== "1") return;
-      var pane = map.getPane("tilePane");
-      if (!pane) return;
-      var imgs = pane.querySelectorAll("img.leaflet-tile");
-      var loaded = false;
-      for (var i = 0; i < imgs.length; i++) {
-        if (imgs[i].complete && imgs[i].naturalWidth > 0) { loaded = true; break; }
-      }
-      if (!loaded) return;
       map.getContainer().classList.add("cr-ready");
     }
 

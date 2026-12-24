@@ -72,7 +72,7 @@ test("installing the pinch lock twice does not wrap the transform twice", () => 
 
 test("the tile filter is not on the pane leaflet transforms", () => {
   assert.match(LEAFLET_PINCH_CSS, /leaflet-tile-pane\{filter:none/);
-  assert.match(LEAFLET_PINCH_CSS, /img\.leaflet-tile\{filter:invert/);
+  assert.match(LEAFLET_PINCH_CSS, /img\.leaflet-tile\{filter:none/);
   assert.match(LEAFLET_PINCH_CSS, /transition:none/);
   assert.match(LEAFLET_PINCH_CSS, /cr-ready/);
 });
@@ -83,4 +83,7 @@ test("the lock paints onto the tile container and does not steal the pinch", asy
   assert.match(PINCH_LOCK_BODY, /pointerEvents = "none"/);
   assert.match(PINCH_LOCK_BODY, /destination-out/);
   assert.match(PINCH_LOCK_BODY, /coversViewport/);
+  assert.match(PINCH_LOCK_BODY, /cr-lock-grid/);
+  assert.match(PINCH_LOCK_BODY, /opacity: 1/);
+  assert.doesNotMatch(PINCH_LOCK_BODY, /naturalWidth > 0/);
 });

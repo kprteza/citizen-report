@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import {
   buildHeatCellsForView,
@@ -12,6 +12,9 @@ import {
   shouldShowPins,
   viewportAreaSqKm,
 } from "./mapDensity";
+import { loadMunicipalitiesForPrefectures } from "../regions/boundaries";
+
+before(() => loadMunicipalitiesForPrefectures(["tokyo", "saitama", "kanagawa"]));
 
 test("viewportAreaSqKm estimates area from deltas", () => {
   const area = viewportAreaSqKm({
@@ -76,10 +79,7 @@ test("buildHeatCellsForView uses macro bins at national zoom", () => {
     longitudeDelta: 16,
   };
   assert.equal(heatLayerForView(national), "macro");
-  const cells = buildHeatCellsForView(
-    [{ latitude: 35.69, longitude: 139.69 }],
-    national,
-  );
+  const cells = buildHeatCellsForView([{ latitude: 35.69, longitude: 139.69 }], national);
   assert.equal(cells.length, 9);
   const kanto = cells.find((c) => c.id === "kanto");
   assert.equal(kanto?.count, 1);
@@ -94,10 +94,7 @@ test("buildHeatCellsForView uses prefecture bins when one region fills the view"
     longitudeDelta: 1.1316,
   };
   assert.equal(heatLayerForView(regional), "prefecture");
-  const cells = buildHeatCellsForView(
-    [{ latitude: 35.69, longitude: 139.69 }],
-    regional,
-  );
+  const cells = buildHeatCellsForView([{ latitude: 35.69, longitude: 139.69 }], regional);
   assert.ok(cells.length < 47);
   assert.ok(cells.every((c) => c.layer === "prefecture"));
   const tokyo = cells.find((c) => c.id === "tokyo");
@@ -170,10 +167,7 @@ test("buildHeatCellsForView uses municipality bins when one municipality fills t
     latitudeDelta: 0.03,
     longitudeDelta: 0.03,
   };
-  const cells = buildHeatCellsForView(
-    [{ latitude: 35.69, longitude: 139.69 }],
-    regional,
-  );
+  const cells = buildHeatCellsForView([{ latitude: 35.69, longitude: 139.69 }], regional);
   const withReports = cells.filter((c) => c.count > 0);
   assert.equal(withReports.length, 1);
   assert.match(withReports[0]?.id ?? "", /^\d+$/);

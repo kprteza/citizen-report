@@ -30,6 +30,9 @@ import {
   japanFitCenter,
   japanFrameBounds,
   LEAFLET_PINCH_CSS,
+  STREET_TILE_ATTRIBUTION,
+  STREET_TILE_URL,
+  streetTilesEnabled,
 } from "../../../../packages/map/src/index";
 import {
   MAP_FLY_DURATION_SEC,
@@ -47,7 +50,11 @@ import {
   type MapRegionView,
   type ReportMapProps,
 } from "./types";
-import { BASEMAP_ATTRIBUTION, BASEMAP_TILE_URL } from "./minimalMapStyle";
+import {
+  loadMunicipalitiesForPrefectures,
+  prefectureCodesInView,
+  subscribeMunicipalityBoundaries,
+} from "../../regions/boundaries";
 
 import {
   heatPolygonStroke,
@@ -247,7 +254,7 @@ function ViewReporter({
   const map = useMap();
   const lastReported = useRef<MapRegionView | null>(null);
   const gestureEndTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-    useEffect(() => {
+  useEffect(() => {
     let disposed = false;
     const start = () => {
       if (disposed) return;
@@ -262,19 +269,23 @@ function ViewReporter({
       gestureEndTimer.current = setTimeout(() => {
         gestureEndTimer.current = null;
         if (disposed) return;
-      if (wheelZoomActive()) {
-        scheduleGestureEnd();
-        return;
-      }
-      const center = map.getCenter();
-      const bounds = map.getBounds();
-      onViewChange?.(sanitizeMapRegion(clampMapRegion({
-        latitude: center.lat,
-        longitude: center.lng,
-        latitudeDelta: bounds.getNorth() - bounds.getSouth(),
-        longitudeDelta: bounds.getEast() - bounds.getWest(),
-      })));
-      onGestureStateChange?.(false);
+        if (wheelZoomActive()) {
+          scheduleGestureEnd();
+          return;
+        }
+        const center = map.getCenter();
+        const bounds = map.getBounds();
+        onViewChange?.(
+          sanitizeMapRegion(
+            clampMapRegion({
+              latitude: center.lat,
+              longitude: center.lng,
+              latitudeDelta: bounds.getNorth() - bounds.getSouth(),
+              longitudeDelta: bounds.getEast() - bounds.getWest(),
+            }),
+          ),
+        );
+        onGestureStateChange?.(false);
       }, 300);
     };
     const reportNow = () => {
@@ -357,11 +368,7 @@ function JapanFrameLock() {
   return null;
 }
 
-function ZoomController({
-  zoomCommand,
-}: {
-  zoomCommand?: ReportMapProps["zoomCommand"];
-}) {
+function ZoomController({ zoomCommand }: { zoomCommand?: ReportMapProps["zoomCommand"] }) {
   const map = useMap();
   const lastKey = useRef<number | null>(null);
   useEffect(() => {
@@ -518,15 +525,15 @@ export default function ReportMap({
   useEffect(ensureLeafletCss, []);
   const [mapRevealed, setMapRevealed] = useState(false);
   const [mapMounted, setMapMounted] = useState(false);
-  const handleHostLayout = useCallback((e: { nativeEvent: { layout: { width: number; height: number } } }) => {
-    const { width, height } = e.nativeEvent.layout;
-    if (width > 0 && height > 0) setMapMounted(true);
-  }, []);
-  /** Native map uses `initialRegion` + gestures; web must not pin center/zoom to {@link recenterView} (scope camera). */
-  const displayView = useMemo(
-    () => sanitizeMapRegion(clampMapRegion(view)),
-    [view],
+  const handleHostLayout = useCallback(
+    (e: { nativeEvent: { layout: { width: number; height: number } } }) => {
+      const { width, height } = e.nativeEvent.layout;
+      if (width > 0 && height > 0) setMapMounted(true);
+    },
+    [],
   );
+  /** Native map uses `initialRegion` + gestures; web must not pin center/zoom to {@link recenterView} (scope camera). */
+  const displayView = useMemo(() => sanitizeMapRegion(clampMapRegion(view)), [view]);
   const zoom = zoomForDelta(displayView.longitudeDelta);
 
   const viewRef = useRef(view);
@@ -548,6 +555,13 @@ export default function ReportMap({
     () => heatTier ?? resolveHeatDisplayLayer(showPins, heatCells),
     [heatTier, showPins, heatCells],
   );
+  const [muniGen, setMuniGen] = useState(0);
+  useEffect(() => subscribeMunicipalityBoundaries(() => setMuniGen((n) => n + 1)), []);
+  useEffect(() => {
+    if (heatDisplayLayer === "macro") return;
+    void loadMunicipalitiesForPrefectures(prefectureCodesInView(lodView ?? view));
+  }, [lodView, view, heatDisplayLayer]);
+  const showStreetTiles = streetTilesEnabled(heatDisplayLayer) || showPins;
   const borderLodView = lodView ?? view;
   const landAndHeatLod = showPins
     ? prefectureBorderDisplay(borderLodView, "pins").lod
@@ -564,16 +578,13 @@ export default function ReportMap({
 
   const heatPolygonParts = useMemo(
     () => buildHeatPolygonParts(heatCells, landAndHeatLod),
-    [heatCells, landAndHeatLod],
+    [heatCells, landAndHeatLod, muniGen],
   );
   const outgoingHeatLod = heatCrossfade
     ? geometryLodForHeatLayer(heatCrossfade.fromLayer)
     : landAndHeatLod;
   const outgoingHeatPolygonParts = useMemo(
-    () =>
-      heatCrossfade
-        ? buildHeatPolygonParts(heatCrossfade.fromCells, outgoingHeatLod)
-        : [],
+    () => (heatCrossfade ? buildHeatPolygonParts(heatCrossfade.fromCells, outgoingHeatLod) : []),
     [heatCrossfade, outgoingHeatLod],
   );
   const heatFillWeights = heatCrossfade
@@ -608,191 +619,186 @@ export default function ReportMap({
   return (
     <View style={styles.host} onLayout={handleHostLayout}>
       {mapMounted ? (
-      <MapContainer
-        ref={mapRef}
-        center={[displayView.latitude, displayView.longitude]}
-        zoom={zoom}
-        minZoom={2}
-        zoomSnap={0}
-        bounceAtZoomLimits={false}
-        zoomDelta={1}
-        wheelPxPerZoomLevel={110}
-        scrollWheelZoom
-        touchZoom
-        doubleClickZoom="center"
-        dragging
-        style={{ height: "100%", width: "100%", backgroundColor: "#0b1220" }}
-        attributionControl
-        zoomControl={false}
-        maxBoundsViscosity={1}
-        fadeAnimation={false}
-        zoomAnimation={false}
-        whenReady={() => {
-          mapRef.current?.invalidateSize({ animate: false });
-        }}
-      >
-        <TileLayer url={BASEMAP_TILE_URL} attribution={BASEMAP_ATTRIBUTION} maxZoom={19} />
-        <Polygon
-          positions={landMask}
-          pathOptions={{
-            color: "transparent",
-            fillColor: OUTSIDE_MASK_COLOR,
-            fillOpacity: OUTSIDE_MASK_FILL_OPACITY,
-            fillRule: "evenodd",
-            weight: 0,
+        <MapContainer
+          ref={mapRef}
+          center={[displayView.latitude, displayView.longitude]}
+          zoom={zoom}
+          minZoom={2}
+          zoomSnap={0}
+          bounceAtZoomLimits={false}
+          zoomDelta={1}
+          wheelPxPerZoomLevel={110}
+          scrollWheelZoom
+          touchZoom
+          doubleClickZoom="center"
+          dragging
+          style={{ height: "100%", width: "100%", backgroundColor: "#0b1220" }}
+          attributionControl
+          zoomControl={false}
+          maxBoundsViscosity={1}
+          fadeAnimation={false}
+          zoomAnimation={false}
+          whenReady={() => {
+            mapRef.current?.invalidateSize({ animate: false });
           }}
-          interactive={false}
-        />
-        <JapanFrameLock />
-        <MapInvalidateOnResize />
-        <WebMapWheelZoom />
-        <ZoomController zoomCommand={zoomCommand} />
-        <FocusController focusTarget={focusTarget} />
-        <MapClickClear onClear={() => onSelectMarker?.(null)} />
-        <AreaNameLabels layer={heatDisplayLayer} locale={locale} />
-        <ViewReporter
-          onViewChange={onViewChange}
-          onGestureStateChange={handleGesture}
-        />
-        {userLocation ? (
-          <CircleMarker
-            center={[userLocation.latitude, userLocation.longitude]}
-            radius={8}
+        >
+          {showStreetTiles ? (
+            <TileLayer url={STREET_TILE_URL} attribution={STREET_TILE_ATTRIBUTION} maxZoom={19} />
+          ) : null}
+          <Polygon
+            positions={landMask}
             pathOptions={{
-              color: "#ffffff",
-              weight: 3,
-              fillColor: "#0ea5e9",
-              fillOpacity: 1,
+              color: "transparent",
+              fillColor: OUTSIDE_MASK_COLOR,
+              fillOpacity: OUTSIDE_MASK_FILL_OPACITY,
+              fillRule: "evenodd",
+              weight: 0,
             }}
             interactive={false}
           />
-        ) : null}
-        {!showPins &&
-          heatFillWeights.outgoing > 0.02 &&
-          outgoingHeatPolygonParts.flatMap((entry) => {
-            const isLit = entry.cell.count > 0;
-            const stroke = heatPolygonStroke(entry.cell, view, isLit, heatCrossfade!.fromLayer);
-            const fill = heatCellFillColor(entry.cell, isLit, heatFillWeights.outgoing);
-            const fillOpacity = heatOverlayOpacity(entry.cell.count, heatFillWeights.outgoing);
-            return entry.rings.map((ring, ringIndex) => (
-              <Polygon
-                key={`out-${entry.cell.id}-${entry.partId}-${ringIndex}`}
-                positions={ring.map((p) => [p.latitude, p.longitude] as [number, number])}
-                pathOptions={
-                  {
-                    color: stroke.color,
-                    fillColor: fill,
-                    fillOpacity,
-                    opacity: fillOpacity > 0 ? 1 : 0.35,
-                    weight: stroke.width,
-                    smoothFactor: pathSmoothFactor,
-                    lineJoin: "round",
-                    lineCap: "round",
-                  } as L.PathOptions
-                }
-                interactive={false}
-              />
-            ));
-          })}
-        {!showPins &&
-          heatPolygonParts.flatMap((entry) => {
-            const isLit = entry.cell.count > 0;
-            const stroke = heatPolygonStroke(entry.cell, view, isLit, heatDisplayLayer);
-            const fill = heatCellFillColor(entry.cell, isLit, heatFillWeights.incoming);
-            const fillOpacity = heatOverlayOpacity(entry.cell.count, heatFillWeights.incoming);
-            return entry.rings.map((ring, ringIndex) => (
-              <Polygon
-                key={`in-${entry.cell.id}-${entry.partId}-${ringIndex}`}
-                positions={ring.map((p) => [p.latitude, p.longitude] as [number, number])}
-                pathOptions={
-                  {
-                    color: stroke.color,
-                    fillColor: fill,
-                    fillOpacity,
-                    opacity: fillOpacity > 0 ? 1 : 0.45,
-                    weight: stroke.width,
-                    smoothFactor: pathSmoothFactor,
-                    lineJoin: "round",
-                    lineCap: "round",
-                  } as L.PathOptions
-                }
-                interactive={Boolean(
-                  onSelectCell && heatFillWeights.incoming > 0.35,
-                )}
-                eventHandlers={
-                  onSelectCell && heatFillWeights.incoming > 0.35
-                    ? {
-                        click: (event) => {
-                          const original = (event as { originalEvent?: Event }).originalEvent;
-                          if (original) L.DomEvent.stopPropagation(original);
-                          onSelectCell(entry.cell);
-                        },
-                      }
-                    : undefined
-                }
-              />
-            ));
-          })}
-        {!showPins &&
-          heatFillWeights.incoming > 0.5 &&
-          labelBadges.map(({ cell, coordinate }) => (
-            <Marker
-              key={`${cell.id}-badge`}
-              position={[coordinate.latitude, coordinate.longitude]}
-              icon={badgeIcon(cell.count, cell.color)}
-              eventHandlers={
-                onSelectCell ? { click: () => onSelectCell(cell) } : undefined
-              }
+          <JapanFrameLock />
+          <MapInvalidateOnResize />
+          <WebMapWheelZoom />
+          <ZoomController zoomCommand={zoomCommand} />
+          <FocusController focusTarget={focusTarget} />
+          <MapClickClear onClear={() => onSelectMarker?.(null)} />
+          <AreaNameLabels layer={heatDisplayLayer} locale={locale} />
+          <ViewReporter onViewChange={onViewChange} onGestureStateChange={handleGesture} />
+          {userLocation ? (
+            <CircleMarker
+              center={[userLocation.latitude, userLocation.longitude]}
+              radius={8}
+              pathOptions={{
+                color: "#ffffff",
+                weight: 3,
+                fillColor: "#0ea5e9",
+                fillOpacity: 1,
+              }}
+              interactive={false}
             />
-          ))}
-        {showPins &&
-          clusteredItems.map((item) => {
-            if (item.kind === "cluster") {
-              return (
-                <Marker
-                  key={item.id}
-                  position={[item.latitude, item.longitude]}
-                  icon={clusterIcon(item.count, item.color)}
+          ) : null}
+          {!showPins &&
+            heatFillWeights.outgoing > 0.02 &&
+            outgoingHeatPolygonParts.flatMap((entry) => {
+              const isLit = entry.cell.count > 0;
+              const stroke = heatPolygonStroke(entry.cell, view, isLit, heatCrossfade!.fromLayer);
+              const fill = heatCellFillColor(entry.cell, isLit, heatFillWeights.outgoing);
+              const fillOpacity = heatOverlayOpacity(entry.cell.count, heatFillWeights.outgoing);
+              return entry.rings.map((ring, ringIndex) => (
+                <Polygon
+                  key={`out-${entry.cell.id}-${entry.partId}-${ringIndex}`}
+                  positions={ring.map((p) => [p.latitude, p.longitude] as [number, number])}
+                  pathOptions={
+                    {
+                      color: stroke.color,
+                      fillColor: fill,
+                      fillOpacity,
+                      opacity: fillOpacity > 0 ? 1 : 0.35,
+                      weight: stroke.width,
+                      smoothFactor: pathSmoothFactor,
+                      lineJoin: "round",
+                      lineCap: "round",
+                    } as L.PathOptions
+                  }
+                  interactive={false}
+                />
+              ));
+            })}
+          {!showPins &&
+            heatPolygonParts.flatMap((entry) => {
+              const isLit = entry.cell.count > 0;
+              const stroke = heatPolygonStroke(entry.cell, view, isLit, heatDisplayLayer);
+              const fill = heatCellFillColor(entry.cell, isLit, heatFillWeights.incoming);
+              const fillOpacity = heatOverlayOpacity(entry.cell.count, heatFillWeights.incoming);
+              return entry.rings.map((ring, ringIndex) => (
+                <Polygon
+                  key={`in-${entry.cell.id}-${entry.partId}-${ringIndex}`}
+                  positions={ring.map((p) => [p.latitude, p.longitude] as [number, number])}
+                  pathOptions={
+                    {
+                      color: stroke.color,
+                      fillColor: fill,
+                      fillOpacity,
+                      opacity: fillOpacity > 0 ? 1 : 0.45,
+                      weight: stroke.width,
+                      smoothFactor: pathSmoothFactor,
+                      lineJoin: "round",
+                      lineCap: "round",
+                    } as L.PathOptions
+                  }
+                  interactive={Boolean(onSelectCell && heatFillWeights.incoming > 0.35)}
                   eventHandlers={
-                    onSelectCluster
+                    onSelectCell && heatFillWeights.incoming > 0.35
+                      ? {
+                          click: (event) => {
+                            const original = (event as { originalEvent?: Event }).originalEvent;
+                            if (original) L.DomEvent.stopPropagation(original);
+                            onSelectCell(entry.cell);
+                          },
+                        }
+                      : undefined
+                  }
+                />
+              ));
+            })}
+          {!showPins &&
+            heatFillWeights.incoming > 0.5 &&
+            labelBadges.map(({ cell, coordinate }) => (
+              <Marker
+                key={`${cell.id}-badge`}
+                position={[coordinate.latitude, coordinate.longitude]}
+                icon={badgeIcon(cell.count, cell.color)}
+                eventHandlers={onSelectCell ? { click: () => onSelectCell(cell) } : undefined}
+              />
+            ))}
+          {showPins &&
+            clusteredItems.map((item) => {
+              if (item.kind === "cluster") {
+                return (
+                  <Marker
+                    key={item.id}
+                    position={[item.latitude, item.longitude]}
+                    icon={clusterIcon(item.count, item.color)}
+                    eventHandlers={
+                      onSelectCluster
+                        ? {
+                            click: (e) => {
+                              L.DomEvent.stopPropagation(e);
+                              onSelectCluster(item.expansionView);
+                            },
+                          }
+                        : undefined
+                    }
+                  />
+                );
+              }
+              const m = item.marker;
+              const selected = m.id === selectedMarkerId;
+              return (
+                <CircleMarker
+                  key={m.id}
+                  center={[m.latitude, m.longitude]}
+                  radius={selected ? 11 : 8}
+                  pathOptions={{
+                    color: "#ffffff",
+                    weight: selected ? 3 : 1.5,
+                    fillColor: m.color,
+                    fillOpacity: 0.95,
+                  }}
+                  eventHandlers={
+                    onSelectMarker
                       ? {
                           click: (e) => {
                             L.DomEvent.stopPropagation(e);
-                            onSelectCluster(item.expansionView);
+                            onSelectMarker(m);
                           },
                         }
                       : undefined
                   }
                 />
               );
-            }
-            const m = item.marker;
-            const selected = m.id === selectedMarkerId;
-            return (
-              <CircleMarker
-                key={m.id}
-                center={[m.latitude, m.longitude]}
-                radius={selected ? 11 : 8}
-                pathOptions={{
-                  color: "#ffffff",
-                  weight: selected ? 3 : 1.5,
-                  fillColor: m.color,
-                  fillOpacity: 0.95,
-                }}
-                eventHandlers={
-                  onSelectMarker
-                    ? {
-                        click: (e) => {
-                          L.DomEvent.stopPropagation(e);
-                          onSelectMarker(m);
-                        },
-                      }
-                    : undefined
-                }
-              />
-            );
-          })}
-      </MapContainer>
+            })}
+        </MapContainer>
       ) : null}
       {!mapRevealed ? <View style={styles.revealCover} pointerEvents="none" /> : null}
     </View>

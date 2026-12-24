@@ -7,7 +7,7 @@ One Japan map for the web dashboard and the Expo app. Both draw it with Leaflet.
 - `japanFillZoom(width, height)` — furthest zoom-out. Japan's main islands plus Okinawa stay at least 80% of the viewport on the larger of the width and height ratios. Fractional, recomputed on resize and rotation. The map opens at that zoom. `japanFrameBounds` is the pan limit for that frame. `maxBoundsViscosity` is 1.
 - `japanMaxBounds()` — wider pan box used by older callers: Japan, Okinawa, and a 1.5° margin.
 - `OUTSIDE_JAPAN_COLOR` — dark sea `#0b1220`.
-- `installLeafletPinchLock` — paints the mask, heat fills, and area names onto one canvas inside the active tile container, so a pinch or wheel zoom scales them with the tiles. The map stays hidden until that canvas has punched Japan out of the mask and a tile has loaded.
+- `installLeafletPinchLock` — paints the mask, heat fills, and area names onto one canvas inside the active tile container, so a pinch or wheel zoom scales them with the tiles. The map stays hidden until that canvas has punched Japan out of the mask. Street tiles load only at municipality / pin zoom.
 - `nextHeatLayer` / `nextPinMode` — 50% coverage to enter a finer tier, 45% to leave it.
 - `viewportCoverage`, `DENSITY_BUCKETS`, `heatFillStyle`, `areaLabelsForView` — coverage, palette, and label placement.
 - `regions/` — prefecture and municipality outlines, the city catalog, and macro regions.

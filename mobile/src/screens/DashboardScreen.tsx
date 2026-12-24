@@ -1,11 +1,4 @@
-import {
-  useCallback,
-  useDeferredValue,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
   Linking,
@@ -49,12 +42,7 @@ import {
   viewportAreaSqKm,
 } from "../domain/mapDensity";
 import { areaName } from "../components/map/areaLabels";
-import {
-  bboxContains,
-  bboxOfView,
-  paddedBboxOfView,
-  type Bbox,
-} from "../domain/mapViewportCache";
+import { bboxContains, bboxOfView, paddedBboxOfView, type Bbox } from "../domain/mapViewportCache";
 import { hasPannedFromScope } from "../domain/mapBreadcrumb";
 import { ReportDetailSheet } from "../components/map/ReportDetailSheet";
 import { MAP_ZOOM_BUTTON_DELTA } from "../components/map/types";
@@ -65,11 +53,19 @@ import { formatView } from "../components/map/mapDebug";
 import { useIssueTypes } from "../domain/IssueTypesProvider";
 import { issueTypeDef, issueTypeLabel } from "../domain/issueTypes";
 import { JAPAN_NATIONAL } from "../regions/catalog";
-import { clampMapRegion, JAPAN_GEO_BOUNDS, mapRegionsEqual, sanitizeMapRegion } from "../components/map/japanMapLimits";
+import {
+  clampMapRegion,
+  JAPAN_GEO_BOUNDS,
+  mapRegionsEqual,
+  sanitizeMapRegion,
+} from "../components/map/japanMapLimits";
 import {
   fitCoordinatesForMunicipality,
+  loadMunicipalitiesForPrefectures,
   mapViewForHeatCell,
   mapViewForMunicipality,
+  prefectureCodesInView,
+  subscribeMunicipalityBoundaries,
 } from "../regions/boundaries";
 import type { SavedRegion } from "../regions/types";
 import { useTheme } from "../theme/ThemeProvider";
@@ -170,12 +166,13 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
   const [locationNote, setLocationNote] = useState<string | null>(null);
   const { permission: locationPermission, coordinate, refresh: refreshLocation } = useLocation();
 
+  const [muniTick, setMuniTick] = useState(0);
   const scopeView = useMemo(() => {
     if (scope === "national") return { view: JAPAN_NATIONAL as MapRegionView };
     const region = regions.find((r) => r.id === scope);
     if (!region) return { view: JAPAN_NATIONAL as MapRegionView };
     return scopeViewForRegion(region);
-  }, [scope, regions]);
+  }, [scope, regions, muniTick]);
 
   /** Camera recenters only when scope/region *data* changes — not when the regions array reloads. */
   const scopeCameraKey = useMemo(() => {
@@ -190,9 +187,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
   const mapViewRef = useRef(mapView);
   mapViewRef.current = mapView;
   const [pinMode, setPinMode] = useState(false);
-  const [heatLayer, setHeatLayer] = useState<HeatCellLayer>(() =>
-    heatLayerForView(scopeView.view),
-  );
+  const [heatLayer, setHeatLayer] = useState<HeatCellLayer>(() => heatLayerForView(scopeView.view));
   const [heatState, setHeatState] = useState<{
     layer: HeatCellLayer;
     cells: HeatMapCell[];
@@ -445,9 +440,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     const debounceMs = isNationwideTier ? 0 : 180;
     const fetchBbox = isNationwideTier ? undefined : paddedBboxOfView(mapView, 1.5);
     const filteredReports =
-      layer === "all"
-        ? scopeReports
-        : scopeReports.filter((r) => r.issueType === layer);
+      layer === "all" ? scopeReports : scopeReports.filter((r) => r.issueType === layer);
 
     const timer = setTimeout(() => {
       void (async () => {
@@ -494,11 +487,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
           if (cancelled || isAbortError(err)) return;
           const status = err instanceof Error && /\(404\)/.test(err.message) ? 404 : 0;
           if (status === 404) {
-            const fallback = heatAggregatesFromReports(
-              filteredReports,
-              mapView,
-              displayHeatLayer,
-            );
+            const fallback = heatAggregatesFromReports(filteredReports, mapView, displayHeatLayer);
             setHeatState({ layer: displayHeatLayer, cells: fallback, key: cacheKey, ready: true });
             mapLog("heat map fallback (client)", {
               layer: displayHeatLayer,
@@ -610,12 +599,9 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
   const heatCellsImmediate = useMemo((): HeatCellView[] => {
     if (showPins) return [];
     const filteredReports =
-      layer === "all"
-        ? scopeReports
-        : scopeReports.filter((r) => r.issueType === layer);
+      layer === "all" ? scopeReports : scopeReports.filter((r) => r.issueType === layer);
     const scopeStamp = `${layer}:${observedSince ?? "all"}`;
-    const reportsForHeat =
-      loadedScopeKeyRef.current === scopeStamp ? filteredReports : [];
+    const reportsForHeat = loadedScopeKeyRef.current === scopeStamp ? filteredReports : [];
     const cacheKey = heatQueryKey(layer, displayHeatLayer, observedSince);
     const aggregates = resolveHeatAggregatesForLayer(displayHeatLayer, heatState, {
       cacheKey,
@@ -624,12 +610,38 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
       view: mapView,
     });
     return heatCellsFromAggregates(aggregates, mapView, displayHeatLayer);
-  }, [heatState, mapView, observedSince, showPins, displayHeatLayer, layer, scopeReports]);
+  }, [
+    heatState,
+    mapView,
+    observedSince,
+    showPins,
+    displayHeatLayer,
+    layer,
+    scopeReports,
+    muniTick,
+  ]);
 
   const heatOverlay = useHeatOverlayTransition(displayHeatLayer, heatCellsImmediate);
   heatGestureHandlerRef.current = heatOverlay.onMapGestureChange;
   const heatLayerRef = useRef(heatLayer);
   heatLayerRef.current = heatLayer;
+
+  useEffect(() => {
+    return subscribeMunicipalityBoundaries(() => {
+      setMuniTick((n) => n + 1);
+      if (mapPinchingRef.current) return;
+      setHeatLayer(nextHeatLayer(heatLayerRef.current, mapViewRef.current));
+      setPinMode((prev) => nextPinMode(prev, mapViewRef.current));
+    });
+  }, []);
+
+  useEffect(() => {
+    const prefs = [...prefectureCodesInView(mapView)];
+    const region = regions.find((r) => r.id === scope);
+    if (region?.prefectureCode) prefs.push(region.prefectureCode);
+    if (heatLayer === "macro" && !pinMode && !region?.cityCode) return;
+    void loadMunicipalitiesForPrefectures(prefs);
+  }, [heatLayer, mapView, pinMode, scope, regions]);
 
   /** Deferred camera only — heat has its own pinch freeze / tier mute. */
   const mapOverlayView = useDeferredValue(mapView);
@@ -704,12 +716,11 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
   const showMarkerSheet = Boolean(selectedMarker);
   const showFloatingBottomCard = Boolean(
     !showMarkerSheet &&
-      (error ||
-        locationNote ||
-        (!loading && scopeReports.length === 0 && litHeatCells === 0 && !showPins)),
+    (error ||
+      locationNote ||
+      (!loading && scopeReports.length === 0 && litHeatCells === 0 && !showPins)),
   );
-  const userLocation =
-    coordinate && isCoordinateInJapan(coordinate) ? coordinate : null;
+  const userLocation = coordinate && isCoordinateInJapan(coordinate) ? coordinate : null;
 
   return (
     <View style={styles.root}>
@@ -865,7 +876,9 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
         >
           <HeatLegend
             textColor={theme.colors.text}
-            backgroundColor={mode === "dark" ? "rgba(15, 23, 42, 0.86)" : "rgba(255, 255, 255, 0.92)"}
+            backgroundColor={
+              mode === "dark" ? "rgba(15, 23, 42, 0.86)" : "rgba(255, 255, 255, 0.92)"
+            }
             borderColor={mode === "dark" ? "rgba(148, 163, 184, 0.22)" : "rgba(15, 23, 42, 0.12)"}
           />
         </View>
