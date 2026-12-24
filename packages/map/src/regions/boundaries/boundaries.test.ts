@@ -2,12 +2,18 @@ import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import {
   loadMunicipalitiesForPrefectures,
+  loadPrefectureBoundaries,
   mapViewForHeatCell,
   municipalityCodeForPoint,
   prefectureCodeForPoint,
 } from "./index";
 
-before(() => loadMunicipalitiesForPrefectures(["tokyo", "saitama", "kanagawa"]));
+before(() =>
+  Promise.all([
+    loadPrefectureBoundaries(),
+    loadMunicipalitiesForPrefectures(["tokyo", "saitama", "kanagawa"]),
+  ]),
+);
 import {
   MACRO_HEAT_OFF_MIN_SQ_KM,
   PREFECTURE_HEAT_OFF_MIN_SQ_KM,

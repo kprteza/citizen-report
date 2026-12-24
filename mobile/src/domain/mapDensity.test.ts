@@ -12,9 +12,17 @@ import {
   shouldShowPins,
   viewportAreaSqKm,
 } from "./mapDensity";
-import { loadMunicipalitiesForPrefectures } from "../regions/boundaries";
+import {
+  loadMunicipalitiesForPrefectures,
+  loadPrefectureBoundaries,
+} from "../regions/boundaries";
 
-before(() => loadMunicipalitiesForPrefectures(["tokyo", "saitama", "kanagawa"]));
+before(() =>
+  Promise.all([
+    loadPrefectureBoundaries(),
+    loadMunicipalitiesForPrefectures(["tokyo", "saitama", "kanagawa"]),
+  ]),
+);
 
 test("viewportAreaSqKm estimates area from deltas", () => {
   const area = viewportAreaSqKm({

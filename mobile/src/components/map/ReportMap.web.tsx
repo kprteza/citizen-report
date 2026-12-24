@@ -52,9 +52,12 @@ import {
 } from "./types";
 import {
   loadMunicipalitiesForPrefectures,
+  loadPrefectureBoundaries,
   prefectureCodesInView,
   subscribeMunicipalityBoundaries,
+  subscribePrefectureBoundaries,
 } from "../../regions/boundaries";
+import { LEAFLET_CSS } from "./leafletCss";
 
 import {
   heatPolygonStroke,
@@ -64,8 +67,6 @@ import {
 } from "./mapBorderRender";
 
 installLeafletPinchLock(L);
-
-const LEAFLET_CSS = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
 
 const FLY_EASE = 0.18;
 
@@ -84,11 +85,10 @@ function flyMapToRegion(map: L.Map, view: MapRegionView, duration: number) {
 function ensureLeafletCss() {
   if (typeof document === "undefined") return;
   if (!document.getElementById("leaflet-css")) {
-    const link = document.createElement("link");
-    link.id = "leaflet-css";
-    link.rel = "stylesheet";
-    link.href = LEAFLET_CSS;
-    document.head.appendChild(link);
+    const style = document.createElement("style");
+    style.id = "leaflet-css";
+    style.textContent = LEAFLET_CSS;
+    document.head.appendChild(style);
   }
   if (!document.getElementById("leaflet-dark-map")) {
     const style = document.createElement("style");
@@ -256,84 +256,84 @@ function ViewReporter({
   const gestureEndTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     let disposed = false;
+    let gesturing = false;
+    const currentRegion = (): MapRegionView | null => {
+      try {
+        const container = map.getContainer();
+        if (!container?.isConnected) return null;
+        const center = map.getCenter();
+        const bounds = map.getBounds();
+        return sanitizeMapRegion(
+          clampMapRegion({
+            latitude: center.lat,
+            longitude: center.lng,
+            latitudeDelta: bounds.getNorth() - bounds.getSouth(),
+            longitudeDelta: bounds.getEast() - bounds.getWest(),
+          }),
+        );
+      } catch {
+        return null;
+      }
+    };
+    const reportView = () => {
+      if (disposed || !onViewChange) return;
+      const next = currentRegion();
+      if (!next) return;
+      if (lastReported.current && mapRegionsEqual(lastReported.current, next)) return;
+      lastReported.current = next;
+      onViewChange(next);
+    };
+    const finishGesture = () => {
+      if (disposed) return;
+      if (wheelZoomActive()) {
+        scheduleGestureEnd();
+        return;
+      }
+      if (gesturing) {
+        gesturing = false;
+        onGestureStateChange?.(false);
+      }
+      reportView();
+    };
+    const scheduleGestureEnd = () => {
+      if (gestureEndTimer.current) clearTimeout(gestureEndTimer.current);
+      gestureEndTimer.current = setTimeout(() => {
+        gestureEndTimer.current = null;
+        finishGesture();
+      }, 300);
+    };
     const start = () => {
       if (disposed) return;
       if (gestureEndTimer.current) {
         clearTimeout(gestureEndTimer.current);
         gestureEndTimer.current = null;
       }
-      onGestureStateChange?.(true);
+      if (!gesturing) {
+        gesturing = true;
+        onGestureStateChange?.(true);
+      }
     };
-    const scheduleGestureEnd = () => {
-      if (gestureEndTimer.current) clearTimeout(gestureEndTimer.current);
-      gestureEndTimer.current = setTimeout(() => {
-        gestureEndTimer.current = null;
-        if (disposed) return;
-        if (wheelZoomActive()) {
-          scheduleGestureEnd();
-          return;
-        }
-        const center = map.getCenter();
-        const bounds = map.getBounds();
-        onViewChange?.(
-          sanitizeMapRegion(
-            clampMapRegion({
-              latitude: center.lat,
-              longitude: center.lng,
-              latitudeDelta: bounds.getNorth() - bounds.getSouth(),
-              longitudeDelta: bounds.getEast() - bounds.getWest(),
-            }),
-          ),
-        );
-        onGestureStateChange?.(false);
-      }, 300);
-    };
-    const reportNow = () => {
+    const onSettled = () => {
       if (disposed) return;
-      if (!onViewChange) {
+      if (mapFlightActive() || wheelZoomActive() || gesturing) {
         scheduleGestureEnd();
         return;
       }
-      let raw: MapRegionView;
-      try {
-        const container = map.getContainer();
-        if (!container?.isConnected) return;
-        const center = map.getCenter();
-        const bounds = map.getBounds();
-        raw = {
-          latitude: center.lat,
-          longitude: center.lng,
-          latitudeDelta: bounds.getNorth() - bounds.getSouth(),
-          longitudeDelta: bounds.getEast() - bounds.getWest(),
-        };
-      } catch {
-        return;
-      }
-      const next = sanitizeMapRegion(clampMapRegion(raw));
-      // moveend already waits until the pinch or button zoom settles.
-      // Holding the report while a flight flag is stuck kept the heat tier
-      // on the national regions after the camera had zoomed in.
-      if (lastReported.current && mapRegionsEqual(lastReported.current, next)) {
-        scheduleGestureEnd();
-        return;
-      }
-      lastReported.current = next;
-      onViewChange(next);
-      scheduleGestureEnd();
+      reportView();
     };
     map.on("movestart", start);
     map.on("zoomstart", start);
     // zoom/move would rebuild the React polygons and cancel Leaflet's CSS
     // zoom transform, so the heat appeared to sit still until the gesture ended.
-    map.on("zoomend", reportNow);
-    map.on("moveend", reportNow);
+    map.on("zoomend", onSettled);
+    map.on("moveend", onSettled);
     return () => {
       disposed = true;
       if (gestureEndTimer.current) clearTimeout(gestureEndTimer.current);
       map.off("movestart", start);
       map.off("zoomstart", start);
-      map.off("zoomend", reportNow);
-      map.off("moveend", reportNow);
+      map.off("zoomend", onSettled);
+      map.off("moveend", onSettled);
     };
   }, [map, onViewChange, onGestureStateChange]);
   return null;
@@ -556,7 +556,15 @@ export default function ReportMap({
     [heatTier, showPins, heatCells],
   );
   const [muniGen, setMuniGen] = useState(0);
-  useEffect(() => subscribeMunicipalityBoundaries(() => setMuniGen((n) => n + 1)), []);
+  useEffect(() => {
+    const unsubMuni = subscribeMunicipalityBoundaries(() => setMuniGen((n) => n + 1));
+    const unsubPref = subscribePrefectureBoundaries(() => setMuniGen((n) => n + 1));
+    void loadPrefectureBoundaries();
+    return () => {
+      unsubMuni();
+      unsubPref();
+    };
+  }, []);
   useEffect(() => {
     if (heatDisplayLayer === "macro") return;
     void loadMunicipalitiesForPrefectures(prefectureCodesInView(lodView ?? view));
@@ -568,13 +576,12 @@ export default function ReportMap({
     : geometryLodForHeatLayer(heatDisplayLayer);
   // Leaflet re-simplifies paths when smoothFactor > 0, so coasts jump on every zoom frame.
   const pathSmoothFactor = 0;
-  const landMask = useMemo(
-    () =>
-      japanLandMaskLeafletRings().map((ring) =>
-        ring.map((point) => [point.latitude, point.longitude] as [number, number]),
-      ),
-    [],
-  );
+  const landMask = useMemo(() => {
+    if (!showStreetTiles) return null;
+    return japanLandMaskLeafletRings().map((ring) =>
+      ring.map((point) => [point.latitude, point.longitude] as [number, number]),
+    );
+  }, [showStreetTiles]);
 
   const heatPolygonParts = useMemo(
     () => buildHeatPolygonParts(heatCells, landAndHeatLod),
@@ -645,17 +652,19 @@ export default function ReportMap({
           {showStreetTiles ? (
             <TileLayer url={STREET_TILE_URL} attribution={STREET_TILE_ATTRIBUTION} maxZoom={19} />
           ) : null}
-          <Polygon
-            positions={landMask}
-            pathOptions={{
-              color: "transparent",
-              fillColor: OUTSIDE_MASK_COLOR,
-              fillOpacity: OUTSIDE_MASK_FILL_OPACITY,
-              fillRule: "evenodd",
-              weight: 0,
-            }}
-            interactive={false}
-          />
+          {landMask ? (
+            <Polygon
+              positions={landMask}
+              pathOptions={{
+                color: "transparent",
+                fillColor: OUTSIDE_MASK_COLOR,
+                fillOpacity: OUTSIDE_MASK_FILL_OPACITY,
+                fillRule: "evenodd",
+                weight: 0,
+              }}
+              interactive={false}
+            />
+          ) : null}
           <JapanFrameLock />
           <MapInvalidateOnResize />
           <WebMapWheelZoom />

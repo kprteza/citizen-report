@@ -43,4 +43,6 @@ export {
 export {
   loadMunicipalitiesForPrefectures,
   loadAllMunicipalityBoundaries,
+  loadPrefectureBoundaries,
+  subscribePrefectureBoundaries,
 } from "./regions/boundaries";

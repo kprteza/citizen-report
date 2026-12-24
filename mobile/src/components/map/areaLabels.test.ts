@@ -1,7 +1,10 @@
-import { test } from "node:test";
+import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import { areaLabelsForView, areaName } from "./areaLabels";
 import { JAPAN_NATIONAL_VIEW } from "./japanMapLimits";
+import { loadPrefectureBoundaries } from "../../regions/boundaries";
+
+before(() => loadPrefectureBoundaries());
 
 test("national labels are region names, not counts", () => {
   const labels = areaLabelsForView(JAPAN_NATIONAL_VIEW, "macro", "en", 412, 700);

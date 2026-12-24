@@ -3,9 +3,9 @@ import type { BoundaryBbox, BoundaryShape, CompactRing, MapCoordinate } from "./
 import { JAPAN_PREFECTURES } from "../catalog";
 import { getMacroRegion, MACRO_REGIONS } from "../macroRegions";
 import { shapeToCoordinates, toMapRing } from "./types";
-import prefectureData from "./prefectures.generated.json";
 import municipalitiesByPrefectureData from "./municipalities-by-prefecture.generated.json";
 import { getLoadedMunicipalityBoundary, municipalityPrefectureLoaded } from "./municipalityLoad";
+import { getLoadedPrefectureBoundary, getLoadedPrefectures } from "./prefectureLoad";
 
 export {
   loadAllMunicipalityBoundaries,
@@ -13,8 +13,12 @@ export {
   municipalityPrefectureLoaded,
   subscribeMunicipalityBoundaries,
 } from "./municipalityLoad";
+export {
+  loadPrefectureBoundaries,
+  prefectureBoundariesLoaded,
+  subscribePrefectureBoundaries,
+} from "./prefectureLoad";
 
-const prefectures = prefectureData as unknown as Record<string, BoundaryShape>;
 const municipalitiesByPrefecture = municipalitiesByPrefectureData as unknown as Record<
   string,
   string[]
@@ -24,7 +28,7 @@ const prefCodesInViewCache = new Map<string, string[]>();
 const muniCodesInViewCache = new Map<string, string[]>();
 
 export function getPrefectureBoundary(code: string): BoundaryShape | undefined {
-  return prefectures[code];
+  return getLoadedPrefectureBoundary(code);
 }
 
 export function getMunicipalityBoundary(lgCode: string): BoundaryShape | undefined {
@@ -41,7 +45,7 @@ export function getMacroBoundary(macroCode: string): MacroBoundaryPart[] {
   const macro = getMacroRegion(macroCode);
   if (!macro) return [];
   return macro.prefectureCodes.flatMap((code) => {
-    const shape = prefectures[code];
+    const shape = getLoadedPrefectureBoundary(code);
     return shape ? [{ ...shape, partId: code }] : [];
   });
 }
@@ -105,7 +109,7 @@ export function pointInBoundary(
 /** Prefecture whose polygon contains the point (accurate for heat binning). */
 export function prefectureCodeForPoint(point: MapCoordinate): string | undefined {
   for (const pref of JAPAN_PREFECTURES) {
-    const shape = prefectures[pref.code];
+    const shape = getLoadedPrefectureBoundary(pref.code);
     if (shape && pointInBoundary(shape, point.latitude, point.longitude)) {
       return pref.code;
     }
@@ -243,6 +247,7 @@ export function prefectureCodesInView(view: MapRegionView): string[] {
   const key = `p:${viewCacheKey(view)}`;
   const cached = prefCodesInViewCache.get(key);
   if (cached) return cached;
+  const prefectures = getLoadedPrefectures();
   const codes = Object.keys(prefectures).filter((code) =>
     bboxIntersectsView(prefectures[code]!.bbox, view),
   );
@@ -276,7 +281,7 @@ export function municipalityCodesInView(view: MapRegionView): string[] {
   return codes;
 }
 
-export const PREFECTURE_BOUNDARY_COUNT = Object.keys(prefectures).length;
+export const PREFECTURE_BOUNDARY_COUNT = JAPAN_PREFECTURES.length;
 export const MUNICIPALITY_BOUNDARY_COUNT = Object.values(municipalitiesByPrefecture).reduce(
   (n, codes) => n + codes.length,
   0,

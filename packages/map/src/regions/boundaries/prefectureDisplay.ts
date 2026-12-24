@@ -2,7 +2,7 @@ import { JAPAN_PREFECTURES } from "../catalog";
 import type { BoundaryShape, CompactRing } from "./types";
 import { toMapRing } from "./types";
 import displayData from "./prefectureDisplay.generated.json";
-import prefectureData from "./prefectures.generated.json";
+import { getLoadedPrefectureBoundary } from "./prefectureLoad";
 import type { MapCoordinate } from "./types";
 
 export type PrefectureDisplayLod = "national" | "regional" | "detail";
@@ -23,7 +23,6 @@ interface DisplayBundle {
 }
 
 const bundle = displayData as unknown as DisplayBundle;
-const prefectures = prefectureData as unknown as Record<string, BoundaryShape>;
 
 function boundaryRings(shape: BoundaryShape): MapCoordinate[][] {
   return shape.rings.map((ring) => toMapRing(ring));
@@ -46,7 +45,7 @@ export function prefectureFillRingMap(
 
 function sourcePrefectureFills(): PrefectureFillEntry[] {
   return JAPAN_PREFECTURES.flatMap((pref) => {
-    const shape = prefectures[pref.code];
+    const shape = getLoadedPrefectureBoundary(pref.code);
     if (!shape) return [];
     return [{ code: pref.code, rings: boundaryRings(shape) }];
   });
@@ -94,7 +93,7 @@ export function prefectureBorderLineRings(displayLod: PrefectureDisplayLod): Map
   // Same vertices as the prefecture fill. A second simplification was what made
   // the stroke miss the coast and look jagged.
   return JAPAN_PREFECTURES.flatMap((pref) => {
-    const shape = prefectures[pref.code];
+    const shape = getLoadedPrefectureBoundary(pref.code);
     return shape ? boundaryRings(shape) : [];
   });
 }

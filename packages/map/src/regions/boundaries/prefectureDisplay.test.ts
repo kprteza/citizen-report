@@ -1,9 +1,12 @@
-import { test } from "node:test";
+import { before, test } from "node:test";
 import assert from "node:assert/strict";
+import { loadPrefectureBoundaries } from "./prefectureLoad";
 import {
   prefectureBorderLineRings,
   prefectureFillEntries,
 } from "./prefectureDisplay";
+
+before(() => loadPrefectureBoundaries());
 
 test("prefecture display bundle has fill and line LODs", () => {
   const fills = prefectureFillEntries("national");

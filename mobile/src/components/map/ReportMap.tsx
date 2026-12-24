@@ -15,9 +15,11 @@ const NativeWebView = WebView as unknown as ComponentType<WebViewProps & { ref?:
 import { clusterMarkers } from "../../domain/mapClustering";
 import {
   loadMunicipalitiesForPrefectures,
+  loadPrefectureBoundaries,
   macroLabelCoordinate,
   prefectureCodesInView,
   subscribeMunicipalityBoundaries,
+  subscribePrefectureBoundaries,
 } from "../../regions/boundaries";
 import { areaLabelsForView } from "./areaLabels";
 import { heatCellFillColor, heatOverlayOpacity } from "./heatFillStyle";
@@ -55,6 +57,8 @@ import {
   type MapRegionView,
   type ReportMapProps,
 } from "./types";
+import { LEAFLET_CSS } from "./leafletCss";
+import { LEAFLET_JS } from "./leafletJs";
 
 function bridgeEpsilon(_layer: string): number {
   // The bundled rings are already the resolution we want. Simplifying again
@@ -81,8 +85,8 @@ const LEAFLET_HTML = `<!doctype html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <style>
+${LEAFLET_CSS}
   html, body, #map {
     margin: 0; padding: 0; width: 100%; height: 100%;
     background: #0b1220;
@@ -138,7 +142,7 @@ const LEAFLET_HTML = `<!doctype html>
 </head>
 <body>
 <div id="map"></div>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>${LEAFLET_JS}</script>
 <script>
 (function() {
   (function(L) {
@@ -217,8 +221,8 @@ const LEAFLET_HTML = `<!doctype html>
       if (inFlight) return;
       var was = gesture;
       gesture = false;
-      post({ type: "view", view: currentView() });
       if (was) post({ type: "gesture", active: false, view: currentView() });
+      else post({ type: "view", view: currentView() });
     }, 90);
   }
 
@@ -255,13 +259,14 @@ const LEAFLET_HTML = `<!doctype html>
   });
 
   map.on("zoomend", function() {
-    post({ type: "view", view: currentView() });
-    if (!inFlight) scheduleGestureEnd();
+    if (inFlight) return;
+    if (gesture) scheduleGestureEnd();
+    else post({ type: "view", view: currentView() });
   });
   map.on("moveend", function() {
     if (inFlight) return;
-    post({ type: "view", view: currentView() });
-    scheduleGestureEnd();
+    if (gesture) scheduleGestureEnd();
+    else post({ type: "view", view: currentView() });
   });
   applyJapanFill();
   map.on("resize", applyJapanFill);
@@ -552,7 +557,15 @@ export default function ReportMap({
     [showPins, heatTier, heatCells],
   );
   const [muniGen, setMuniGen] = useState(0);
-  useEffect(() => subscribeMunicipalityBoundaries(() => setMuniGen((n) => n + 1)), []);
+  useEffect(() => {
+    const unsubMuni = subscribeMunicipalityBoundaries(() => setMuniGen((n) => n + 1));
+    const unsubPref = subscribePrefectureBoundaries(() => setMuniGen((n) => n + 1));
+    void loadPrefectureBoundaries();
+    return () => {
+      unsubMuni();
+      unsubPref();
+    };
+  }, []);
   useEffect(() => {
     if (heatDisplayLayer === "macro") return;
     void loadMunicipalitiesForPrefectures(prefectureCodesInView(_lodView ?? view));
@@ -658,13 +671,13 @@ export default function ReportMap({
     webViewRef.current?.injectJavaScript(`${script};true;`);
   }, []);
 
-  const landMask = useMemo(
-    () =>
-      japanLandMaskLeafletRings().map((ring) =>
-        ring.map((point) => [point.latitude, point.longitude] as [number, number]),
-      ),
-    [],
-  );
+  const showStreetTiles = streetTilesEnabled(heatDisplayLayer) || showPins;
+  const landMask = useMemo(() => {
+    if (!showStreetTiles) return null;
+    return japanLandMaskLeafletRings().map((ring) =>
+      ring.map((point) => [point.latitude, point.longitude] as [number, number]),
+    );
+  }, [showStreetTiles]);
 
   useEffect(() => {
     if (!ready) return;
@@ -676,9 +689,8 @@ export default function ReportMap({
 
   useEffect(() => {
     if (!ready) return;
-    const on = streetTilesEnabled(heatDisplayLayer) || showPins;
-    inject(`window.__CR_MAP && window.__CR_MAP.setStreetTiles(${on ? "true" : "false"})`);
-  }, [ready, heatDisplayLayer, showPins, inject]);
+    inject(`window.__CR_MAP && window.__CR_MAP.setStreetTiles(${showStreetTiles ? "true" : "false"})`);
+  }, [ready, showStreetTiles, inject]);
 
   const placeLabels = useMemo(
     () =>
@@ -773,12 +785,12 @@ export default function ReportMap({
         if (msg.type === "ready") {
           setReady(true);
         } else if (msg.type === "gesture") {
+          onGestureStateChange?.(msg.active);
           if (!msg.active && msg.view) {
             const settled = clampMapRegion(msg.view);
             lastReported.current = settled;
             onViewChange?.(settled);
           }
-          onGestureStateChange?.(msg.active);
         } else if (msg.type === "view") {
           const next = clampMapRegion(msg.view);
           if (!mapRegionsEqual(lastReported.current, next)) {

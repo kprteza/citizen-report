@@ -87,3 +87,13 @@ test("the lock paints onto the tile container and does not steal the pinch", asy
   assert.match(PINCH_LOCK_BODY, /opacity: 1/);
   assert.doesNotMatch(PINCH_LOCK_BODY, /naturalWidth > 0/);
 });
+
+test("the lock does not reproject Japan on every pinch or pan frame", async () => {
+  const { PINCH_LOCK_BODY } = await import("./pinchLock.js");
+  assert.match(PINCH_LOCK_BODY, /map\.on\("zoomend"/);
+  assert.match(PINCH_LOCK_BODY, /map\.on\("moveend"/);
+  assert.doesNotMatch(PINCH_LOCK_BODY, /map\.on\("zoom"/);
+  assert.doesNotMatch(PINCH_LOCK_BODY, /map\.on\("move"/);
+  assert.match(PINCH_LOCK_BODY, /android \? 1/);
+  assert.match(PINCH_LOCK_BODY, /maxPx = android \? 1600 : 2048/);
+});

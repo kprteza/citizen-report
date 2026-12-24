@@ -1,7 +1,10 @@
-import { test } from "node:test";
+import { before, test } from "node:test";
 import assert from "node:assert/strict";
+import { loadPrefectureBoundaries } from "../../regions/boundaries";
 import { prefectureFillRingMap } from "../../regions/boundaries/prefectureDisplay";
 import { buildHeatPolygonParts } from "./heatMapPolygons";
+
+before(() => loadPrefectureBoundaries());
 
 test("macro heat is one dissolved region, not one polygon per prefecture", () => {
   const parts = buildHeatPolygonParts(

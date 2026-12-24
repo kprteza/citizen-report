@@ -1,9 +1,14 @@
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import { hasPannedFromScope, mapBreadcrumbParts } from "./mapBreadcrumb";
-import { loadMunicipalitiesForPrefectures } from "../regions/boundaries";
+import {
+  loadMunicipalitiesForPrefectures,
+  loadPrefectureBoundaries,
+} from "../regions/boundaries";
 
-before(() => loadMunicipalitiesForPrefectures(["tokyo"]));
+before(() =>
+  Promise.all([loadPrefectureBoundaries(), loadMunicipalitiesForPrefectures(["tokyo"])]),
+);
 
 const OME_VIEW = {
   latitude: 35.7883,

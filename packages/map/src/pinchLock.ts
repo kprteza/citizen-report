@@ -12,9 +12,11 @@ export const DARK_TILE_IMAGE_FILTER = "none";
 export const LEAFLET_PINCH_CSS =
   ".leaflet-container{background:#0b1220 !important;}" +
   ".leaflet-container:not(.cr-ready){opacity:0 !important;}" +
-  ".leaflet-tile-pane{filter:none !important;}" +
+  ".leaflet-tile-pane{filter:none !important;will-change:transform;}" +
   ".leaflet-tile-pane img.leaflet-tile{filter:none;}" +
   ".cr-lock-tile{background:transparent;}" +
+  ".leaflet-overlay-pane svg{visibility:hidden !important;}" +
+  ".cr-area-label-wrap{visibility:hidden !important;}" +
   ".leaflet-zoom-animated{transform-origin:0 0 !important;-webkit-transform-origin:0 0 !important;}" +
   ".leaflet-zoom-anim .leaflet-zoom-animated{transition:none !important;}";
 
@@ -47,7 +49,8 @@ export const PINCH_LOCK_BODY = `
         opacity: 1,
         className: "cr-lock-grid",
         updateWhenIdle: true,
-        keepBuffer: 0
+        updateWhenZooming: false,
+        keepBuffer: 2
       }));
     }
     var canvas = document.createElement("canvas");
@@ -64,7 +67,6 @@ export const PINCH_LOCK_BODY = `
     var dirty = true;
     var scheduled = false;
     var hitLayers = [];
-    var masked = false;
 
     function tileLevel() {
       var found = null;
@@ -92,7 +94,7 @@ export const PINCH_LOCK_BODY = `
       for (var i = 0; i < latlngs.length; i++) flattenRings(latlngs[i], acc);
     }
 
-    function ringSpan(ring) {
+    function ringBox(ring) {
       var minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
       for (var i = 0; i < ring.length; i++) {
         if (ring[i].lat < minLat) minLat = ring[i].lat;
@@ -100,7 +102,7 @@ export const PINCH_LOCK_BODY = `
         if (ring[i].lng < minLng) minLng = ring[i].lng;
         if (ring[i].lng > maxLng) maxLng = ring[i].lng;
       }
-      return { lat: maxLat - minLat, lng: maxLng - minLng };
+      return { minLat: minLat, maxLat: maxLat, minLng: minLng, maxLng: maxLng };
     }
 
     function toLevel(latlng, level) {
@@ -145,7 +147,7 @@ export const PINCH_LOCK_BODY = `
     }
 
     function maybeReveal() {
-      if (!masked || !canvas.parentNode || canvas.getAttribute("data-cr-drawn") !== "1") return;
+      if (!canvas.parentNode || canvas.getAttribute("data-cr-drawn") !== "1") return;
       map.getContainer().classList.add("cr-ready");
     }
 
@@ -154,10 +156,15 @@ export const PINCH_LOCK_BODY = `
       if (!level || !level.el || !ctx) return;
       var view = viewportBox(level);
       if (!(view.w > 1) || !(view.h > 1)) return;
-      var padX = view.w * 3, padY = view.h * 3;
+      var t0 = typeof performance !== "undefined" ? performance.now() : 0;
+      var android = /Android/i.test(ua);
+      var padX = view.w * 0.6, padY = view.h * 0.6;
       var minX = view.x - padX, minY = view.y - padY;
       var w = view.w + padX * 2, h = view.h + padY * 2;
-      var dpr = Math.min(window.devicePixelRatio || 1, 2);
+      var dpr = android ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
+      var maxPx = android ? 1600 : 2048;
+      if (w * dpr > maxPx) dpr = maxPx / w;
+      if (h * dpr > maxPx) dpr = Math.min(dpr, maxPx / h);
       canvas.width = Math.max(1, Math.round(w * dpr));
       canvas.height = Math.max(1, Math.round(h * dpr));
       canvas.style.left = minX + "px";
@@ -184,6 +191,19 @@ export const PINCH_LOCK_BODY = `
         var cls = (icon && icon.options && icon.options.className) || "";
         if (cls.indexOf("cr-area-label") >= 0) labels.push(layer);
       });
+      var viewLatLng = map.getBounds();
+      var south = viewLatLng.getSouth();
+      var north = viewLatLng.getNorth();
+      var west = viewLatLng.getWest();
+      var east = viewLatLng.getEast();
+      var latPad = (north - south) * 0.8;
+      var lngPad = (east - west) * 0.8;
+      function ringOnScreen(ring) {
+        var box = ringBox(ring);
+        if (box.maxLng - box.minLng > 40 || box.maxLat - box.minLat > 40) return false;
+        return box.maxLat >= south - latPad && box.minLat <= north + latPad &&
+          box.maxLng >= west - lngPad && box.minLng <= east + lngPad;
+      }
       var punched = 0;
       if (masks.length) {
         ctx.globalCompositeOperation = "destination-out";
@@ -192,8 +212,7 @@ export const PINCH_LOCK_BODY = `
           var rings = [];
           flattenRings(masks[m].getLatLngs(), rings);
           for (var r = 0; r < rings.length; r++) {
-            var span = ringSpan(rings[r]);
-            if (span.lng > 40 || span.lat > 40) continue;
+            if (!ringOnScreen(rings[r])) continue;
             traceRing(rings[r], level);
             punched += 1;
           }
@@ -201,14 +220,16 @@ export const PINCH_LOCK_BODY = `
         ctx.fill();
         ctx.globalCompositeOperation = "source-over";
       }
-      masked = punched > 0;
       for (var hi = 0; hi < heats.length; hi++) {
         var layer = heats[hi];
         var opt = layer.options || {};
         var heatRings = [];
         flattenRings(layer.getLatLngs(), heatRings);
         ctx.beginPath();
-        for (var hr = 0; hr < heatRings.length; hr++) traceRing(heatRings[hr], level);
+        for (var hr = 0; hr < heatRings.length; hr++) {
+          if (!ringOnScreen(heatRings[hr])) continue;
+          traceRing(heatRings[hr], level);
+        }
         ctx.fillStyle = opt.fillColor || opt.color || "#000";
         ctx.globalAlpha = opt.fillOpacity == null ? 0 : opt.fillOpacity;
         ctx.fill(opt.fillRule === "evenodd" ? "evenodd" : "nonzero");
@@ -252,7 +273,11 @@ export const PINCH_LOCK_BODY = `
       drawnZoom = level.zoom;
       drawnEl = level.el;
       cover = { x: minX, y: minY, w: w, h: h };
-      canvas.setAttribute("data-cr-drawn", masked ? "1" : "0");
+      canvas.setAttribute("data-cr-drawn", heats.length || punched ? "1" : "0");
+      canvas.__crRebuilds = (canvas.__crRebuilds || 0) + 1;
+      canvas.__crLastRebuildMs = (typeof performance !== "undefined" ? performance.now() : 0) - t0;
+      canvas.__crWidth = canvas.width;
+      canvas.__crHeight = canvas.height;
       hideOriginal();
       maybeReveal();
     }
@@ -301,8 +326,7 @@ export const PINCH_LOCK_BODY = `
         if (!level || !level.el) return;
         if (canvas.parentNode !== level.el) dirty = true;
         if (!dirty && coversViewport(level)) {
-          level.el.appendChild(canvas);
-          hideOriginal();
+          if (canvas.parentNode !== level.el) level.el.appendChild(canvas);
           maybeReveal();
           return;
         }
@@ -311,11 +335,16 @@ export const PINCH_LOCK_BODY = `
       });
     }
 
-    map.on("layeradd layerremove", function () { schedule(true); });
-    map.on("zoom move zoomend viewreset", function () { schedule(false); });
-    map.on("moveend", function () { schedule(true); });
+    // Leaflet already CSS-transforms the tile level element (and this canvas)
+    // on every pinch/pan frame. Reprojecting Japan here on move/zoom is what
+    // made the map lag the finger. Redraw only after the gesture, or when layers change.
+    map.on("layeradd layerremove viewreset", function () { schedule(true); });
+    map.on("zoomend", function () { schedule(true); });
+    map.on("moveend", function () { schedule(false); });
+    map.on("resize", function () { schedule(true); });
     map.on("tileload", function () {
-      if (canvas.parentNode) canvas.parentNode.appendChild(canvas);
+      var level = tileLevel();
+      if (level && level.el && canvas.parentNode !== level.el) level.el.appendChild(canvas);
       maybeReveal();
     });
     schedule(true);

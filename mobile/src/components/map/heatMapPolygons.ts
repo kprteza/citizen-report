@@ -25,7 +25,8 @@ export function buildHeatPolygonParts(
   cells: HeatCellView[],
   geometryLod: PrefectureDisplayLod,
 ): HeatPolygonPart[] {
-  const prefByCode = prefectureFillRingMap(geometryLod);
+  const needsPrefFills = cells.some((cell) => cell.layer === "prefecture");
+  const prefByCode = needsPrefFills ? prefectureFillRingMap(geometryLod) : new Map();
 
   return cells.flatMap((cell) => {
     if (cell.layer === "macro") {

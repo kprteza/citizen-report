@@ -62,10 +62,12 @@ import {
 import {
   fitCoordinatesForMunicipality,
   loadMunicipalitiesForPrefectures,
+  loadPrefectureBoundaries,
   mapViewForHeatCell,
   mapViewForMunicipality,
   prefectureCodesInView,
   subscribeMunicipalityBoundaries,
+  subscribePrefectureBoundaries,
 } from "../regions/boundaries";
 import type { SavedRegion } from "../regions/types";
 import { useTheme } from "../theme/ThemeProvider";
@@ -299,11 +301,9 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     (active: boolean) => {
       mapPinchingRef.current = active;
       heatGestureHandlerRef.current(active);
-      if (!active) {
-        if (heatTierTimer.current) clearTimeout(heatTierTimer.current);
+      if (!active && heatTierTimer.current) {
+        clearTimeout(heatTierTimer.current);
         heatTierTimer.current = null;
-        setHeatLayer(nextHeatLayer(heatLayerRef.current, mapViewRef.current));
-        setPinMode((prev) => nextPinMode(prev, mapViewRef.current));
       }
       if (chromeRestoreTimer.current) {
         clearTimeout(chromeRestoreTimer.current);
@@ -340,10 +340,8 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     // Gesture-end runs in the same turn as this report. The ref has to move
     // now, or the tier check still sees the camera from before the pinch.
     mapViewRef.current = clamped;
+    if (mapPinchingRef.current) return;
     setMapView((prev) => (mapRegionsEqual(prev, clamped) ? prev : clamped));
-    // Re-evaluate on every camera report, including while a pinch is still moving
-    // and while the user pans at one zoom. The 50% rule is symmetric, so waiting
-    // for the gesture to end left the previous tier on screen.
     setPinMode((prev) => nextPinMode(prev, clamped));
     setHeatLayer((prev) => nextHeatLayer(prev, clamped));
   }, []);
@@ -627,12 +625,19 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
   heatLayerRef.current = heatLayer;
 
   useEffect(() => {
-    return subscribeMunicipalityBoundaries(() => {
+    void loadPrefectureBoundaries();
+    const onGeo = () => {
       setMuniTick((n) => n + 1);
       if (mapPinchingRef.current) return;
       setHeatLayer(nextHeatLayer(heatLayerRef.current, mapViewRef.current));
       setPinMode((prev) => nextPinMode(prev, mapViewRef.current));
-    });
+    };
+    const unsubMuni = subscribeMunicipalityBoundaries(onGeo);
+    const unsubPref = subscribePrefectureBoundaries(onGeo);
+    return () => {
+      unsubMuni();
+      unsubPref();
+    };
   }, []);
 
   useEffect(() => {
