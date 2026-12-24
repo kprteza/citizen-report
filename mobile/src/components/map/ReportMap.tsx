@@ -323,13 +323,15 @@ ${LEAFLET_CSS}
       if (!data.showPins && data.heatPolys) {
         for (var i = 0; i < data.heatPolys.length; i++) {
           (function(hp) {
-            var poly = L.polygon(hp.rings, {
+            for (var r = 0; r < hp.rings.length; r++) {
+            var poly = L.polygon(hp.rings[r], {
               renderer: renderer,
               color: hp.strokeColor,
               weight: hp.strokeWidth,
               opacity: hp.fillOpacity > 0 ? 1 : 0.45,
               fillColor: hp.fillColor,
               fillOpacity: hp.fillOpacity,
+              fillRule: "nonzero",
               smoothFactor: 0,
               lineJoin: "round",
               lineCap: "round",
@@ -339,6 +341,7 @@ ${LEAFLET_CSS}
               L.DomEvent.stopPropagation(e);
               post({ type: "selectCell", id: hp.cellId });
             });
+            }
           })(data.heatPolys[i]);
         }
       }

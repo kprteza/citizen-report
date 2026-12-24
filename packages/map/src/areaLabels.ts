@@ -56,14 +56,14 @@ const MACRO_PRIORITY: Record<string, number> = {
 const MIN_SIDE_PX: Record<HeatCellLayer, number> = {
   macro: 36,
   prefecture: 48,
-  municipality: 52,
+  municipality: 64,
 };
 
 /** Skip a name when its visible land is a tiny fraction of the phone screen. */
 const MIN_AREA_FRAC: Record<HeatCellLayer, number> = {
   macro: 0.012,
   prefecture: 0.018,
-  municipality: 0.03,
+  municipality: 0.052,
 };
 
 const FONT_SIZE: Record<HeatCellLayer, number> = {

@@ -107,7 +107,7 @@ function pointInCompactRing(latitude: number, longitude: number, ring: CompactRi
   return inside;
 }
 
-/** True when a coordinate lies inside a boundary polygon (outer ring minus holes). */
+/** True when a coordinate lies inside any exterior ring of the boundary. */
 export function pointInBoundary(
   shape: BoundaryShape,
   latitude: number,
@@ -117,9 +117,7 @@ export function pointInBoundary(
   if (latitude < minLat || latitude > maxLat || longitude < minLng || longitude > maxLng) {
     return false;
   }
-  const [outer, ...holes] = shape.rings;
-  if (!outer || !pointInCompactRing(latitude, longitude, outer)) return false;
-  return !holes.some((hole) => pointInCompactRing(latitude, longitude, hole));
+  return shape.rings.some((ring) => pointInCompactRing(latitude, longitude, ring));
 }
 
 /** Prefecture whose polygon contains the point (accurate for heat binning). */

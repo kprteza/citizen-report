@@ -31,6 +31,16 @@ export interface JapanTopology {
   };
 }
 
+function samePoint(a: [number, number], b: [number, number]): boolean {
+  return a[0] === b[0] && a[1] === b[1];
+}
+
+function pushUnique(ring: CompactRing, pt: [number, number]): void {
+  const last = ring[ring.length - 1];
+  if (last && samePoint(last, pt)) return;
+  ring.push(pt);
+}
+
 function decodeArc(topology: JapanTopology, index: number, cache: CompactRing[]): CompactRing {
   const reverse = index < 0;
   const abs = reverse ? ~index : index;
@@ -49,9 +59,9 @@ function decodeArc(topology: JapanTopology, index: number, cache: CompactRing[])
     if (transform) {
       const lng = x * transform.scale[0] + transform.translate[0];
       const lat = y * transform.scale[1] + transform.translate[1];
-      ring.push([lat, lng]);
+      pushUnique(ring, [lat, lng]);
     } else {
-      ring.push([y, x]);
+      pushUnique(ring, [y, x]);
     }
   }
   cache[abs] = ring;
@@ -66,17 +76,42 @@ function stitchRing(
   const ring: CompactRing = [];
   for (const index of arcIndexes) {
     const pts = decodeArc(topology, index, cache);
-    if (ring.length && pts.length) pts.shift();
-    for (const pt of pts) ring.push(pt);
+    let start = 0;
+    if (ring.length && pts.length && samePoint(ring[ring.length - 1]!, pts[0]!)) start = 1;
+    for (let i = start; i < pts.length; i++) pushUnique(ring, pts[i]!);
   }
-  if (ring.length > 1) {
-    const first = ring[0]!;
-    const last = ring[ring.length - 1]!;
-    if (first[0] === last[0] && first[1] === last[1]) ring.pop();
-  }
+  if (ring.length > 1 && samePoint(ring[0]!, ring[ring.length - 1]!)) ring.pop();
   return ring;
 }
 
+function signedArea(ring: CompactRing): number {
+  let area = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [y0, x0] = ring[j]!;
+    const [y1, x1] = ring[i]!;
+    area += x0 * y1 - x1 * y0;
+  }
+  return area / 2;
+}
+
+function ensureCcw(ring: CompactRing): CompactRing {
+  if (signedArea(ring) < 0) ring.reverse();
+  return ring;
+}
+
+function exteriorFromPolygon(topology: JapanTopology, rings: number[][], cache: CompactRing[]): CompactRing | null {
+  if (!rings.length) return null;
+  const ring = stitchRing(topology, rings[0]!, cache);
+  return ring.length >= 3 ? ensureCcw(ring) : null;
+}
+
+/**
+ * Decode TopoJSON Polygon / MultiPolygon arcs into fill rings.
+ * Only exterior rings are kept — hole rings from mergeArcs (lakes, leftover
+ * interior arcs) must not be flattened into the same Leaflet polygon, which
+ * treats every ring after the first as an evenodd hole and rips triangles
+ * out of the land.
+ */
 function ringsFromArcs(
   topology: JapanTopology,
   arcs: unknown,
@@ -86,12 +121,11 @@ function ringsFromArcs(
   const first = arcs[0];
   if (typeof first === "number") {
     const ring = stitchRing(topology, arcs as number[], cache);
-    return ring.length >= 3 ? [ring] : [];
+    return ring.length >= 3 ? [ensureCcw(ring)] : [];
   }
   if (Array.isArray(first) && typeof first[0] === "number") {
-    return (arcs as number[][])
-      .map((indexes) => stitchRing(topology, indexes, cache))
-      .filter((ring) => ring.length >= 3);
+    const ring = exteriorFromPolygon(topology, arcs as number[][], cache);
+    return ring ? [ring] : [];
   }
   const rings: CompactRing[] = [];
   for (const polygon of arcs as unknown[]) {

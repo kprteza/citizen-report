@@ -1,12 +1,18 @@
 #!/usr/bin/env node
 /**
  * Compact quantized TopoJSON of Japan: 9 regions, 47 prefectures, ~1,900
- * municipalities. Municipality polygons are the source; prefectures and
- * regions share those arcs via merge so shared borders have no gaps.
+ * municipalities.
+ *
+ * mapshaper snaps shared vertices, simplifies with weighted Visvalingam
+ * (keep-shapes), then dissolves prefectures/regions so leftover interior
+ * arcs cannot become evenodd holes. Quantization is 1e5 (~25 m), not the
+ * ~1 km grid that stair-stepped municipality coasts.
  *
  *   node packages/map/scripts/build-topojson.mjs
  */
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
@@ -15,13 +21,15 @@ import { createRequire } from "node:module";
 const require = createRequire(
   path.join(path.dirname(fileURLToPath(import.meta.url)), "../../../mobile/package.json"),
 );
-const { topology } = require("topojson-server");
-const { presimplify, simplify, quantile } = require("topojson-simplify");
-const { mergeArcs } = require("topojson-client");
+const { feature } = require("topojson-client");
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const boundaries = path.join(root, "src/regions/boundaries");
 const outFile = path.join(boundaries, "japan.topo.generated.json");
+
+const QUANTIZATION = 1e5;
+const SIMPLIFY_PERCENT = "18%";
+const SNAP_DEG = 0.00008;
 
 const munis = JSON.parse(
   fs.readFileSync(path.join(boundaries, "municipalities.generated.json"), "utf8"),
@@ -52,6 +60,10 @@ const MACRO = {
   okinawa: ["okinawa"],
 };
 
+const prefToRegion = {};
+for (const [region, prefs] of Object.entries(MACRO)) {
+  for (const pref of prefs) prefToRegion[pref] = region;
+}
 const muniToPref = {};
 for (const [pref, codes] of Object.entries(byPref)) {
   for (const code of codes) muniToPref[code] = pref;
@@ -83,84 +95,197 @@ function bboxRing(bbox) {
   ];
 }
 
-function shapeToGeometry(shape) {
+function shapeToLngLatRings(shape) {
   const rings = (shape.rings ?? []).map(closeRing).filter(Boolean);
-  if (rings.length === 0 && shape.bbox) {
-    return { type: "Polygon", coordinates: [bboxRing(shape.bbox)] };
+  if (rings.length) return rings;
+  if (shape.bbox) return [bboxRing(shape.bbox)];
+  return [];
+}
+
+const features = Object.entries(munis).flatMap(([id, shape]) => {
+  const rings = shapeToLngLatRings(shape);
+  if (!rings.length) return [];
+  const geometry =
+    rings.length === 1
+      ? { type: "Polygon", coordinates: rings }
+      : { type: "MultiPolygon", coordinates: rings.map((ring) => [ring]) };
+  const prefecture = muniToPref[id] ?? "";
+  return [
+    {
+      type: "Feature",
+      properties: { id, prefecture, region: prefToRegion[prefecture] ?? "" },
+      geometry,
+    },
+  ];
+});
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cr-topo-"));
+const inFile = path.join(tmp, "munis.geojson");
+const topoFile = path.join(tmp, "japan.topo.json");
+fs.writeFileSync(inFile, JSON.stringify({ type: "FeatureCollection", features }));
+
+execFileSync(
+  "npx",
+  [
+    "--yes",
+    "mapshaper",
+    inFile,
+    "name=municipalities",
+    "-snap",
+    `interval=${SNAP_DEG}`,
+    "fix-geometry",
+    "-simplify",
+    "weighted",
+    SIMPLIFY_PERCENT,
+    "keep-shapes",
+    "-dissolve",
+    "prefecture",
+    "+",
+    "name=prefectures",
+    "-each",
+    "id = prefecture",
+    "target=prefectures",
+    "-clean",
+    "rewind",
+    "target=prefectures",
+    "-dissolve",
+    "region",
+    "+",
+    "name=regions",
+    "target=municipalities",
+    "-each",
+    "id = region",
+    "target=regions",
+    "-clean",
+    "rewind",
+    "target=regions",
+    "-o",
+    "format=topojson",
+    `quantization=${QUANTIZATION}`,
+    "id-field=id",
+    "target=municipalities,prefectures,regions",
+    topoFile,
+  ],
+  { stdio: "inherit", cwd: path.join(root, "../..") },
+);
+
+const topo = JSON.parse(fs.readFileSync(topoFile, "utf8"));
+if (!topo.objects?.municipalities || !topo.objects?.prefectures || !topo.objects?.regions) {
+  throw new Error(`mapshaper objects missing: ${Object.keys(topo.objects ?? {}).join(",")}`);
+}
+
+function quantizeRing(ring, transform) {
+  const [sx, sy] = transform.scale;
+  const [tx, ty] = transform.translate;
+  const deltas = [];
+  let x = 0;
+  let y = 0;
+  for (const [lng, lat] of ring) {
+    const qx = Math.round((lng - tx) / sx);
+    const qy = Math.round((lat - ty) / sy);
+    deltas.push([qx - x, qy - y]);
+    x = qx;
+    y = qy;
   }
-  if (rings.length === 0) return null;
-  if (rings.length === 1) return { type: "Polygon", coordinates: rings };
-  return { type: "MultiPolygon", coordinates: rings.map((ring) => [ring]) };
+  return deltas;
 }
 
-const muniFc = {
-  type: "FeatureCollection",
-  features: Object.entries(munis).flatMap(([id, shape]) => {
-    const geometry = shapeToGeometry(shape);
-    if (!geometry) return [];
-    return [{ type: "Feature", id, properties: { id }, geometry }];
-  }),
-};
-
-let topo = topology({ municipalities: muniFc });
-topo = presimplify(topo);
-const q = {
-  q50: quantile(topo, 0.5),
-  q80: quantile(topo, 0.8),
-  q90: quantile(topo, 0.9),
-  q95: quantile(topo, 0.95),
-};
-console.log("quantiles", q);
-const minWeight = 6e-5;
-topo = simplify(topo, minWeight);
-const { feature } = require("topojson-client");
-topo = topology({ municipalities: feature(topo, topo.objects.municipalities) }, 2500);
-
-const muniGeoms = topo.objects.municipalities.geometries.filter((g) => g.arcs && g.arcs.length > 0);
-topo.objects.municipalities.geometries = muniGeoms;
-
-const geomsByPref = new Map();
-for (const geom of muniGeoms) {
-  const pref = muniToPref[geom.id];
-  if (!pref) continue;
-  const list = geomsByPref.get(pref) ?? [];
-  list.push(geom);
-  geomsByPref.set(pref, list);
+let restored = 0;
+for (const geom of topo.objects.municipalities.geometries) {
+  if (geom.type && geom.arcs?.length) continue;
+  const shape = munis[geom.id];
+  const rings = shape ? shapeToLngLatRings(shape) : [];
+  if (!rings.length || !topo.transform) continue;
+  geom.type = rings.length === 1 ? "Polygon" : "MultiPolygon";
+  geom.arcs =
+    rings.length === 1
+      ? [[topo.arcs.length]]
+      : rings.map((ring) => {
+          const idx = topo.arcs.length;
+          topo.arcs.push(quantizeRing(ring, topo.transform));
+          return [idx];
+        });
+  if (rings.length === 1) topo.arcs.push(quantizeRing(rings[0], topo.transform));
+  restored += 1;
 }
 
-topo.objects.prefectures = {
-  type: "GeometryCollection",
-  geometries: [...geomsByPref.entries()].flatMap(([id, geoms]) => {
-    if (!geoms.length) return [];
-    const merged = mergeArcs(topo, geoms);
-    merged.id = id;
-    return [merged];
-  }),
-};
-
-topo.objects.regions = {
-  type: "GeometryCollection",
-  geometries: Object.entries(MACRO).flatMap(([id, prefCodes]) => {
-    const geoms = prefCodes.flatMap((code) => geomsByPref.get(code) ?? []);
-    if (!geoms.length) return [];
-    const merged = mergeArcs(topo, geoms);
-    merged.id = id;
-    return [merged];
-  }),
-};
-
-function stripProps(object) {
-  for (const geom of object.geometries) {
-    delete geom.properties;
-  }
+for (const object of Object.values(topo.objects)) {
+  for (const geom of object.geometries) delete geom.properties;
 }
-stripProps(topo.objects.municipalities);
-stripProps(topo.objects.prefectures);
-stripProps(topo.objects.regions);
 delete topo.bbox;
+
+function dropClose(ring) {
+  if (
+    ring.length > 1 &&
+    ring[0][0] === ring[ring.length - 1][0] &&
+    ring[0][1] === ring[ring.length - 1][1]
+  ) {
+    return ring.slice(0, -1);
+  }
+  return ring;
+}
+
+function properIntersect(ax, ay, bx, by, cx, cy, dx, dy) {
+  const den = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx);
+  if (den === 0) return false;
+  const t = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / den;
+  const u = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / den;
+  return t > 1e-9 && t < 1 - 1e-9 && u > 1e-9 && u < 1 - 1e-9;
+}
+
+function giantSelfIntersection(ring) {
+  const pts = dropClose(ring);
+  const n = pts.length;
+  if (n < 4) return false;
+  for (let i = 0; i < n; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    for (let j = i + 3; j < n; j++) {
+      if (i === 0 && j === n - 1) continue;
+      const c = pts[j];
+      const d = pts[(j + 1) % n];
+      if (!properIntersect(a[0], a[1], b[0], b[1], c[0], c[1], d[0], d[1])) continue;
+      const span = Math.hypot(a[0] - c[0], a[1] - c[1]);
+      if (span > 0.05) return true;
+    }
+  }
+  return false;
+}
+
+const broken = [];
+for (const kind of ["regions", "prefectures"]) {
+  const fc = feature(topo, topo.objects[kind]);
+  for (const feat of fc.features) {
+    if (!feat.geometry) {
+      broken.push(`${kind}:${feat.id}:empty`);
+      continue;
+    }
+    const rings =
+      feat.geometry.type === "Polygon"
+        ? [feat.geometry.coordinates[0]]
+        : feat.geometry.coordinates.map((poly) => poly[0]);
+    const largest = rings.reduce((best, ring) => (ring.length > best.length ? ring : best), rings[0] ?? []);
+    if (largest && giantSelfIntersection(largest)) broken.push(`${kind}:${feat.id}`);
+  }
+}
+if (broken.length) {
+  throw new Error(`giant self-intersecting rings: ${broken.join(", ")}`);
+}
+
+const scale = topo.transform?.scale ?? [0, 0];
+const meters = [scale[0] * 111_320, scale[1] * 110_540];
+if (meters[0] > 120 || meters[1] > 120) {
+  throw new Error(`quantization too coarse: ${JSON.stringify({ scale, meters })}`);
+}
+
+const muniCount = topo.objects.municipalities.geometries.filter((g) => g.type && g.arcs?.length).length;
+if (topo.objects.regions.geometries.length !== 9) throw new Error("expected 9 regions");
+if (topo.objects.prefectures.geometries.length !== 47) throw new Error("expected 47 prefectures");
+if (muniCount < 1900) throw new Error(`expected ~1916 municipalities, got ${muniCount}`);
 
 const json = JSON.stringify(topo);
 fs.writeFileSync(outFile, json);
+fs.rmSync(tmp, { recursive: true, force: true });
 const gz = zlib.gzipSync(json, { level: 9 });
 console.log(
   JSON.stringify(
@@ -170,8 +295,12 @@ console.log(
       arcs: topo.arcs.length,
       regions: topo.objects.regions.geometries.length,
       prefectures: topo.objects.prefectures.geometries.length,
-      municipalities: topo.objects.municipalities.geometries.length,
-      minWeight,
+      municipalities: muniCount,
+      restoredMunicipalities: restored,
+      quantization: QUANTIZATION,
+      simplify: SIMPLIFY_PERCENT,
+      lngMeters: Math.round(meters[0] * 10) / 10,
+      latMeters: Math.round(meters[1] * 10) / 10,
       out: path.relative(root, outFile),
     },
     null,

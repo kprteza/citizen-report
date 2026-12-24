@@ -1,5 +1,8 @@
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { loadJapanTopology } from "./regions/boundaries/topology";
 import {
   getMunicipalityBoundary,
@@ -31,6 +34,106 @@ test("compact TopoJSON hydrates every prefecture and municipality", () => {
 test("TopoJSON rings still place Ōme in Tōkyō / Ōme", () => {
   assert.equal(prefectureCodeForPoint(OME), "tokyo");
   assert.equal(municipalityCodeForPoint(OME), "132055");
+});
+
+function ringHasGiantChord(ring: [number, number][]): boolean {
+  const n = ring.length;
+  if (n < 4) return false;
+  const proper = (
+    ax: number,
+    ay: number,
+    bx: number,
+    by: number,
+    cx: number,
+    cy: number,
+    dx: number,
+    dy: number,
+  ) => {
+    const den = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx);
+    if (den === 0) return false;
+    const t = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / den;
+    const u = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / den;
+    return t > 1e-9 && t < 1 - 1e-9 && u > 1e-9 && u < 1 - 1e-9;
+  };
+  for (let i = 0; i < n; i++) {
+    const a = ring[i]!;
+    const b = ring[(i + 1) % n]!;
+    for (let j = i + 3; j < n; j++) {
+      if (i === 0 && j === n - 1) continue;
+      const c = ring[j]!;
+      const d = ring[(j + 1) % n]!;
+      if (!proper(a[1], a[0], b[1], b[0], c[1], c[0], d[1], d[0])) continue;
+      if (Math.hypot(a[1] - c[1], a[0] - c[0]) > 0.05) return true;
+    }
+  }
+  return false;
+}
+
+test("merged region and prefecture rings are simple (no triangular evenodd holes)", () => {
+  const regions = getLoadedRegions();
+  const broken: string[] = [];
+  for (const [id, shape] of Object.entries(regions)) {
+    for (const ring of shape.rings) {
+      if (ringHasGiantChord(ring)) broken.push(`region:${id}`);
+    }
+  }
+  for (const pref of JAPAN_PREFECTURES) {
+    const shape = getPrefectureBoundary(pref.code);
+    if (!shape) continue;
+    const largest = shape.rings.reduce((best, ring) => (ring.length > best.length ? ring : best), shape.rings[0]!);
+    if (largest && ringHasGiantChord(largest)) broken.push(`prefecture:${pref.code}`);
+  }
+  assert.deepEqual(broken, []);
+});
+
+test("quantization is fine enough for municipality coasts (~100m or better)", () => {
+  const topoPath = path.join(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "regions/boundaries/japan.topo.generated.json",
+  );
+  const topo = JSON.parse(fs.readFileSync(topoPath, "utf8")) as {
+    transform?: { scale: [number, number] };
+  };
+  const scale = topo.transform?.scale;
+  assert.ok(scale);
+  assert.ok(scale[0]! * 111_320 < 120, `lng step ${scale[0]! * 111_320}m`);
+  assert.ok(scale[1]! * 110_540 < 120, `lat step ${scale[1]! * 110_540}m`);
+});
+
+test("Chubu / Tohoku / Kanto / Miyagi contain interior cities, not empty wedges", () => {
+  const samples: { lat: number; lng: number; pref: string; region: string }[] = [
+    { lat: 36.6959, lng: 137.2137, pref: "toyama", region: "chubu" },
+    { lat: 38.2682, lng: 140.8694, pref: "miyagi", region: "tohoku" },
+    { lat: 36.3418, lng: 140.4468, pref: "ibaraki", region: "kanto" },
+    { lat: 36.5551, lng: 139.8828, pref: "tochigi", region: "kanto" },
+    { lat: 37.7506, lng: 140.4678, pref: "fukushima", region: "tohoku" },
+    { lat: 36.7136, lng: 140.7097, pref: "ibaraki", region: "kanto" },
+  ];
+  const regions = getLoadedRegions();
+  for (const sample of samples) {
+    assert.equal(prefectureCodeForPoint({ latitude: sample.lat, longitude: sample.lng }), sample.pref);
+    const region = regions[sample.region];
+    assert.ok(region);
+    const inside = region.rings.some((ring) => {
+      let odd = false;
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [yi, xi] = ring[i]!;
+        const [yj, xj] = ring[j]!;
+        const intersect =
+          yi > sample.lat !== yj > sample.lat &&
+          sample.lng < ((xj - xi) * (sample.lat - yi)) / (yj - yi) + xi;
+        if (intersect) odd = !odd;
+      }
+      return odd;
+    });
+    assert.equal(inside, true, `${sample.pref} should sit inside ${sample.region}`);
+  }
+});
+
+test("Takahagi / Kitaibaraki / Hitachi stay distinct neighboring municipalities", () => {
+  assert.equal(municipalityCodeForPoint({ latitude: 36.7136, longitude: 140.7097 }), "082147");
+  assert.equal(municipalityCodeForPoint({ latitude: 36.8019, longitude: 140.7511 }), "082155");
+  assert.equal(municipalityCodeForPoint({ latitude: 36.5992, longitude: 140.6517 }), "082023");
 });
 
 test("municipality counts roll up to prefecture and region locally", () => {

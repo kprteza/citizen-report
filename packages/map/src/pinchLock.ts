@@ -225,21 +225,21 @@ export const PINCH_LOCK_BODY = `
         var opt = layer.options || {};
         var heatRings = [];
         flattenRings(layer.getLatLngs(), heatRings);
-        ctx.beginPath();
+        ctx.fillStyle = opt.fillColor || opt.color || "#000";
+        ctx.strokeStyle = opt.color || "#000";
+        ctx.lineWidth = opt.weight || 0;
+        ctx.lineJoin = opt.lineJoin || "round";
+        ctx.lineCap = opt.lineCap || "round";
         for (var hr = 0; hr < heatRings.length; hr++) {
           if (!ringOnScreen(heatRings[hr])) continue;
+          ctx.beginPath();
           traceRing(heatRings[hr], level);
-        }
-        ctx.fillStyle = opt.fillColor || opt.color || "#000";
-        ctx.globalAlpha = opt.fillOpacity == null ? 0 : opt.fillOpacity;
-        ctx.fill(opt.fillRule === "evenodd" ? "evenodd" : "nonzero");
-        ctx.globalAlpha = opt.opacity == null ? 1 : opt.opacity;
-        if (opt.stroke !== false && opt.weight) {
-          ctx.strokeStyle = opt.color || "#000";
-          ctx.lineWidth = opt.weight;
-          ctx.lineJoin = opt.lineJoin || "round";
-          ctx.lineCap = opt.lineCap || "round";
-          ctx.stroke();
+          ctx.globalAlpha = opt.fillOpacity == null ? 0 : opt.fillOpacity;
+          ctx.fill("nonzero");
+          if (opt.stroke !== false && opt.weight) {
+            ctx.globalAlpha = opt.opacity == null ? 1 : opt.opacity;
+            ctx.stroke();
+          }
         }
         ctx.globalAlpha = 1;
         if (opt.interactive) hitLayers.push({ layer: layer, rings: heatRings });
