@@ -23,12 +23,22 @@ export {
   prefectureBoundariesLoaded,
   subscribePrefectureBoundaries,
 } from "./prefectureLoad";
+export { loadJapanTopology, japanTopologyLoaded } from "./topology";
 
 const municipalitiesByPrefecture = municipalitiesByPrefectureData as unknown as Record<
   string,
   string[]
 >;
 const PREFECTURE_BBOXES = prefectureBboxesData as unknown as Record<string, BoundaryBbox>;
+
+const municipalityToPrefecture: Record<string, string> = {};
+for (const [pref, codes] of Object.entries(municipalitiesByPrefecture)) {
+  for (const code of codes) municipalityToPrefecture[code] = pref;
+}
+
+export function prefectureCodeForMunicipality(lgCode: string): string | undefined {
+  return municipalityToPrefecture[lgCode];
+}
 
 const prefCodesInViewCache = new Map<string, string[]>();
 const muniCodesInViewCache = new Map<string, string[]>();

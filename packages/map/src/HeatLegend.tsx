@@ -4,7 +4,7 @@ import { StyleSheet, Text, View } from "react-native";
 
 /** Fixed scale. Not derived from the current data, zoom, or time range. */
 export const HEAT_LEGEND_STOPS = [
-  { label: "0", color: "#e2e8f0", empty: true },
+  { label: "0", color: "#252b38", empty: false },
   { label: "1–10", color: "#3b82f6", empty: false },
   { label: "11–100", color: "#06b6d4", empty: false },
   { label: "101–1k", color: "#f59e0b", empty: false },
@@ -24,10 +24,7 @@ export function HeatLegend({
   return (
     <View pointerEvents="none" style={styles.row}>
       {HEAT_LEGEND_STOPS.map((stop) => (
-        <View
-          key={stop.label}
-          style={[styles.item, { backgroundColor, borderColor }]}
-        >
+        <View key={stop.label} style={[styles.item, { backgroundColor, borderColor }]}>
           <View
             style={[
               styles.swatch,

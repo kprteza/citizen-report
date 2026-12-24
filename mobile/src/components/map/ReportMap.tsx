@@ -20,7 +20,7 @@ import {
   subscribeMunicipalityBoundaries,
   subscribePrefectureBoundaries,
 } from "../../regions/boundaries";
-import { areaLabelsForView } from "./areaLabels";
+import { areaLabelsForView, countsByAreaId } from "./areaLabels";
 import { heatCellFillColor, heatOverlayOpacity } from "./heatFillStyle";
 import { buildHeatPolygonParts } from "./heatMapPolygons";
 import {
@@ -113,13 +113,14 @@ ${LEAFLET_CSS}
   .cr-area-label-wrap { background: none !important; border: none !important; pointer-events: none !important; }
   .cr-area-label {
     transform: translate(-50%, -50%);
-    color: #f8fafc;
-    font-weight: 700;
+    color: #e8eef7;
+    font-weight: 600;
     line-height: 1;
+    letter-spacing: 0.01em;
     white-space: nowrap;
     pointer-events: none;
-    font-family: system-ui, -apple-system, sans-serif;
-    text-shadow: 0 0 3px #0f172a, 0 0 3px #0f172a, 1px 0 0 #0f172a, -1px 0 0 #0f172a, 0 1px 0 #0f172a, 0 -1px 0 #0f172a;
+    font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
+    text-shadow: 0 0 4px rgba(11,18,32,0.95), 0 1px 2px #0b1220, 1px 0 0 #0b1220, -1px 0 0 #0b1220, 0 1px 0 #0b1220, 0 -1px 0 #0b1220;
     transition: opacity 180ms linear;
   }
   .cr-cluster-badge {
@@ -696,17 +697,22 @@ export default function ReportMap({
 
   const placeLabels = useMemo(
     () =>
-      areaLabelsForView(safeView, heatDisplayLayer, locale, mapSize.width, mapSize.height).map(
-        (label) => ({
-          id: label.id,
-          text: label.text,
-          lat: label.latitude,
-          lng: label.longitude,
-          opacity: label.opacity,
-          fontSize: label.fontSize,
-        }),
-      ),
-    [safeView, heatDisplayLayer, locale, mapSize.width, mapSize.height],
+      areaLabelsForView(
+        safeView,
+        heatDisplayLayer,
+        locale,
+        mapSize.width,
+        mapSize.height,
+        countsByAreaId(heatCells),
+      ).map((label) => ({
+        id: label.id,
+        text: label.text,
+        lat: label.latitude,
+        lng: label.longitude,
+        opacity: label.opacity,
+        fontSize: label.fontSize,
+      })),
+    [safeView, heatDisplayLayer, locale, mapSize.width, mapSize.height, heatCells, muniGen],
   );
 
   // Push heat/pin overlays.

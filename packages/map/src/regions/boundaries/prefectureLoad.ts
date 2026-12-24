@@ -1,4 +1,5 @@
 import type { BoundaryShape } from "./types";
+import { loadJapanTopology } from "./topology";
 
 const prefectures: Record<string, BoundaryShape> = {};
 let loaded = false;
@@ -28,6 +29,12 @@ function notify(): void {
   for (const listener of listeners) listener();
 }
 
+export function hydratePrefectures(shapes: Record<string, BoundaryShape>): void {
+  Object.assign(prefectures, shapes);
+  loaded = true;
+  notify();
+}
+
 /** Test-only: drop loaded rings so a later import is cold again. */
 export function resetPrefectureBoundariesForTests(): void {
   for (const key of Object.keys(prefectures)) delete prefectures[key];
@@ -35,15 +42,12 @@ export function resetPrefectureBoundariesForTests(): void {
   inflight = null;
 }
 
-/** Load prefecture coastlines. National heat uses macro fills and does not wait on this. */
+/** Load prefecture rings from the compact Japan TopoJSON. */
 export async function loadPrefectureBoundaries(): Promise<void> {
   if (loaded) return;
   if (inflight) return inflight;
-  inflight = import("./prefectures.generated.json").then((mod) => {
-    Object.assign(prefectures, mod.default as unknown as Record<string, BoundaryShape>);
-    loaded = true;
+  inflight = loadJapanTopology().finally(() => {
     inflight = null;
-    notify();
   });
   return inflight;
 }

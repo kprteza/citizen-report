@@ -32,6 +32,7 @@ export {
   nextHeatLayer,
   nextPinMode,
   overlayCellsForDisplay,
+  rollupMunicipalityHeat,
   viewportAreaSqKm,
 } from "./mapDensity";
 export {
@@ -44,8 +45,15 @@ export {
   stillCovered,
 } from "./mapTier";
 export type { MapTierSamples, MapTierState } from "./mapTier";
-export { HEAT_FILL_OPACITY, heatCellFillColor, heatOverlayOpacity } from "./heatFillStyle";
-export { areaLabelsForView, areaName } from "./areaLabels";
+export {
+  HEAT_BORDER_COLOR,
+  HEAT_BORDER_WIDTH,
+  HEAT_FILL_OPACITY,
+  LAND_FILL_OPACITY,
+  heatCellFillColor,
+  heatOverlayOpacity,
+} from "./heatFillStyle";
+export { areaLabelsForView, areaName, countsByAreaId } from "./areaLabels";
 export type { AreaLabel } from "./areaLabels";
 export type { MapRegionView } from "./mapView";
 export { STREET_TILE_ATTRIBUTION, STREET_TILE_URL, streetTilesEnabled } from "./basemap";
@@ -58,6 +66,7 @@ export {
 export {
   loadMunicipalitiesForPrefectures,
   loadAllMunicipalityBoundaries,
+  loadJapanTopology,
   loadPrefectureBoundaries,
   subscribePrefectureBoundaries,
 } from "./regions/boundaries";

@@ -10,6 +10,7 @@ import type { MapRegionView } from "./mapView";
 import {
   loadMunicipalitiesForPrefectures,
   loadPrefectureBoundaries,
+  prefectureCodeForMunicipality,
   prefectureCodesInView,
 } from "./regions/boundaries";
 
@@ -66,7 +67,7 @@ test("zoom out from Naka past 45% prefecture coverage leaves municipality", () =
   assert.equal(national.heat, "macro");
 });
 
-test("municipality view draws neighbor prefecture fallbacks while their chunks are unloaded", () => {
+test("municipality view draws neighbor land from the preloaded mesh", () => {
   const cells = heatCellsFromAggregates(
     [
       { regionId: "082261", count: 1 },
@@ -84,9 +85,12 @@ test("municipality view draws neighbor prefecture fallbacks while their chunks a
   assert.ok(neighbors.length > 0, "Ibaraki zoom should still see neighboring prefectures");
   for (const code of ["tochigi", "chiba", "saitama", "gunma", "fukushima"]) {
     if (!neighbors.includes(code)) continue;
-    const fallback = cells.find((cell) => cell.id === code);
-    assert.ok(fallback, `${code} must keep land while its municipality JSON is unloaded`);
-    assert.equal(fallback?.layer, "prefecture");
+    const hasLand =
+      cells.some((cell) => cell.id === code && cell.layer === "prefecture") ||
+      cells.some(
+        (cell) => cell.layer === "municipality" && prefectureCodeForMunicipality(cell.id) === code,
+      );
+    assert.ok(hasLand, `${code} must keep land`);
   }
   assert.equal(cells.find((cell) => cell.id === "ibaraki")?.layer, undefined);
 });
@@ -121,11 +125,11 @@ test("stale Ibaraki municipality cells cannot keep a Kanto region label", () => 
   }
 });
 
-test("prefecture JSON parse + municipality recolor stay in tens of ms", () => {
+test("TopoJSON parse + municipality recolor stay in tens of ms", () => {
   const here = dirname(fileURLToPath(import.meta.url));
-  const prefPath = join(here, "regions/boundaries/prefectures.generated.json");
+  const topoPath = join(here, "regions/boundaries/japan.topo.generated.json");
   const tRead = performance.now();
-  const raw = readFileSync(prefPath, "utf8");
+  const raw = readFileSync(topoPath, "utf8");
   const tParse = performance.now();
   JSON.parse(raw);
   const parseMs = performance.now() - tParse;
@@ -143,11 +147,11 @@ test("prefecture JSON parse + municipality recolor stay in tens of ms", () => {
   const cellMs = performance.now() - tCells;
 
   assert.ok(overlay.cells.length > 0);
-  assert.ok(parseMs < 80, `prefecture JSON parse was ${parseMs.toFixed(1)}ms`);
+  assert.ok(parseMs < 80, `TopoJSON parse was ${parseMs.toFixed(1)}ms`);
   assert.ok(cellMs < 40, `municipality recolor was ${cellMs.toFixed(1)}ms`);
   console.log(
     JSON.stringify({
-      prefectureJsonBytes: raw.length,
+      topoJsonBytes: raw.length,
       readMs: +readMs.toFixed(2),
       parseMs: +parseMs.toFixed(2),
       recolorMs: +cellMs.toFixed(2),

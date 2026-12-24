@@ -4,7 +4,7 @@ import {
   getPrefectureBoundary,
   municipalityCodeForPoint,
   municipalityCodesInView,
-  municipalityPrefectureLoaded,
+  prefectureCodeForMunicipality,
   prefectureCodeForPoint,
   prefectureCodesInView,
 } from "./regions/boundaries";
@@ -54,11 +54,8 @@ export interface DensityBucket {
   label: string;
 }
 
-/**
- * No heat. The swatch is a faint land tint; the map itself draws no fill,
- * so the base map shows through on a quiet day.
- */
-export const ZERO_COUNT_COLOR = "#e2e8f0";
+/** Charcoal land when an area has no reports — Strong-Motion-style dark vector. */
+export const ZERO_COUNT_COLOR = "#252b38";
 
 /** Previous warm ramp: blue → cyan → amber → red. */
 export const DENSITY_BUCKETS: DensityBucket[] = [
@@ -319,29 +316,12 @@ function heatCellsForLayer(
     return cells;
   }
   const cells: HeatCell[] = [];
-  const loadedPrefs = new Set<string>();
-  for (const prefCode of prefectureCodesInView(view)) {
-    if (municipalityPrefectureLoaded(prefCode)) loadedPrefs.add(prefCode);
-  }
   for (const code of municipalityCodesInView(view)) {
     if (!getMunicipalityBoundary(code)) continue;
     const count = counts.get(code) ?? 0;
     cells.push({
       id: code,
       layer: "municipality",
-      count,
-      color: countToColor(count),
-    });
-  }
-  // Neighbors whose municipality JSON is not in memory still need land, or
-  // Ibaraki (etc.) floats alone in the sea after a zoom-out.
-  for (const prefCode of prefectureCodesInView(view)) {
-    if (loadedPrefs.has(prefCode)) continue;
-    if (!getPrefectureBoundary(prefCode)) continue;
-    const count = counts.get(prefCode) ?? 0;
-    cells.push({
-      id: prefCode,
-      layer: "prefecture",
       count,
       color: countToColor(count),
     });
@@ -353,16 +333,35 @@ function heatCellsForLayer(
 export const NATIONWIDE_HEAT_LAYERS: HeatCellLayer[] = ["macro", "prefecture", "municipality"];
 
 /**
- * Drop leftover cells from another tier. Municipality views may keep prefecture
- * polygons as land fallbacks while a neighbor chunk is still loading.
+ * One nationwide municipality payload is enough: prefecture and region counts
+ * are sums of those cells. Zoom/pan never hits the heatmap API.
  */
+export function rollupMunicipalityHeat(
+  cells: HeatAggregateCell[],
+): Record<HeatCellLayer, HeatAggregateCell[]> {
+  const prefecture = new Map<string, number>();
+  const macro = new Map<string, number>();
+  for (const cell of cells) {
+    const pref = prefectureCodeForMunicipality(cell.regionId);
+    if (!pref) continue;
+    prefecture.set(pref, (prefecture.get(pref) ?? 0) + cell.count);
+    const region = macroRegionForPrefecture(pref);
+    if (region) macro.set(region.code, (macro.get(region.code) ?? 0) + cell.count);
+  }
+  const toCells = (counts: Map<string, number>): HeatAggregateCell[] =>
+    [...counts.entries()].map(([regionId, count]) => ({ regionId, count }));
+  return {
+    municipality: cells,
+    prefecture: toCells(prefecture),
+    macro: toCells(macro),
+  };
+}
+
+/** Drop leftover cells from another tier. Every municipality ring is preloaded. */
 export function overlayCellsForDisplay<T extends { layer: HeatCellLayer }>(
   displayLayer: HeatCellLayer,
   cells: T[],
 ): T[] {
-  if (displayLayer === "municipality") {
-    return cells.filter((cell) => cell.layer === "municipality" || cell.layer === "prefecture");
-  }
   return cells.filter((cell) => cell.layer === displayLayer);
 }
 

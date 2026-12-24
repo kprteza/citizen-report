@@ -7,9 +7,9 @@ test("street tiles are Esri dark gray canvas, not inverted street/terrain imager
   assert.doesNotMatch(STREET_TILE_URL, /World_Street_Map|World_Imagery|World_Topo|terrain/i);
 });
 
-test("street tiles stay off until municipality or pin zoom", () => {
+test("street tiles stay off until pin zoom", () => {
   assert.equal(streetTilesEnabled("macro"), false);
   assert.equal(streetTilesEnabled("prefecture"), false);
-  assert.equal(streetTilesEnabled("municipality"), true);
+  assert.equal(streetTilesEnabled("municipality"), false);
   assert.equal(streetTilesEnabled("pins"), true);
 });

@@ -12,10 +12,7 @@ import {
   shouldShowPins,
   viewportAreaSqKm,
 } from "./mapDensity";
-import {
-  loadMunicipalitiesForPrefectures,
-  loadPrefectureBoundaries,
-} from "../regions/boundaries";
+import { loadMunicipalitiesForPrefectures, loadPrefectureBoundaries } from "../regions/boundaries";
 
 before(() =>
   Promise.all([

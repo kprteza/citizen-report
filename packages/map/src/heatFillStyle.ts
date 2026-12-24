@@ -1,21 +1,21 @@
-
 /**
- * Heat sits on top of the base map. Opaque fills hid the streets.
- * About half lets roads, terrain, and labels read through.
+ * Heat sits on dark charcoal land. Fills are nearly opaque because street
+ * tiles stay off until pin zoom — the vector land is the map.
  */
-export const HEAT_FILL_OPACITY = 0.55;
+export const HEAT_FILL_OPACITY = 0.9;
+export const LAND_FILL_OPACITY = 0.94;
 
-/** Thin edge so neighboring areas meet without a dark jagged stroke. */
-export const HEAT_BORDER_COLOR = "rgba(248, 250, 252, 0.55)";
-export const HEAT_BORDER_WIDTH = 0.8;
+/** Thin shared border, Strong-Motion-style. */
+export const HEAT_BORDER_COLOR = "rgba(196, 206, 218, 0.42)";
+export const HEAT_BORDER_WIDTH = 0.7;
 
 export function heatCellFillColor(cell: { color: string }, _isLit: boolean, _opacity = 1): string {
   return cell.color;
 }
 
-/** Zero areas draw no fill. Crossfade scales the overlay, not a second color. */
+/** Zero-count land still paints charcoal so Japan is never a hole in the sea. */
 export function heatOverlayOpacity(count: number, crossfade = 1): number {
-  if (count <= 0) return 0;
   const scale = Math.max(0, Math.min(1, crossfade));
+  if (count <= 0) return LAND_FILL_OPACITY * scale;
   return HEAT_FILL_OPACITY * scale;
 }

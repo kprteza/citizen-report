@@ -36,6 +36,7 @@ import {
   heatQueryKey,
   NATIONWIDE_HEAT_LAYERS,
   resolveHeatAggregatesForLayer,
+  rollupMunicipalityHeat,
   createMapTierSession,
   loadGeometryForView,
   resolveMapTier,
@@ -458,25 +459,28 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
         const missing = NATIONWIDE_HEAT_LAYERS.filter(
           (heatLayer) => !heatCacheRef.current.has(heatQueryKey(layer, heatLayer, observedSince)),
         );
-        await Promise.all(
-          missing.map(async (heatLayer) => {
-            const key = heatQueryKey(layer, heatLayer, observedSince);
-            const t0 = performance.now();
-            const cells = await fetchHeatMap(
-              clientConfig(deviceId ?? "dashboard"),
-              { layer: heatLayer, issueType, since: observedSince },
-              fetch,
-              controller.signal,
+        if (missing.length > 0) {
+          const t0 = performance.now();
+          const cells = await fetchHeatMap(
+            clientConfig(deviceId ?? "dashboard"),
+            { layer: "municipality", issueType, since: observedSince },
+            fetch,
+            controller.signal,
+          );
+          if (cancelled) return;
+          const rolled = rollupMunicipalityHeat(cells);
+          for (const heatLayer of NATIONWIDE_HEAT_LAYERS) {
+            heatCacheRef.current.set(
+              heatQueryKey(layer, heatLayer, observedSince),
+              rolled[heatLayer],
             );
-            if (cancelled) return;
-            heatCacheRef.current.set(key, cells);
-            mapLog("heat rollup loaded", {
-              layer: heatLayer,
-              cells: cells.length,
-              ms: +(performance.now() - t0).toFixed(1),
-            });
-          }),
-        );
+          }
+          mapLog("heat rollup loaded", {
+            layer: "municipality",
+            cells: cells.length,
+            ms: +(performance.now() - t0).toFixed(1),
+          });
+        }
         if (cancelled) return;
         applyCached(displayHeatLayer);
         mapLog("heat rollups ready", {
@@ -613,15 +617,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
       reports: reportsForHeat,
       view: mapView,
     });
-    const prefCounts =
-      displayHeatLayer === "municipality"
-        ? (heatCacheRef.current.get(heatQueryKey(layer, "prefecture", observedSince)) ?? [])
-        : [];
-    const cells = heatCellsFromAggregates(
-      prefCounts.length > 0 ? [...prefCounts, ...aggregates] : aggregates,
-      mapView,
-      displayHeatLayer,
-    );
+    const cells = heatCellsFromAggregates(aggregates, mapView, displayHeatLayer);
     const ms = performance.now() - t0;
     if (ms >= 8) {
       mapLog("heat cells", { layer: displayHeatLayer, cells: cells.length, ms: +ms.toFixed(1) });
@@ -671,6 +667,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
   const mapOverlayView = useDeferredValue(mapView);
   const mapShowPins = useDeferredValue(showPins);
 
+  /** Count badges stay off. Area titles are always drawn by the map for the active tier. */
   const showHeatLabels = false;
   const [touchUi, setTouchUi] = useState(Platform.OS !== "web");
   useEffect(() => {

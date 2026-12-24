@@ -6,6 +6,7 @@ import {
 import type { MapCoordinate } from "./japanMapLimits";
 import type { HeatCellView, MapRegionView } from "./types";
 import type { PrefectureDisplayLod } from "../../regions/boundaries/prefectureDisplay";
+import { HEAT_BORDER_COLOR, HEAT_BORDER_WIDTH } from "./heatFillStyle";
 import { PREFECTURE_BORDER_COLOR } from "./prefectureBorders";
 
 export type HeatDisplayLayer = HeatCellView["layer"] | "pins";
@@ -26,11 +27,7 @@ export function geometryLodForHeatLayer(
   return "detail";
 }
 
-function perpDistance(
-  p: MapCoordinate,
-  a: MapCoordinate,
-  b: MapCoordinate,
-): number {
+function perpDistance(p: MapCoordinate, a: MapCoordinate, b: MapCoordinate): number {
   const x = p.longitude;
   const y = p.latitude;
   const x1 = a.longitude;
@@ -135,5 +132,5 @@ export function heatPolygonStroke(
 ): { color: string; width: number } {
   // The fill's own edge is the border, so it cannot drift from a second,
   // differently simplified polyline. Round joins are set by the renderer.
-  return { color: "rgba(248, 250, 252, 0.55)", width: 0.8 };
+  return { color: HEAT_BORDER_COLOR, width: HEAT_BORDER_WIDTH };
 }

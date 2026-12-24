@@ -259,13 +259,15 @@ export const PINCH_LOCK_BODY = `
         }
         var at = toLevel(marker.getLatLng(), level);
         ctx.globalAlpha = opacity;
-        ctx.font = "700 " + (fontSize / scale) + "px system-ui, sans-serif";
+        ctx.font = "600 " + (fontSize / scale) + "px system-ui, 'Hiragino Sans', sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.lineWidth = Math.max(1, 3 / scale);
-        ctx.strokeStyle = "#0f172a";
+        ctx.lineJoin = "round";
+        ctx.miterLimit = 2;
+        ctx.lineWidth = Math.max(2.2 / scale, 1.2);
+        ctx.strokeStyle = "rgba(11,18,32,0.92)";
         ctx.strokeText(label, at.x, at.y);
-        ctx.fillStyle = "#f8fafc";
+        ctx.fillStyle = "#e8eef7";
         ctx.fillText(label, at.x, at.y);
         ctx.globalAlpha = 1;
       }

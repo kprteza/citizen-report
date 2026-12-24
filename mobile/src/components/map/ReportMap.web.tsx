@@ -43,7 +43,7 @@ import {
   markWheelZoomActivity,
   wheelZoomActive,
 } from "./mapCamera.web";
-import { areaLabelsForView, type AreaLabel } from "./areaLabels";
+import { areaLabelsForView, countsByAreaId, type AreaLabel } from "./areaLabels";
 import {
   zoomForDelta,
   type HeatCellView,
@@ -109,14 +109,27 @@ function ensureLeafletCss() {
       "padding:0 6px;border-radius:999px;color:#fff;font-size:12px;font-weight:800;" +
       "border:2px solid #fff;transform:translate(-50%,-50%);cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,0.45);}" +
       ".cr-area-label-wrap{background:none!important;border:none!important;pointer-events:none!important;}" +
-      ".cr-area-label{transform:translate(-50%,-50%);color:#f8fafc;font-weight:700;line-height:1;" +
-      "white-space:nowrap;pointer-events:none;font-family:system-ui,-apple-system,sans-serif;" +
-      "text-shadow:0 0 3px #0f172a,0 0 3px #0f172a,1px 0 0 #0f172a,-1px 0 0 #0f172a,0 1px 0 #0f172a,0 -1px 0 #0f172a;" +
+      ".cr-area-label{transform:translate(-50%,-50%);color:#e8eef7;font-weight:600;line-height:1;" +
+      "white-space:nowrap;pointer-events:none;letter-spacing:0.01em;" +
+      "font-family:system-ui,-apple-system,'Hiragino Sans','Noto Sans JP',sans-serif;" +
+      "text-shadow:0 0 4px rgba(11,18,32,0.95),0 1px 2px #0b1220,1px 0 0 #0b1220,-1px 0 0 #0b1220,0 1px 0 #0b1220,0 -1px 0 #0b1220;" +
       "transition:opacity 180ms linear;}";
     document.head.appendChild(style);
   }
 }
 ensureLeafletCss();
+
+function MapDebugBind() {
+  const map = useMap();
+  useEffect(() => {
+    (window as Window & { __CR_LEAFLET_MAP?: L.Map }).__CR_LEAFLET_MAP = map;
+    return () => {
+      const w = window as Window & { __CR_LEAFLET_MAP?: L.Map };
+      if (w.__CR_LEAFLET_MAP === map) w.__CR_LEAFLET_MAP = undefined;
+    };
+  }, [map]);
+  return null;
+}
 
 function FocusController({ focusTarget }: { focusTarget?: MapFocusTarget | null }) {
   const map = useMap();
@@ -420,12 +433,15 @@ function areaLabelIcon(label: AreaLabel) {
 function AreaNameLabels({
   layer,
   locale,
+  heatCells,
 }: {
   layer: "macro" | "prefecture" | "municipality" | "pins";
   locale: string;
+  heatCells: HeatCellView[];
 }) {
   const map = useMap();
   const [labels, setLabels] = useState<AreaLabel[]>([]);
+  const counts = useMemo(() => countsByAreaId(heatCells), [heatCells]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
     let waits = 0;
@@ -458,6 +474,7 @@ function AreaNameLabels({
           locale,
           size.x,
           size.y,
+          counts,
         ),
       );
     };
@@ -467,6 +484,8 @@ function AreaNameLabels({
     map.on("moveend", update);
     map.on("zoomend", update);
     map.on("resize", update);
+    const unsubMuni = subscribeMunicipalityBoundaries(update);
+    const unsubPref = subscribePrefectureBoundaries(update);
     // The first camera fly can finish before this listener exists. Poll until
     // the map has a real size so names are on screen without a touch.
     const poll = setInterval(update, 300);
@@ -475,11 +494,13 @@ function AreaNameLabels({
       if (timer) clearTimeout(timer);
       clearInterval(poll);
       clearTimeout(stopPoll);
+      unsubMuni();
+      unsubPref();
       map.off("moveend", update);
       map.off("zoomend", update);
       map.off("resize", update);
     };
-  }, [map, layer, locale]);
+  }, [map, layer, locale, counts]);
   return (
     <>
       {labels.map((label) => (
@@ -660,6 +681,8 @@ export default function ReportMap({
           zoomAnimation={false}
           whenReady={() => {
             mapRef.current?.invalidateSize({ animate: false });
+            (window as Window & { __CR_LEAFLET_MAP?: L.Map | null }).__CR_LEAFLET_MAP =
+              mapRef.current;
           }}
         >
           {showStreetTiles ? (
@@ -678,13 +701,14 @@ export default function ReportMap({
               interactive={false}
             />
           ) : null}
+          <MapDebugBind />
           <JapanFrameLock />
           <MapInvalidateOnResize />
           <WebMapWheelZoom />
           <ZoomController zoomCommand={zoomCommand} />
           <FocusController focusTarget={focusTarget} />
           <MapClickClear onClear={() => onSelectMarker?.(null)} />
-          <AreaNameLabels layer={heatDisplayLayer} locale={locale} />
+          <AreaNameLabels layer={heatDisplayLayer} locale={locale} heatCells={heatCells} />
           <ViewReporter onViewChange={onViewChange} onGestureStateChange={handleGesture} />
           {userLocation ? (
             <CircleMarker

@@ -1,10 +1,4 @@
-import {
-  MACRO_HEAT_MIN_AREA_SQ_KM,
-  PIN_MODE_ON_MAX_SQ_KM,
-  PREFECTURE_HEAT_MIN_AREA_SQ_KM,
-  viewportAreaSqKm,
-  type HeatCellLayer,
-} from "./mapDensity";
+import type { HeatCellLayer } from "./mapDensity";
 import type { MapRegionView } from "./mapView";
 import {
   getMunicipalityBoundary,
@@ -12,20 +6,26 @@ import {
   macroLabelCoordinate,
   municipalityCodesInView,
 } from "./regions/boundaries";
+import { getLoadedRegionBoundary } from "./regions/boundaries/regionLoad";
 import type { BoundaryBbox } from "./regions/boundaries/types";
 import { JAPAN_PREFECTURES } from "./regions/catalog";
 import { getCity } from "./regions/cities";
-import { MACRO_REGIONS } from "./regions/macroRegions";
+import { getMacroRegion, MACRO_REGIONS } from "./regions/macroRegions";
 
 export interface AreaLabel {
   id: string;
   text: string;
   latitude: number;
   longitude: number;
-  /** 0–1. Lower at the wide end of a tier, solid as you zoom in. */
+  /** 0–1. Slightly stronger for larger on-screen areas. */
   opacity: number;
   fontSize: number;
 }
+
+/** Extra pixels around each glyph before collision. */
+export const LABEL_COLLISION_PAD = 10;
+/** Minimum gap between padded label boxes. */
+export const LABEL_COLLISION_GAP = 14;
 
 const MACRO_LABELS: Record<string, { en: string; ja: string }> = {
   hokkaido: { en: "Hokkaido", ja: "北海道" },
@@ -39,7 +39,7 @@ const MACRO_LABELS: Record<string, { en: string; ja: string }> = {
   okinawa: { en: "Okinawa", ja: "沖縄" },
 };
 
-/** Larger regions win when names would overlap. */
+/** Fallback when the region mesh is not loaded yet. Larger regions win. */
 const MACRO_PRIORITY: Record<string, number> = {
   hokkaido: 90,
   tohoku: 80,
@@ -52,12 +52,33 @@ const MACRO_PRIORITY: Record<string, number> = {
   okinawa: 20,
 };
 
+/** Skip a name when its visible land is smaller than this on the short axis. */
+const MIN_SIDE_PX: Record<HeatCellLayer, number> = {
+  macro: 36,
+  prefecture: 48,
+  municipality: 52,
+};
+
+/** Skip a name when its visible land is a tiny fraction of the phone screen. */
+const MIN_AREA_FRAC: Record<HeatCellLayer, number> = {
+  macro: 0.012,
+  prefecture: 0.018,
+  municipality: 0.03,
+};
+
+const FONT_SIZE: Record<HeatCellLayer, number> = {
+  macro: 13,
+  prefecture: 12,
+  municipality: 11,
+};
+
 interface Candidate {
   id: string;
   text: string;
   latitude: number;
   longitude: number;
   priority: number;
+  pixelArea: number;
 }
 
 function isJa(locale: string): boolean {
@@ -80,33 +101,39 @@ export function areaName(layer: HeatCellLayer, id: string, locale: string): stri
   return ja ? city.nameJa : city.name;
 }
 
-function bboxAreaSqKm(bbox: BoundaryBbox): number {
-  const [minLat, minLng, maxLat, maxLng] = bbox;
-  const latKm = (maxLat - minLat) * 111.32;
-  const midLat = (minLat + maxLat) / 2;
-  const lngKm = (maxLng - minLng) * 111.32 * Math.cos((midLat * Math.PI) / 180);
-  return Math.abs(latKm * lngKm);
+export function countsByAreaId(
+  cells: Iterable<{ id: string; count: number }>,
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const cell of cells) counts.set(cell.id, cell.count);
+  return counts;
 }
 
-function labelOpacity(area: number, layer: HeatCellLayer): number {
-  let t = 1;
-  if (layer === "macro") {
-    t = (8_500_000 - area) / (8_500_000 - MACRO_HEAT_MIN_AREA_SQ_KM);
-  } else if (layer === "prefecture") {
-    t = (MACRO_HEAT_MIN_AREA_SQ_KM - area) / (MACRO_HEAT_MIN_AREA_SQ_KM - PREFECTURE_HEAT_MIN_AREA_SQ_KM);
-  } else {
-    t = (PREFECTURE_HEAT_MIN_AREA_SQ_KM - area) / (PREFECTURE_HEAT_MIN_AREA_SQ_KM - PIN_MODE_ON_MAX_SQ_KM);
+function unionBbox(bboxes: BoundaryBbox[]): BoundaryBbox | undefined {
+  if (bboxes.length === 0) return undefined;
+  let minLat = 90;
+  let minLng = 180;
+  let maxLat = -90;
+  let maxLng = -180;
+  for (const [a, b, c, d] of bboxes) {
+    if (a < minLat) minLat = a;
+    if (b < minLng) minLng = b;
+    if (c > maxLat) maxLat = c;
+    if (d > maxLng) maxLng = d;
   }
-  const x = Math.max(0, Math.min(1, t));
-  return 0.72 + 0.28 * x;
+  return [minLat, minLng, maxLat, maxLng];
 }
 
-function textWidth(text: string, fontSize: number): number {
-  let width = 0;
-  for (const ch of text) {
-    width += ch.charCodeAt(0) > 255 ? fontSize : fontSize * 0.56;
-  }
-  return width;
+function bboxForMacro(code: string): BoundaryBbox | undefined {
+  const loaded = getLoadedRegionBoundary(code);
+  if (loaded) return loaded.bbox;
+  const macro = getMacroRegion(code);
+  if (!macro) return undefined;
+  return unionBbox(
+    macro.prefectureCodes
+      .map((pref) => getPrefectureBoundary(pref)?.bbox)
+      .filter((bbox): bbox is BoundaryBbox => Boolean(bbox)),
+  );
 }
 
 function inView(latitude: number, longitude: number, view: MapRegionView): boolean {
@@ -150,65 +177,148 @@ function labelAnchor(
   };
 }
 
+function visiblePixelBox(
+  bbox: BoundaryBbox,
+  view: MapRegionView,
+  width: number,
+  height: number,
+): { x: number; y: number; w: number; h: number } | null {
+  const [minLat, minLng, maxLat, maxLng] = bbox;
+  const west = view.longitude - view.longitudeDelta / 2;
+  const south = view.latitude - view.latitudeDelta / 2;
+  const east = west + view.longitudeDelta;
+  const north = south + view.latitudeDelta;
+  const visWest = Math.max(minLng, west);
+  const visEast = Math.min(maxLng, east);
+  const visSouth = Math.max(minLat, south);
+  const visNorth = Math.min(maxLat, north);
+  if (visEast <= visWest || visNorth <= visSouth) return null;
+  return {
+    x: ((visWest - west) / view.longitudeDelta) * width,
+    y: ((north - visNorth) / view.latitudeDelta) * height,
+    w: ((visEast - visWest) / view.longitudeDelta) * width,
+    h: ((visNorth - visSouth) / view.latitudeDelta) * height,
+  };
+}
+
+function largeEnoughOnScreen(
+  box: { w: number; h: number },
+  layer: HeatCellLayer,
+  width: number,
+  height: number,
+  labelW: number,
+  labelH: number,
+): boolean {
+  const short = Math.min(box.w, box.h);
+  if (short < MIN_SIDE_PX[layer]) return false;
+  if (box.w * box.h < width * height * MIN_AREA_FRAC[layer]) return false;
+  if (box.w < labelW * 1.05 || box.h < labelH * 1.15) return false;
+  return true;
+}
+
+function textWidth(text: string, fontSize: number): number {
+  let width = 0;
+  for (const ch of text) {
+    width += ch.charCodeAt(0) > 255 ? fontSize : fontSize * 0.56;
+  }
+  return width;
+}
+
+function reportBoost(count: number | undefined): number {
+  return (count ?? 0) > 0 ? 2.2 : 1;
+}
+
 function candidatesFor(
   view: MapRegionView,
   layer: HeatCellLayer,
   locale: string,
+  width: number,
+  height: number,
+  counts: ReadonlyMap<string, number> | undefined,
+  fontSize: number,
 ): Candidate[] {
   const ja = isJa(locale);
+  const labelH = fontSize;
+  const items: Candidate[] = [];
+
   if (layer === "macro") {
-    const items: Candidate[] = [];
     for (const macro of MACRO_REGIONS) {
       const coord = macroLabelCoordinate(macro.code);
       const label = MACRO_LABELS[macro.code];
       if (!coord || !label) continue;
-      if (!inView(coord.latitude, coord.longitude, view)) continue;
+      const text = ja ? label.ja : label.en;
+      const bbox = bboxForMacro(macro.code);
+      const pixels = bbox ? visiblePixelBox(bbox, view, width, height) : null;
+      if (pixels) {
+        if (!largeEnoughOnScreen(pixels, layer, width, height, textWidth(text, fontSize), labelH)) {
+          continue;
+        }
+      } else if (!inView(coord.latitude, coord.longitude, view)) {
+        continue;
+      }
+      const pixelArea = pixels ? pixels.w * pixels.h : (MACRO_PRIORITY[macro.code] ?? 0);
       items.push({
         id: macro.code,
-        text: ja ? label.ja : label.en,
+        text,
         latitude: coord.latitude,
         longitude: coord.longitude,
-        priority: MACRO_PRIORITY[macro.code] ?? 0,
+        pixelArea,
+        priority: pixelArea * reportBoost(counts?.get(macro.code)),
       });
     }
     return items;
   }
 
   if (layer === "prefecture") {
-    const items: Candidate[] = [];
     for (const pref of JAPAN_PREFECTURES) {
       const shape = getPrefectureBoundary(pref.code);
       if (!shape) continue;
+      const pixels = visiblePixelBox(shape.bbox, view, width, height);
+      if (!pixels) continue;
+      const text = ja ? pref.nameJa : pref.name;
+      if (!largeEnoughOnScreen(pixels, layer, width, height, textWidth(text, fontSize), labelH)) {
+        continue;
+      }
       const [latitude, longitude] = shape.label;
       const anchor = labelAnchor(latitude, longitude, shape.bbox, view);
       if (!anchor) continue;
+      const pixelArea = pixels.w * pixels.h;
       items.push({
         id: pref.code,
-        text: ja ? pref.nameJa : pref.name,
+        text,
         latitude: anchor.latitude,
         longitude: anchor.longitude,
-        priority: bboxAreaSqKm(shape.bbox),
+        pixelArea,
+        priority: pixelArea * reportBoost(counts?.get(pref.code)),
       });
     }
     return items;
   }
 
-  const items: Candidate[] = [];
   for (const code of municipalityCodesInView(view)) {
     const shape = getMunicipalityBoundary(code);
     const city = getCity(code);
     if (!shape || !city) continue;
+    const pixels = visiblePixelBox(shape.bbox, view, width, height);
+    if (!pixels) continue;
+    const text = ja ? city.nameJa : city.name;
+    if (!largeEnoughOnScreen(pixels, layer, width, height, textWidth(text, fontSize), labelH)) {
+      continue;
+    }
     const [latitude, longitude] = shape.label;
+    const anchor = labelAnchor(latitude, longitude, shape.bbox, view);
+    if (!anchor) continue;
+    const pixelArea = pixels.w * pixels.h;
     items.push({
       id: code,
-      text: ja ? city.nameJa : city.name,
-      latitude,
-      longitude,
-      priority: bboxAreaSqKm(shape.bbox),
+      text,
+      latitude: anchor.latitude,
+      longitude: anchor.longitude,
+      pixelArea,
+      priority: pixelArea * reportBoost(counts?.get(code)),
     });
   }
-  items.sort((a, b) => b.priority - a.priority);
-  return items.slice(0, 48);
+  return items;
 }
 
 interface Box {
@@ -219,12 +329,14 @@ interface Box {
 }
 
 function overlaps(a: Box, b: Box, gap: number): boolean {
-  return a.x < b.x + b.w + gap && a.x + a.w + gap > b.x && a.y < b.y + b.h + gap && a.y + a.h + gap > b.y;
+  return (
+    a.x < b.x + b.w + gap && a.x + a.w + gap > b.x && a.y < b.y + b.h + gap && a.y + a.h + gap > b.y
+  );
 }
 
 /**
- * Place names for the current tier. Higher-priority (larger) areas keep their
- * label when two would overlap. Names only — never counts.
+ * Place names for the current tier. Larger on-screen areas (and areas with
+ * reports) keep their title; overlapping or tiny names are skipped.
  */
 export function areaLabelsForView(
   view: MapRegionView,
@@ -232,53 +344,45 @@ export function areaLabelsForView(
   locale: string,
   width: number,
   height: number,
+  counts?: ReadonlyMap<string, number>,
 ): AreaLabel[] {
   if (layer === "pins" || width < 2 || height < 2) return [];
   if (view.latitudeDelta <= 0 || view.longitudeDelta <= 0) return [];
 
-  const fontSize = layer === "macro" ? 13 : layer === "prefecture" ? 12 : 11;
-  const opacity = labelOpacity(viewportAreaSqKm(view), layer);
+  const fontSize = FONT_SIZE[layer];
   const west = view.longitude - view.longitudeDelta / 2;
   const north = view.latitude + view.latitudeDelta / 2;
   const placed: Box[] = [];
   const labels: AreaLabel[] = [];
-  const items = candidatesFor(view, layer, locale).sort((a, b) => b.priority - a.priority);
+  const items = candidatesFor(view, layer, locale, width, height, counts, fontSize).sort(
+    (a, b) => b.priority - a.priority,
+  );
+  const screen = width * height;
 
   for (const item of items) {
     const x = ((item.longitude - west) / view.longitudeDelta) * width;
     const y = ((north - item.latitude) / view.latitudeDelta) * height;
-    if (x < -8 || y < -8 || x > width + 8 || y > height + 8) continue;
+    if (x < 8 || y < 8 || x > width - 8 || y > height - 8) continue;
     const w = textWidth(item.text, fontSize);
     const h = fontSize;
-    let box: Box = { x: x - w / 2, y: y - h / 2, w, h };
-    const mustShow = layer === "macro";
-    if (placed.some((other) => overlaps(box, other, 6))) {
-      const shifts = [
-        [0, 16],
-        [0, -16],
-        [18, 8],
-        [-18, 8],
-        [0, 28],
-      ];
-      let placedBox: Box | null = null;
-      for (const [dx, dy] of shifts) {
-        const nudged = { x: box.x + dx, y: box.y + dy, w, h };
-        if (nudged.x < 0 || nudged.y < 0 || nudged.x + w > width || nudged.y + h > height) continue;
-        if (!placed.some((other) => overlaps(nudged, other, 4))) {
-          placedBox = nudged;
-          break;
-        }
-      }
-      if (!placedBox && !mustShow) continue;
-      box = placedBox ?? box;
+    const box: Box = {
+      x: x - w / 2 - LABEL_COLLISION_PAD,
+      y: y - h / 2 - LABEL_COLLISION_PAD,
+      w: w + LABEL_COLLISION_PAD * 2,
+      h: h + LABEL_COLLISION_PAD * 2,
+    };
+    if (box.x < -4 || box.y < -4 || box.x + box.w > width + 4 || box.y + box.h > height + 4) {
+      continue;
     }
+    if (placed.some((other) => overlaps(box, other, LABEL_COLLISION_GAP))) continue;
     placed.push(box);
+    const frac = Math.min(1, item.pixelArea / Math.max(screen * 0.08, 1));
     labels.push({
       id: item.id,
       text: item.text,
-      latitude: item.latitude + ((box.y + h / 2 - y) / height) * view.latitudeDelta * -1,
-      longitude: item.longitude + ((box.x + w / 2 - x) / width) * view.longitudeDelta,
-      opacity,
+      latitude: item.latitude,
+      longitude: item.longitude,
+      opacity: 0.82 + 0.16 * frac,
       fontSize,
     });
   }
