@@ -10,7 +10,7 @@ import { loadPrefectureBoundaries } from "../regions/boundaries";
 
 before(() => loadPrefectureBoundaries());
 
-test("resolveHeatAggregatesForLayer avoids macro ids when display is prefecture", () => {
+test("resolveHeatAggregatesForLayer uses nationwide cache, not report PIP", () => {
   const view = {
     latitude: 35.68,
     longitude: 139.7,
@@ -23,19 +23,19 @@ test("resolveHeatAggregatesForLayer avoids macro ids when display is prefecture"
     cells: [{ regionId: "kanto", count: 12 }],
   };
   const reports = [{ latitude: 35.69, longitude: 139.69 }];
+  const cache = new Map([["all:prefecture", [{ regionId: "tokyo", count: 4 }]]]);
   const aggregates = resolveHeatAggregatesForLayer("prefecture", macroState, {
     cacheKey: "all:prefecture",
-    cache: new Map(),
+    cache,
     reports,
     view,
   });
   const cells = heatCellsFromAggregates(aggregates, view, "prefecture");
   const tokyo = cells.find((c) => c.id === "tokyo");
-  assert.equal(tokyo?.count, 1);
-  assert.notEqual(tokyo?.count, 0);
+  assert.equal(tokyo?.count, 4);
 });
 
-test("resolveHeatAggregatesForLayer falls back when server cells are still empty", () => {
+test("resolveHeatAggregatesForLayer does not point-in-polygon on a cache miss", () => {
   const view = {
     latitude: 35.69,
     longitude: 139.69,
@@ -53,7 +53,7 @@ test("resolveHeatAggregatesForLayer falls back when server cells are still empty
     reports,
     view,
   });
-  assert.ok(aggregates.some((a) => a.regionId === "tokyo" && a.count > 0));
+  assert.deepEqual(aggregates, []);
 });
 
 test("a settled empty heat response is not replaced with another query", () => {

@@ -21,13 +21,17 @@ export {
   maxMunicipalityCoverage,
   maxPrefectureCoverage,
   maxRegionCoverage,
+  municipalityPrefecturesNeeded,
 } from "./viewportCoverage";
 export type { CoverageSample } from "./viewportCoverage";
 export {
   DENSITY_BUCKETS,
+  NATIONWIDE_HEAT_LAYERS,
+  alignedHeatOverlay,
   heatLayerForView,
   nextHeatLayer,
   nextPinMode,
+  overlayCellsForDisplay,
   viewportAreaSqKm,
 } from "./mapDensity";
 export {

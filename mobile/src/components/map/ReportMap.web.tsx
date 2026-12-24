@@ -32,6 +32,7 @@ import {
   LEAFLET_PINCH_CSS,
   STREET_TILE_ATTRIBUTION,
   STREET_TILE_URL,
+  municipalityPrefecturesNeeded,
   streetTilesEnabled,
 } from "../../../../packages/map/src/index";
 import {
@@ -53,7 +54,6 @@ import {
 import {
   loadMunicipalitiesForPrefectures,
   loadPrefectureBoundaries,
-  prefectureCodesInView,
   subscribeMunicipalityBoundaries,
   subscribePrefectureBoundaries,
 } from "../../regions/boundaries";
@@ -343,6 +343,9 @@ function JapanFrameLock() {
   const map = useMap();
   const placed = useRef(false);
   useEffect(() => {
+    const host = map.getContainer() as HTMLElement & { __crMap?: L.Map };
+    host.__crMap = map;
+    (window as Window & { __CR_LEAFLET?: L.Map }).__CR_LEAFLET = map;
     const apply = () => {
       map.invalidateSize({ animate: false });
       const size = map.getSize();
@@ -555,6 +558,16 @@ export default function ReportMap({
     () => heatTier ?? resolveHeatDisplayLayer(showPins, heatCells),
     [heatTier, showPins, heatCells],
   );
+  useEffect(() => {
+    const debug = window as Window & {
+      __CR_HEAT?: { layer: string; cellLayers: string[]; count: number };
+    };
+    debug.__CR_HEAT = {
+      layer: heatDisplayLayer,
+      cellLayers: [...new Set(heatCells.map((cell) => cell.layer))],
+      count: heatCells.length,
+    };
+  }, [heatDisplayLayer, heatCells]);
   const [muniGen, setMuniGen] = useState(0);
   useEffect(() => {
     const unsubMuni = subscribeMunicipalityBoundaries(() => setMuniGen((n) => n + 1));
@@ -566,9 +579,9 @@ export default function ReportMap({
     };
   }, []);
   useEffect(() => {
-    if (heatDisplayLayer === "macro") return;
-    void loadMunicipalitiesForPrefectures(prefectureCodesInView(lodView ?? view));
-  }, [lodView, view, heatDisplayLayer]);
+    if (heatDisplayLayer !== "municipality" && !showPins) return;
+    void loadMunicipalitiesForPrefectures(municipalityPrefecturesNeeded(lodView ?? view));
+  }, [lodView, view, heatDisplayLayer, showPins]);
   const showStreetTiles = streetTilesEnabled(heatDisplayLayer) || showPins;
   const borderLodView = lodView ?? view;
   const landAndHeatLod = showPins

@@ -34,6 +34,7 @@ import {
   heatCellsFromAggregates,
   heatLayerForView,
   heatQueryKey,
+  NATIONWIDE_HEAT_LAYERS,
   resolveHeatAggregatesForLayer,
   createMapTierSession,
   loadGeometryForView,
@@ -425,113 +426,93 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     if (pinMode) return;
 
     const issueType = layer === "all" ? undefined : layer;
-    const isNationwideTier = displayHeatLayer === "macro" || displayHeatLayer === "prefecture";
-    const sinceKey = observedSince ?? "all";
     const cacheKey = heatQueryKey(layer, displayHeatLayer, observedSince);
+    const applyCached = (heatLayer: HeatCellLayer): boolean => {
+      const key = heatQueryKey(layer, heatLayer, observedSince);
+      const cached = heatCacheRef.current.get(key);
+      if (!cached) return false;
+      setHeatState((prev) =>
+        prev.key === key && prev.layer === heatLayer && prev.cells === cached && prev.ready
+          ? prev
+          : { layer: heatLayer, cells: cached, key, ready: true },
+      );
+      return true;
+    };
 
-    if (isNationwideTier) {
-      const cached = heatCacheRef.current.get(cacheKey);
-      if (cached) {
-        setHeatState((prev) =>
-          prev.key === cacheKey && prev.cells === cached
-            ? prev
-            : { layer: displayHeatLayer, cells: cached, key: cacheKey, ready: true },
-        );
-        return;
-      }
-    } else {
-      const currentBbox = bboxOfView(mapView);
-      const muniCached = muniCacheRef.current;
-      if (
-        muniCached &&
-        muniCached.filter === layer &&
-        muniCached.since === sinceKey &&
-        bboxContains(muniCached.bbox, currentBbox)
-      ) {
-        setHeatState((prev) =>
-          prev.key === cacheKey && prev.cells === muniCached.cells
-            ? prev
-            : { layer: "municipality", cells: muniCached.cells, key: cacheKey, ready: true },
-        );
-        return;
-      }
+    // Recolor is a cache lookup — zoom must not wait on bbox or PIP.
+    if (applyCached(displayHeatLayer)) {
+      const missingWarm = NATIONWIDE_HEAT_LAYERS.filter(
+        (heatLayer) => !heatCacheRef.current.has(heatQueryKey(layer, heatLayer, observedSince)),
+      );
+      if (missingWarm.length === 0) return;
     }
 
     const controller = new AbortController();
     let cancelled = false;
-    const debounceMs = isNationwideTier ? 0 : 180;
-    const fetchBbox = isNationwideTier ? undefined : paddedBboxOfView(mapView, 1.5);
     const filteredReports =
       layer === "all" ? scopeReports : scopeReports.filter((r) => r.issueType === layer);
+    const started = performance.now();
 
-    const timer = setTimeout(() => {
-      void (async () => {
-        try {
-          const cells = await fetchHeatMap(
-            clientConfig(deviceId ?? "dashboard"),
-            {
-              layer: displayHeatLayer,
-              issueType,
-              bbox: fetchBbox,
-              since: observedSince,
-            },
-            fetch,
-            controller.signal,
-          );
-          if (cancelled) return;
-          if (isNationwideTier) {
-            heatCacheRef.current.set(cacheKey, cells);
-          } else if (fetchBbox) {
-            muniCacheRef.current = { filter: layer, since: sinceKey, bbox: fetchBbox, cells };
-          }
-          setHeatState({ layer: displayHeatLayer, cells, key: cacheKey, ready: true });
-          mapLog("heat map loaded", {
-            layer: displayHeatLayer,
-            cells: cells.length,
-            filter: layer,
-          });
-
-          // Warm prefecture cache quietly when starting on macro for instant zoom-in.
-          const prefKey = heatQueryKey(layer, "prefecture", observedSince);
-          if (displayHeatLayer === "macro" && !heatCacheRef.current.has(prefKey)) {
-            void fetchHeatMap(
+    void (async () => {
+      try {
+        const missing = NATIONWIDE_HEAT_LAYERS.filter(
+          (heatLayer) => !heatCacheRef.current.has(heatQueryKey(layer, heatLayer, observedSince)),
+        );
+        await Promise.all(
+          missing.map(async (heatLayer) => {
+            const key = heatQueryKey(layer, heatLayer, observedSince);
+            const t0 = performance.now();
+            const cells = await fetchHeatMap(
               clientConfig(deviceId ?? "dashboard"),
-              { layer: "prefecture", issueType, since: observedSince },
+              { layer: heatLayer, issueType, since: observedSince },
               fetch,
               controller.signal,
-            )
-              .then((prefCells) => {
-                if (!cancelled) heatCacheRef.current.set(prefKey, prefCells);
-              })
-              .catch(() => {});
-          }
-        } catch (err) {
-          if (cancelled || isAbortError(err)) return;
-          const status = err instanceof Error && /\(404\)/.test(err.message) ? 404 : 0;
-          if (status === 404) {
-            const fallback = heatAggregatesFromReports(filteredReports, mapView, displayHeatLayer);
-            setHeatState({ layer: displayHeatLayer, cells: fallback, key: cacheKey, ready: true });
-            mapLog("heat map fallback (client)", {
-              layer: displayHeatLayer,
-              cells: fallback.length,
+            );
+            if (cancelled) return;
+            heatCacheRef.current.set(key, cells);
+            mapLog("heat rollup loaded", {
+              layer: heatLayer,
+              cells: cells.length,
+              ms: +(performance.now() - t0).toFixed(1),
             });
-            return;
-          }
-          reportError(err, {
-            area: "dashboard",
-            action: "fetchHeatMap",
-            extra: { scope, layer },
+          }),
+        );
+        if (cancelled) return;
+        applyCached(displayHeatLayer);
+        mapLog("heat rollups ready", {
+          layer: displayHeatLayer,
+          filter: layer,
+          ms: +(performance.now() - started).toFixed(1),
+        });
+      } catch (err) {
+        if (cancelled || isAbortError(err)) return;
+        const status = err instanceof Error && /\(404\)/.test(err.message) ? 404 : 0;
+        if (status === 404) {
+          const fallback = heatAggregatesFromReports(
+            filteredReports,
+            mapViewRef.current,
+            displayHeatLayer,
+          );
+          setHeatState({ layer: displayHeatLayer, cells: fallback, key: cacheKey, ready: true });
+          mapLog("heat map fallback (client)", {
+            layer: displayHeatLayer,
+            cells: fallback.length,
           });
+          return;
         }
-      })();
-    }, debounceMs);
+        reportError(err, {
+          area: "dashboard",
+          action: "fetchHeatMap",
+          extra: { scope, layer },
+        });
+      }
+    })();
 
     return () => {
       cancelled = true;
-      clearTimeout(timer);
       controller.abort();
     };
-  }, [deviceId, displayHeatLayer, layer, mapView, observedSince, pinMode, scope, scopeReports]);
+  }, [deviceId, displayHeatLayer, layer, observedSince, pinMode, scope, scopeReports]);
 
   useEffect(() => {
     if (!pinMode) {
@@ -625,13 +606,27 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     const scopeStamp = `${layer}:${observedSince ?? "all"}`;
     const reportsForHeat = loadedScopeKeyRef.current === scopeStamp ? filteredReports : [];
     const cacheKey = heatQueryKey(layer, displayHeatLayer, observedSince);
+    const t0 = performance.now();
     const aggregates = resolveHeatAggregatesForLayer(displayHeatLayer, heatState, {
       cacheKey,
       cache: heatCacheRef.current,
       reports: reportsForHeat,
       view: mapView,
     });
-    return heatCellsFromAggregates(aggregates, mapView, displayHeatLayer);
+    const prefCounts =
+      displayHeatLayer === "municipality"
+        ? (heatCacheRef.current.get(heatQueryKey(layer, "prefecture", observedSince)) ?? [])
+        : [];
+    const cells = heatCellsFromAggregates(
+      prefCounts.length > 0 ? [...prefCounts, ...aggregates] : aggregates,
+      mapView,
+      displayHeatLayer,
+    );
+    const ms = performance.now() - t0;
+    if (ms >= 8) {
+      mapLog("heat cells", { layer: displayHeatLayer, cells: cells.length, ms: +ms.toFixed(1) });
+    }
+    return cells;
   }, [
     heatState,
     mapView,

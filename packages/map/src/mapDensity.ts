@@ -4,6 +4,7 @@ import {
   getPrefectureBoundary,
   municipalityCodeForPoint,
   municipalityCodesInView,
+  municipalityPrefectureLoaded,
   prefectureCodeForPoint,
   prefectureCodesInView,
 } from "./regions/boundaries";
@@ -318,6 +319,10 @@ function heatCellsForLayer(
     return cells;
   }
   const cells: HeatCell[] = [];
+  const loadedPrefs = new Set<string>();
+  for (const prefCode of prefectureCodesInView(view)) {
+    if (municipalityPrefectureLoaded(prefCode)) loadedPrefs.add(prefCode);
+  }
   for (const code of municipalityCodesInView(view)) {
     if (!getMunicipalityBoundary(code)) continue;
     const count = counts.get(code) ?? 0;
@@ -328,7 +333,49 @@ function heatCellsForLayer(
       color: countToColor(count),
     });
   }
+  // Neighbors whose municipality JSON is not in memory still need land, or
+  // Ibaraki (etc.) floats alone in the sea after a zoom-out.
+  for (const prefCode of prefectureCodesInView(view)) {
+    if (loadedPrefs.has(prefCode)) continue;
+    if (!getPrefectureBoundary(prefCode)) continue;
+    const count = counts.get(prefCode) ?? 0;
+    cells.push({
+      id: prefCode,
+      layer: "prefecture",
+      count,
+      color: countToColor(count),
+    });
+  }
   return cells;
+}
+
+/** Nationwide rollups are tiny (9 + 47 + occupied municipalities) — prefetch all three. */
+export const NATIONWIDE_HEAT_LAYERS: HeatCellLayer[] = ["macro", "prefecture", "municipality"];
+
+/**
+ * Drop leftover cells from another tier. Municipality views may keep prefecture
+ * polygons as land fallbacks while a neighbor chunk is still loading.
+ */
+export function overlayCellsForDisplay<T extends { layer: HeatCellLayer }>(
+  displayLayer: HeatCellLayer,
+  cells: T[],
+): T[] {
+  if (displayLayer === "municipality") {
+    return cells.filter((cell) => cell.layer === "municipality" || cell.layer === "prefecture");
+  }
+  return cells.filter((cell) => cell.layer === displayLayer);
+}
+
+/**
+ * Polygon fill and place labels always share `displayLayer`. Stale municipality
+ * cells cannot keep a region name ("Kanto") on screen, and cannot keep Ibaraki
+ * floating after the camera has already left municipality tier.
+ */
+export function alignedHeatOverlay<T extends { layer: HeatCellLayer }>(
+  displayLayer: HeatCellLayer,
+  cells: T[],
+): { layer: HeatCellLayer; cells: T[] } {
+  return { layer: displayLayer, cells: overlayCellsForDisplay(displayLayer, cells) };
 }
 
 /** Builds polygon heat cells from server pre-aggregated counts. */
@@ -371,5 +418,7 @@ export function resolveHeatAggregatesForLayer(
   }
   const cached = options.cache.get(options.cacheKey);
   if (cached) return cached;
-  return heatAggregatesFromReports(options.reports, options.view, displayLayer);
+  // Never point-in-polygon the report list on zoom. Nationwide rollups are
+  // tiny and cached; a miss stays empty until the fetch lands.
+  return [];
 }

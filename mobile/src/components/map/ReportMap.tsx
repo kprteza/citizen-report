@@ -17,7 +17,6 @@ import {
   loadMunicipalitiesForPrefectures,
   loadPrefectureBoundaries,
   macroLabelCoordinate,
-  prefectureCodesInView,
   subscribeMunicipalityBoundaries,
   subscribePrefectureBoundaries,
 } from "../../regions/boundaries";
@@ -47,6 +46,7 @@ import {
   PINCH_LOCK_BODY,
   STREET_TILE_ATTRIBUTION,
   STREET_TILE_URL,
+  municipalityPrefecturesNeeded,
   streetTilesEnabled,
 } from "../../../../packages/map/src/index";
 import type { MapCoordinate } from "./japanMapLimits";
@@ -567,9 +567,9 @@ export default function ReportMap({
     };
   }, []);
   useEffect(() => {
-    if (heatDisplayLayer === "macro") return;
-    void loadMunicipalitiesForPrefectures(prefectureCodesInView(_lodView ?? view));
-  }, [_lodView, view, heatDisplayLayer]);
+    if (heatDisplayLayer !== "municipality" && !showPins) return;
+    void loadMunicipalitiesForPrefectures(municipalityPrefecturesNeeded(_lodView ?? view));
+  }, [_lodView, view, heatDisplayLayer, showPins]);
   const geometryLod = useMemo(() => geometryLodForHeatLayer(heatDisplayLayer), [heatDisplayLayer]);
 
   const heatCellMap = useMemo(() => {
@@ -689,7 +689,9 @@ export default function ReportMap({
 
   useEffect(() => {
     if (!ready) return;
-    inject(`window.__CR_MAP && window.__CR_MAP.setStreetTiles(${showStreetTiles ? "true" : "false"})`);
+    inject(
+      `window.__CR_MAP && window.__CR_MAP.setStreetTiles(${showStreetTiles ? "true" : "false"})`,
+    );
   }, [ready, showStreetTiles, inject]);
 
   const placeLabels = useMemo(
