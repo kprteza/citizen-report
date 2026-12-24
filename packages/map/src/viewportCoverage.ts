@@ -19,7 +19,12 @@ function viewportAreaSqKm(view: MapRegionView): number {
 }
 
 /**
- * Enter a finer tier when one area covers this much of the screen.
+ * Enter a finer tier when one area's visible footprint covers this much of
+ * the screen. "Footprint" is the larger of filled land and the bounding box
+ * of the largest ring actually in view — so a region that dominates the
+ * frame (Kanto filling the phone, Tohoku spanning top-to-bottom) opens
+ * prefectures even when half the pixels are sea. Distant island rings
+ * (Tokyo's Ogasawara chain) do not stretch that box across the national map.
  * Zooming out uses the same fraction, so the switch is symmetric.
  */
 export const COVERAGE_ENTER = 0.5;
@@ -122,36 +127,63 @@ function bboxFraction(bbox: BoundaryBbox, view: MapRegionView): number {
   return overlap / viewArea;
 }
 
-function ringCoverage(
-  ring: CompactRing,
-  view: MapRegionView,
-  west: number,
-  east: number,
-  south: number,
-  north: number,
-  viewArea: number,
-): number {
-  const lat0 = view.latitude;
-  const projected = ring.map(([latitude, longitude]) => project(latitude, longitude, lat0));
-  const clipped = clipToRect(projected, west, east, south, north);
-  if (clipped.length < 3) return 0;
-  return shoelace(clipped) / viewArea;
+interface VisibleFootprint {
+  /** Filled polygon area / viewport area (sea between coasts is not land). */
+  land: number;
+  /** Axis-aligned box of rings clipped to the view / viewport (includes bays). */
+  bboxArea: number;
 }
 
-function shapeCoverage(rings: CompactRing[], bbox: BoundaryBbox, view: MapRegionView): number {
-  if (bboxFraction(bbox, view) < COVERAGE_EXIT) return 0;
+function emptyFootprint(): VisibleFootprint {
+  return { land: 0, bboxArea: 0 };
+}
+
+function footprintValue(footprint: VisibleFootprint): number {
+  return Math.max(footprint.land, footprint.bboxArea);
+}
+
+function visibleFootprint(rings: CompactRing[], view: MapRegionView): VisibleFootprint {
   const viewArea = viewportAreaSqKm(view);
-  if (viewArea <= 0) return 0;
+  if (viewArea <= 0 || rings.length === 0) return emptyFootprint();
   const lat0 = view.latitude;
   const north = project(view.latitude + view.latitudeDelta / 2, view.longitude, lat0).y;
   const south = project(view.latitude - view.latitudeDelta / 2, view.longitude, lat0).y;
   const east = project(view.latitude, view.longitude + view.longitudeDelta / 2, lat0).x;
   const west = project(view.latitude, view.longitude - view.longitudeDelta / 2, lat0).x;
-  let covered = 0;
+  const rectW = east - west;
+  const rectH = north - south;
+  if (rectW <= 0 || rectH <= 0) return emptyFootprint();
+
+  let land = 0;
+  let bboxArea = 0;
   for (const ring of rings) {
-    covered += ringCoverage(ring, view, west, east, south, north, viewArea);
+    const projected = ring.map(([latitude, longitude]) => project(latitude, longitude, lat0));
+    const clipped = clipToRect(projected, west, east, south, north);
+    if (clipped.length < 2) continue;
+    if (clipped.length >= 3) land += shoelace(clipped) / viewArea;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const point of clipped) {
+      if (point.x < minX) minX = point.x;
+      if (point.x > maxX) maxX = point.x;
+      if (point.y < minY) minY = point.y;
+      if (point.y > maxY) maxY = point.y;
+    }
+    // One ring at a time so Tokyo's Ogasawara chain cannot stretch Kanto's
+    // box across half the national map.
+    const latFrac = Math.min(1, (maxY - minY) / rectH);
+    const lngFrac = Math.min(1, (maxX - minX) / rectW);
+    const ringBox = latFrac * lngFrac;
+    if (ringBox > bboxArea) bboxArea = ringBox;
   }
-  return covered;
+  return { land, bboxArea };
+}
+
+function shapeCoverage(rings: CompactRing[], bbox: BoundaryBbox, view: MapRegionView): number {
+  if (bboxFraction(bbox, view) <= 0) return 0;
+  return footprintValue(visibleFootprint(rings, view));
 }
 
 function bboxOfRings(rings: CompactRing[]): BoundaryBbox {
