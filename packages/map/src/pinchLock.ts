@@ -1,14 +1,9 @@
 /**
- * One source for the web dashboard and the Expo WebView.
- *
- * During a pinch Leaflet CSS-scales the overlay from the last settled zoom
- * while the tiles move to the current one. On a real pinch those two transforms
- * do not land on the same pixels, so the heat slides off the coastline and only
- * matches again when the gesture ends. The pinch handler redraws the vectors in
- * the current layer-pixel space instead. A CSS filter must not sit on
- * `.leaflet-tile-pane` (that pane is what Leaflet transforms). iOS WebKit also
- * mis-reads translate3d() on an SVG that has a viewBox, so that browser gets a
- * plain translate().
+ * Mask, heat fills, and area names are painted on one canvas that is a child of
+ * the active tile container. Leaflet scales that container during a pinch or a
+ * wheel zoom, so the fills and the tiles share one transform. The canvas is
+ * redrawn when the tile zoom changes, or when a pan or pinch would otherwise
+ * slide the viewport off the painted area.
  */
 
 /** Invert street tiles without filtering the pane that carries the zoom transform. */
@@ -16,48 +11,312 @@ export const DARK_TILE_IMAGE_FILTER =
   "invert(1) hue-rotate(180deg) brightness(0.88) contrast(0.92)";
 
 export const LEAFLET_PINCH_CSS =
+  ".leaflet-container{background:#0b1220 !important;}" +
+  ".leaflet-container:not(.cr-ready){opacity:0 !important;}" +
   ".leaflet-tile-pane{filter:none !important;}" +
   `.leaflet-tile-pane img.leaflet-tile{filter:${DARK_TILE_IMAGE_FILTER};}` +
-  "svg.leaflet-zoom-animated{will-change:auto;}" +
   ".leaflet-zoom-animated{transform-origin:0 0 !important;-webkit-transform-origin:0 0 !important;}" +
   ".leaflet-zoom-anim .leaflet-zoom-animated{transition:none !important;}";
 
 /**
  * Body of `installLeafletPinchLock`. `L` is the Leaflet namespace.
- * Kept as one string so the WebView injects the same function the dashboard calls.
- * WebKit mis-reads translate3d() on an SVG that also has a viewBox, which is
- * Leaflet's zoom transform. A plain translate() lands on the same pixels as the tiles.
+ * One string so the WebView and the dashboard run the same lock.
  */
 export const PINCH_LOCK_BODY = `
   if (!L.DomUtil || L.DomUtil.__crPinchLock) return;
   L.DomUtil.__crPinchLock = true;
   var ua = (typeof navigator !== "undefined" && navigator.userAgent) || "";
-  // Chrome applies translate3d() on the SVG correctly. iOS WebKit does not
-  // when the SVG also has a viewBox, so a pinch drifts until the gesture ends.
   if (/iP(hone|ad|od)/.test(ua)) {
     var origTransform = L.DomUtil.setTransform;
     L.DomUtil.setTransform = function (el, offset, scale) {
-      var svg = el && String(el.tagName).toLowerCase() === "svg";
-      if (!svg) return origTransform.call(this, el, offset, scale);
+      var isSvg = el && String(el.tagName).toLowerCase() === "svg";
+      if (!isSvg) return origTransform.call(this, el, offset, scale);
       var pos = offset || { x: 0, y: 0 };
       el.style.transform = "translate(" + pos.x + "px," + pos.y + "px)" + (scale ? " scale(" + scale + ")" : "");
     };
   }
-  var rendererProto = L.SVG && Object.getPrototypeOf(L.SVG.prototype);
-  if (!rendererProto || rendererProto.__crPinchRedraw || typeof rendererProto._onZoom !== "function") return;
-  rendererProto.__crPinchRedraw = true;
-  var origZoom = rendererProto._onZoom;
-  rendererProto._onZoom = function (e) {
-    if (e && e.pinch && this._container && this._map && !this._map._animatingZoom) {
-      this._update();
-      if (typeof window !== "undefined") window.__crPinchRedraws = (window.__crPinchRedraws || 0) + 1;
-      return;
+  if (!L.Map || !L.Map.addInitHook) return;
+  L.Map.addInitHook(function () {
+    var map = this;
+    var canvas = document.createElement("canvas");
+    canvas.setAttribute("data-cr-lock", "1");
+    canvas.style.position = "absolute";
+    canvas.style.zIndex = "5";
+    canvas.style.pointerEvents = "none";
+    canvas.style.transform = "none";
+    canvas.__crMap = map;
+    var ctx = canvas.getContext("2d");
+    var drawnZoom = null;
+    var drawnEl = null;
+    var cover = null;
+    var dirty = true;
+    var scheduled = false;
+    var hitLayers = [];
+    var masked = false;
+
+    function tileLevel() {
+      var found = null;
+      map.eachLayer(function (layer) {
+        if (layer._level && layer._level.el && layer._url) found = layer._level;
+      });
+      return found;
     }
-    return origZoom.call(this, e);
-  };
+
+    function hideOriginal() {
+      var pane = map.getPane("overlayPane");
+      if (pane) {
+        var nodes = pane.querySelectorAll("svg");
+        for (var i = 0; i < nodes.length; i++) nodes[i].style.visibility = "hidden";
+      }
+      var labels = map.getContainer().querySelectorAll(".cr-area-label-wrap");
+      for (var j = 0; j < labels.length; j++) labels[j].style.visibility = "hidden";
+    }
+
+    function flattenRings(latlngs, acc) {
+      if (!latlngs || !latlngs.length) return;
+      if (typeof latlngs[0].lat === "number") { acc.push(latlngs); return; }
+      for (var i = 0; i < latlngs.length; i++) flattenRings(latlngs[i], acc);
+    }
+
+    function ringSpan(ring) {
+      var minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
+      for (var i = 0; i < ring.length; i++) {
+        if (ring[i].lat < minLat) minLat = ring[i].lat;
+        if (ring[i].lat > maxLat) maxLat = ring[i].lat;
+        if (ring[i].lng < minLng) minLng = ring[i].lng;
+        if (ring[i].lng > maxLng) maxLng = ring[i].lng;
+      }
+      return { lat: maxLat - minLat, lng: maxLng - minLng };
+    }
+
+    function toLevel(latlng, level) {
+      var abs = map.project(latlng, level.zoom);
+      return { x: abs.x - level.origin.x, y: abs.y - level.origin.y };
+    }
+
+    function traceRing(ring, level) {
+      if (!ring.length) return;
+      var p0 = toLevel(ring[0], level);
+      ctx.moveTo(p0.x, p0.y);
+      for (var i = 1; i < ring.length; i++) {
+        var p = toLevel(ring[i], level);
+        ctx.lineTo(p.x, p.y);
+      }
+      ctx.closePath();
+    }
+
+    function viewportBox(level) {
+      var size = map.getSize();
+      var nw = map.containerPointToLatLng([0, 0]);
+      var se = map.containerPointToLatLng([size.x, size.y]);
+      var a = toLevel(nw, level);
+      var b = toLevel(se, level);
+      return {
+        x: Math.min(a.x, b.x),
+        y: Math.min(a.y, b.y),
+        w: Math.abs(b.x - a.x),
+        h: Math.abs(b.y - a.y)
+      };
+    }
+
+    function coversViewport(level) {
+      if (!cover || drawnEl !== level.el || drawnZoom !== level.zoom) return false;
+      var view = viewportBox(level);
+      var marginX = view.w * 0.6;
+      var marginY = view.h * 0.6;
+      return view.x - marginX >= cover.x &&
+        view.y - marginY >= cover.y &&
+        view.x + view.w + marginX <= cover.x + cover.w &&
+        view.y + view.h + marginY <= cover.y + cover.h;
+    }
+
+    function maybeReveal() {
+      if (!masked || !canvas.parentNode || canvas.getAttribute("data-cr-drawn") !== "1") return;
+      var pane = map.getPane("tilePane");
+      if (!pane) return;
+      var imgs = pane.querySelectorAll("img.leaflet-tile");
+      var loaded = false;
+      for (var i = 0; i < imgs.length; i++) {
+        if (imgs[i].complete && imgs[i].naturalWidth > 0) { loaded = true; break; }
+      }
+      if (!loaded) return;
+      map.getContainer().classList.add("cr-ready");
+    }
+
+    function rebuild() {
+      var level = tileLevel();
+      if (!level || !level.el || !ctx) return;
+      var view = viewportBox(level);
+      if (!(view.w > 1) || !(view.h > 1)) return;
+      var padX = view.w * 3, padY = view.h * 3;
+      var minX = view.x - padX, minY = view.y - padY;
+      var w = view.w + padX * 2, h = view.h + padY * 2;
+      var dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.max(1, Math.round(w * dpr));
+      canvas.height = Math.max(1, Math.round(h * dpr));
+      canvas.style.left = minX + "px";
+      canvas.style.top = minY + "px";
+      canvas.style.width = w + "px";
+      canvas.style.height = h + "px";
+      ctx.setTransform(dpr, 0, 0, dpr, -minX * dpr, -minY * dpr);
+      ctx.clearRect(minX, minY, w, h);
+      ctx.fillStyle = "#0b1220";
+      ctx.fillRect(minX, minY, w, h);
+      hitLayers = [];
+      var masks = [];
+      var heats = [];
+      var labels = [];
+      map.eachLayer(function (layer) {
+        if (layer.getLatLngs) {
+          var opt = layer.options || {};
+          var mask = String(opt.fillColor || "").toLowerCase() === "#0b1220" && (opt.fillOpacity || 0) >= 0.99;
+          (mask ? masks : heats).push(layer);
+          return;
+        }
+        if (!layer.getLatLng) return;
+        var icon = layer.options && layer.options.icon;
+        var cls = (icon && icon.options && icon.options.className) || "";
+        if (cls.indexOf("cr-area-label") >= 0) labels.push(layer);
+      });
+      var punched = 0;
+      if (masks.length) {
+        ctx.globalCompositeOperation = "destination-out";
+        ctx.beginPath();
+        for (var m = 0; m < masks.length; m++) {
+          var rings = [];
+          flattenRings(masks[m].getLatLngs(), rings);
+          for (var r = 0; r < rings.length; r++) {
+            var span = ringSpan(rings[r]);
+            if (span.lng > 40 || span.lat > 40) continue;
+            traceRing(rings[r], level);
+            punched += 1;
+          }
+        }
+        ctx.fill();
+        ctx.globalCompositeOperation = "source-over";
+      }
+      masked = punched > 0;
+      for (var hi = 0; hi < heats.length; hi++) {
+        var layer = heats[hi];
+        var opt = layer.options || {};
+        var heatRings = [];
+        flattenRings(layer.getLatLngs(), heatRings);
+        ctx.beginPath();
+        for (var hr = 0; hr < heatRings.length; hr++) traceRing(heatRings[hr], level);
+        ctx.fillStyle = opt.fillColor || opt.color || "#000";
+        ctx.globalAlpha = opt.fillOpacity == null ? 0 : opt.fillOpacity;
+        ctx.fill(opt.fillRule === "evenodd" ? "evenodd" : "nonzero");
+        ctx.globalAlpha = opt.opacity == null ? 1 : opt.opacity;
+        if (opt.stroke !== false && opt.weight) {
+          ctx.strokeStyle = opt.color || "#000";
+          ctx.lineWidth = opt.weight;
+          ctx.lineJoin = opt.lineJoin || "round";
+          ctx.lineCap = opt.lineCap || "round";
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+        if (opt.interactive) hitLayers.push({ layer: layer, rings: heatRings });
+      }
+      var scale = map.getZoomScale(map.getZoom(), level.zoom) || 1;
+      for (var t = 0; t < labels.length; t++) {
+        var marker = labels[t];
+        var textEl = marker._icon && marker._icon.querySelector(".cr-area-label");
+        var label = textEl ? textEl.textContent : "";
+        if (!label) continue;
+        var fontSize = 13;
+        var opacity = 1;
+        if (textEl) {
+          var parsed = parseFloat(textEl.style.fontSize);
+          if (parsed) fontSize = parsed;
+          if (textEl.style.opacity) opacity = parseFloat(textEl.style.opacity);
+        }
+        var at = toLevel(marker.getLatLng(), level);
+        ctx.globalAlpha = opacity;
+        ctx.font = "700 " + (fontSize / scale) + "px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.lineWidth = Math.max(1, 3 / scale);
+        ctx.strokeStyle = "#0f172a";
+        ctx.strokeText(label, at.x, at.y);
+        ctx.fillStyle = "#f8fafc";
+        ctx.fillText(label, at.x, at.y);
+        ctx.globalAlpha = 1;
+      }
+      level.el.appendChild(canvas);
+      drawnZoom = level.zoom;
+      drawnEl = level.el;
+      cover = { x: minX, y: minY, w: w, h: h };
+      canvas.setAttribute("data-cr-drawn", masked ? "1" : "0");
+      hideOriginal();
+      maybeReveal();
+    }
+
+    map.on("click", function (ev) {
+      var level = tileLevel();
+      if (!level || !cover || !ctx) return;
+      var at = toLevel(ev.latlng, level);
+      var dpr = Math.min(window.devicePixelRatio || 1, 2);
+      var px = (at.x - cover.x) * dpr;
+      var py = (at.y - cover.y) * dpr;
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      for (var i = hitLayers.length - 1; i >= 0; i--) {
+        var entry = hitLayers[i];
+        ctx.beginPath();
+        for (var r = 0; r < entry.rings.length; r++) {
+          var ring = entry.rings[r];
+          if (!ring.length) continue;
+          var p0 = toLevel(ring[0], level);
+          ctx.moveTo((p0.x - cover.x) * dpr, (p0.y - cover.y) * dpr);
+          for (var k = 1; k < ring.length; k++) {
+            var p = toLevel(ring[k], level);
+            ctx.lineTo((p.x - cover.x) * dpr, (p.y - cover.y) * dpr);
+          }
+          ctx.closePath();
+        }
+        if (ctx.isPointInPath(px, py)) {
+          ctx.restore();
+          if (ev.originalEvent) L.DomEvent.stopPropagation(ev.originalEvent);
+          entry.layer.fire("click", { originalEvent: ev.originalEvent, latlng: ev.latlng });
+          return;
+        }
+      }
+      ctx.restore();
+    });
+
+    function schedule(force) {
+      if (force) dirty = true;
+      if (scheduled) return;
+      scheduled = true;
+      var raf = (typeof requestAnimationFrame === "function") ? requestAnimationFrame : function (fn) { setTimeout(fn, 16); };
+      raf(function () {
+        scheduled = false;
+        var level = tileLevel();
+        if (!level || !level.el) return;
+        if (canvas.parentNode !== level.el) dirty = true;
+        if (!dirty && coversViewport(level)) {
+          level.el.appendChild(canvas);
+          hideOriginal();
+          maybeReveal();
+          return;
+        }
+        dirty = false;
+        rebuild();
+      });
+    }
+
+    map.on("layeradd layerremove", function () { schedule(true); });
+    map.on("zoom move zoomend viewreset", function () { schedule(false); });
+    map.on("moveend", function () { schedule(true); });
+    map.on("tileload", function () {
+      if (canvas.parentNode) canvas.parentNode.appendChild(canvas);
+      maybeReveal();
+    });
+    schedule(true);
+  });
 `;
 
-/** Patch Leaflet so SVG zoom transforms stay on the tiles. Safe to call more than once. */
+/** Patch Leaflet so heat polygons share the tile transform. Safe to call more than once. */
 export function installLeafletPinchLock(leafletNamespace: object): void {
   const run = new Function("L", PINCH_LOCK_BODY) as (leafletNamespace: object) => void;
   run(leafletNamespace);

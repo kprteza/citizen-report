@@ -9,7 +9,7 @@ import {
   MACRO_HEAT_OFF_MIN_SQ_KM,
   PREFECTURE_HEAT_OFF_MIN_SQ_KM,
   viewportAreaSqKm,
-} from "../../domain/mapDensity";
+} from "../../mapDensity";
 
 const OME = { latitude: 35.7883, longitude: 139.2944 };
 

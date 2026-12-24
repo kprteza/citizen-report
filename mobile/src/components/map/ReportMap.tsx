@@ -13,7 +13,6 @@ import { heatCellFillColor, heatOverlayOpacity } from "./heatFillStyle";
 import { buildHeatPolygonParts } from "./heatMapPolygons";
 import {
   clampMapRegion,
-  JAPAN_MAIN_ISLANDS,
   JAPAN_NATIONAL_VIEW,
   japanLandMaskLeafletRings,
   japanMinZoomLevel,
@@ -30,10 +29,9 @@ import {
 } from "./mapBorderRender";
 import { BASEMAP_ATTRIBUTION, BASEMAP_TILE_URL, WEB_MAP_BACKGROUND } from "./minimalMapStyle";
 import {
-  japanMaxBounds,
+  japanFillZoomSource,
   LEAFLET_PINCH_CSS,
   PINCH_LOCK_BODY,
-  ZOOM_OUT_STEPS_PAST_JAPAN,
 } from "../../../../packages/map/src/index";
 import type { MapCoordinate } from "./japanMapLimits";
 import { zoomForDelta, type HeatCellView, type MapMarker, type MapRegionView, type ReportMapProps } from "./types";
@@ -67,13 +65,13 @@ const LEAFLET_HTML = `<!doctype html>
 <style>
   html, body, #map {
     margin: 0; padding: 0; width: 100%; height: 100%;
-    background: ${WEB_MAP_BACKGROUND};
+    background: #0b1220;
     overflow: hidden;
     touch-action: none;
     -webkit-user-select: none;
     user-select: none;
   }
-  .leaflet-container { background: ${WEB_MAP_BACKGROUND}; }
+  .leaflet-container { background: #0b1220; }
   ${LEAFLET_PINCH_CSS}
   .cr-heat-badge {
     background: rgba(15, 23, 42, 0.86);
@@ -132,6 +130,22 @@ const LEAFLET_HTML = `<!doctype html>
     }
   }
 
+  ${japanFillZoomSource()}
+  function applyJapanFill() {
+    var size = map.getSize();
+    if (!size || size.x < 2 || size.y < 2) return;
+    var z = crJapanFillZoom(size.x, size.y);
+    var center = crJapanCenter();
+    map.setMinZoom(z);
+    map.setMaxBounds(crJapanFrameBounds(size.x, size.y));
+    map.options.maxBoundsViscosity = 1;
+    if (!map.__crPlaced) {
+      map.setView(center, z, { animate: false });
+      map.__crPlaced = true;
+    } else if (map.getZoom() < z) {
+      map.setZoom(z, { animate: false });
+    }
+  }
   var map = L.map("map", {
     center: [${JAPAN_NATIONAL_VIEW.latitude}, ${JAPAN_NATIONAL_VIEW.longitude}],
     zoom: ${zoomForDelta(JAPAN_NATIONAL_VIEW.longitudeDelta)},
@@ -142,9 +156,9 @@ const LEAFLET_HTML = `<!doctype html>
     zoomControl: false,
     attributionControl: false,
     preferCanvas: false,
-    zoomAnimation: true,
+    zoomAnimation: false,
+    fadeAnimation: false,
     maxBoundsViscosity: 1,
-    maxBounds: L.latLngBounds(${JSON.stringify(japanMaxBounds())}),
     touchZoom: true,
     dragging: true,
     inertia: true,
@@ -190,7 +204,7 @@ const LEAFLET_HTML = `<!doctype html>
       var was = gesture;
       gesture = false;
       post({ type: "view", view: currentView() });
-      if (was) post({ type: "gesture", active: false });
+      if (was) post({ type: "gesture", active: false, view: currentView() });
     }, 90);
   }
 
@@ -235,14 +249,8 @@ const LEAFLET_HTML = `<!doctype html>
     post({ type: "view", view: currentView() });
     scheduleGestureEnd();
   });
-  var fitBox = L.latLngBounds([
-    [${JAPAN_MAIN_ISLANDS.minLat}, ${JAPAN_MAIN_ISLANDS.minLng}],
-    [${JAPAN_MAIN_ISLANDS.maxLat}, ${JAPAN_MAIN_ISLANDS.maxLng}]
-  ]);
-  map.fitBounds(fitBox, { padding: [28, 16], animate: false });
-  map.setMinZoom(1);
-  var fitZoom = map.getBoundsZoom(fitBox, false);
-  map.setMinZoom(Math.max(1, fitZoom - ${ZOOM_OUT_STEPS_PAST_JAPAN}));
+  applyJapanFill();
+  map.on("resize", applyJapanFill);
 
   map.on("click", function() {
     post({ type: "clearMarker" });
@@ -429,6 +437,16 @@ const LEAFLET_HTML = `<!doctype html>
 
     flyTo: function(view, fitCoords, animate) {
       beginFlight();
+      var national = !fitCoords && view && view.longitudeDelta > 15 && Math.abs(view.latitude - 37.85) < 0.05;
+      if (national) {
+        applyJapanFill();
+        var size = map.getSize();
+        var z = crJapanFillZoom(size.x, size.y);
+        map.setView(crJapanCenter(), z, { animate: false });
+        inFlight = false;
+        post({ type: "view", view: currentView() });
+        return;
+      }
       if (fitCoords && fitCoords.length >= 2) {
         var bounds = L.latLngBounds(fitCoords);
         if (animate) {
@@ -704,7 +722,7 @@ export default function ReportMap({
       try {
         const msg = JSON.parse(event.nativeEvent.data) as
           | { type: "ready" }
-          | { type: "gesture"; active: boolean }
+          | { type: "gesture"; active: boolean; view?: MapRegionView }
           | { type: "view"; view: MapRegionView }
           | { type: "selectCell"; id: string }
           | { type: "selectCluster"; view: MapRegionView }
@@ -714,6 +732,11 @@ export default function ReportMap({
         if (msg.type === "ready") {
           setReady(true);
         } else if (msg.type === "gesture") {
+          if (!msg.active && msg.view) {
+            const settled = clampMapRegion(msg.view);
+            lastReported.current = settled;
+            onViewChange?.(settled);
+          }
           onGestureStateChange?.(msg.active);
         } else if (msg.type === "view") {
           const next = clampMapRegion(msg.view);
@@ -815,7 +838,7 @@ const styles = StyleSheet.create({
   },
   webview: {
     flex: 1,
-    backgroundColor: WEB_MAP_BACKGROUND,
+    backgroundColor: "#0b1220",
   },
   loading: {
     ...StyleSheet.absoluteFill,

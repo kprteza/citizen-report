@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import polygonClipping from "polygon-clipping";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const OUT_DIR = join(ROOT, "src/regions/boundaries");
+const OUT_DIR = join(ROOT, "../packages/map/src/regions/boundaries");
 const PREF_PATH = join(OUT_DIR, "prefectures.generated.json");
 
 /** Flat land tint rings — can be coarser than linework. */

@@ -187,6 +187,8 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
   }, [scope, regions]);
 
   const [mapView, setMapView] = useState<MapRegionView>(scopeView.view);
+  const mapViewRef = useRef(mapView);
+  mapViewRef.current = mapView;
   const [pinMode, setPinMode] = useState(false);
   const [heatLayer, setHeatLayer] = useState<HeatCellLayer>(() =>
     heatLayerForView(scopeView.view),
@@ -340,6 +342,9 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
 
   const handleMapViewChange = useCallback((next: MapRegionView) => {
     const clamped = sanitizeMapRegion(clampMapRegion(next));
+    // Gesture-end runs in the same turn as this report. The ref has to move
+    // now, or the tier check still sees the camera from before the pinch.
+    mapViewRef.current = clamped;
     setMapView((prev) => (mapRegionsEqual(prev, clamped) ? prev : clamped));
     // Re-evaluate on every camera report, including while a pinch is still moving
     // and while the user pans at one zoom. The 50% rule is symmetric, so waiting
@@ -623,8 +628,6 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
 
   const heatOverlay = useHeatOverlayTransition(displayHeatLayer, heatCellsImmediate);
   heatGestureHandlerRef.current = heatOverlay.onMapGestureChange;
-  const mapViewRef = useRef(mapView);
-  mapViewRef.current = mapView;
   const heatLayerRef = useRef(heatLayer);
   heatLayerRef.current = heatLayer;
 

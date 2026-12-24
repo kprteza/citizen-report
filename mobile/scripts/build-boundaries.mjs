@@ -14,7 +14,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const OUT_DIR = join(ROOT, "src/regions/boundaries");
+const OUT_DIR = join(ROOT, "../packages/map/src/regions/boundaries");
 const MUNI_DIR = join(OUT_DIR, "municipalities");
 
 /** Higher-resolution prefectures with shared border vertices (not the 4km s0001 set). */
@@ -212,7 +212,7 @@ async function mapPool(items, concurrency, worker) {
 }
 
 const catalog = JSON.parse(
-  readFileSync(join(ROOT, "src/regions/municipalities.generated.json"), "utf8"),
+  readFileSync(join(ROOT, "../packages/map/src/regions/municipalities.generated.json"), "utf8"),
 );
 
 mkdirSync(MUNI_DIR, { recursive: true });

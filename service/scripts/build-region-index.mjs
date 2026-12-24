@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
-const MOBILE = join(ROOT, "mobile/src/regions");
+const MOBILE = join(ROOT, "packages/map/src/regions");
 const OUT = join(dirname(fileURLToPath(import.meta.url)), "../data");
 
 mkdirSync(OUT, { recursive: true });

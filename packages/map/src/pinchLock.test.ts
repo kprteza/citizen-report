@@ -74,4 +74,13 @@ test("the tile filter is not on the pane leaflet transforms", () => {
   assert.match(LEAFLET_PINCH_CSS, /leaflet-tile-pane\{filter:none/);
   assert.match(LEAFLET_PINCH_CSS, /img\.leaflet-tile\{filter:invert/);
   assert.match(LEAFLET_PINCH_CSS, /transition:none/);
+  assert.match(LEAFLET_PINCH_CSS, /cr-ready/);
+});
+
+test("the lock paints onto the tile container and does not steal the pinch", async () => {
+  const { PINCH_LOCK_BODY } = await import("./pinchLock.js");
+  assert.match(PINCH_LOCK_BODY, /level\.el\.appendChild\(canvas\)/);
+  assert.match(PINCH_LOCK_BODY, /pointerEvents = "none"/);
+  assert.match(PINCH_LOCK_BODY, /destination-out/);
+  assert.match(PINCH_LOCK_BODY, /coversViewport/);
 });

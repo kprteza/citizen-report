@@ -135,7 +135,7 @@ municipalities.sort((a, b) =>
   a.prefectureCode.localeCompare(b.prefectureCode) || a.nameJa.localeCompare(b.nameJa, "ja"),
 );
 
-const outPath = join(dirname(fileURLToPath(import.meta.url)), "../src/regions/municipalities.generated.json");
+const outPath = join(dirname(fileURLToPath(import.meta.url)), "../../packages/map/src/regions/municipalities.generated.json");
 writeFileSync(outPath, JSON.stringify(municipalities));
 
 console.log(`Wrote ${municipalities.length} municipalities to ${outPath}`);

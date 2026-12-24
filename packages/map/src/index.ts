@@ -1,13 +1,38 @@
 export {
   JAPAN_FIT_BOX,
   JAPAN_LAND_BOX,
+  JAPAN_MIN_FILL,
   JAPAN_PAN_MARGIN_DEG,
   OUTSIDE_JAPAN_COLOR,
-  ZOOM_OUT_STEPS_PAST_JAPAN,
+  japanFillRatios,
+  japanFillZoom,
+  japanFillZoomSource,
+  japanFitCenter,
+  japanFitPixels,
+  japanFrameBounds,
   japanMaxBounds,
-  minZoomBelowJapanFit,
+  mercatorX,
+  mercatorY,
 } from "./lock";
 export { HEAT_LEGEND_STOPS, HeatLegend } from "./HeatLegend";
+export {
+  COVERAGE_ENTER,
+  COVERAGE_EXIT,
+  maxMunicipalityCoverage,
+  maxPrefectureCoverage,
+  maxRegionCoverage,
+} from "./viewportCoverage";
+export {
+  DENSITY_BUCKETS,
+  heatLayerForView,
+  nextHeatLayer,
+  nextPinMode,
+  viewportAreaSqKm,
+} from "./mapDensity";
+export { HEAT_FILL_OPACITY, heatCellFillColor, heatOverlayOpacity } from "./heatFillStyle";
+export { areaLabelsForView, areaName } from "./areaLabels";
+export type { AreaLabel } from "./areaLabels";
+export type { MapRegionView } from "./mapView";
 export {
   DARK_TILE_IMAGE_FILTER,
   LEAFLET_PINCH_CSS,

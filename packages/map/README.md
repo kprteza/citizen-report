@@ -1,31 +1,33 @@
 # @citizen-report/map
 
-One Japan map for the web dashboard and the Expo app. Both draw it with Leaflet. The app’s WebView and the dashboard import this package for the lock, the sea mask color, and how far the user may zoom out. Tier selection, coverage, the warm palette, and the boundary files live in `mobile/src` and are imported by both screens (`DashboardScreen`, `ReportMap`, `ReportMap.web`) so the numbers cannot drift.
+One Japan map for the web dashboard and the Expo app. Both draw it with Leaflet. The dashboard is the Expo web build, and the native app loads the same Leaflet page in a WebView. Both import this package.
 
 ## What this package owns
 
-- `japanMaxBounds()` — pan limit: Japan, Okinawa, and a 1.5° margin. Viscosity is 1, so a drag past the edge stops.
-- `minZoomBelowJapanFit(fitZoom)` — `fitZoom` is measured from the current map size with `map.getBoundsZoom` on the main-island box. The user can go two zoom steps further out, then no further.
-- `OUTSIDE_JAPAN_COLOR` — flat dark sea drawn over every other country. Japan’s land is a hole, so streets and place names on the dark tiles stay visible under the heat.
+- `japanFillZoom(width, height)` — furthest zoom-out. Japan's main islands plus Okinawa stay at least 80% of the viewport on the larger of the width and height ratios. Fractional, recomputed on resize and rotation. The map opens at that zoom. `japanFrameBounds` is the pan limit for that frame. `maxBoundsViscosity` is 1.
+- `japanMaxBounds()` — wider pan box used by older callers: Japan, Okinawa, and a 1.5° margin.
+- `OUTSIDE_JAPAN_COLOR` — dark sea `#0b1220`.
+- `installLeafletPinchLock` — paints the mask, heat fills, and area names onto one canvas inside the active tile container, so a pinch or wheel zoom scales them with the tiles. The map stays hidden until that canvas has punched Japan out of the mask and a tile has loaded.
+- `nextHeatLayer` / `nextPinMode` — 50% coverage to enter a finer tier, 45% to leave it.
+- `viewportCoverage`, `DENSITY_BUCKETS`, `heatFillStyle`, `areaLabelsForView` — coverage, palette, and label placement.
+- `regions/` — prefecture and municipality outlines, the city catalog, and macro regions.
+- `HeatLegend` — static six-stop legend.
 
 ## How the consumers use it
 
 The dashboard (`ReportMap.web.tsx`) and the app WebView (`ReportMap.tsx`) both:
 
-1. Create a Leaflet map with `maxBounds` from `japanMaxBounds()` and `maxBoundsViscosity: 1`.
-2. After the map has a size, fit the main islands, read that zoom, and call `map.setMinZoom(minZoomBelowJapanFit(fitZoom))`.
-3. Paint one even-odd polygon: the world, with each Japanese coastline as a hole, filled with `OUTSIDE_JAPAN_COLOR`.
-4. Draw heat polygons in the overlay pane with the SVG renderer. `installLeafletPinchLock` redraws those paths in the current layer-pixel space on every pinch frame, so they stay on the coastline instead of riding a CSS scale that lags the tiles. The dark-tile filter sits on the tile images, not on `.leaflet-tile-pane`. On iOS the SVG zoom transform is a plain `translate()` because WebKit mis-reads `translate3d()` together with the viewBox. The tier (region, prefecture, municipality, pins) is recomputed only when the gesture ends, using `nextHeatLayer` / `nextPinMode` in `mobile/src/domain/mapDensity.ts` (50% to enter, 45% to leave).
+1. Create a Leaflet map with fractional zoom (`zoomSnap: 0`) and `maxBoundsViscosity: 1`.
+2. After the map has a size, set `minZoom` from `japanFillZoom`, open on Japan at that zoom, and set `maxBounds` from `japanFrameBounds`.
+3. Keep the coastline mask as a Leaflet polygon. The pinch lock reads that polygon and redraws it on the tile canvas.
+4. Recompute the heat tier when the gesture ends, from the camera at that moment.
 
-`DashboardScreen` passes the time range, issue layer, and report cells into `ReportMap`. The screen does not contain a second copy of the tier math.
+`DashboardScreen` passes the time range, issue layer, and report cells into `ReportMap`.
 
 ## Tests
 
 From the repo root:
 
 ```bash
-node --import tsx --test packages/map/src/lock.test.ts packages/map/src/pinchLock.test.ts
-node --import tsx --test mobile/src/domain/mapDensity.test.ts
+node --import tsx --test packages/map/src/lock.test.ts packages/map/src/pinchLock.test.ts packages/map/src/regions/boundaries/boundaries.test.ts mobile/src/domain/mapDensity.test.ts mobile/src/components/map/japanMapLimits.test.ts mobile/src/components/map/areaLabels.test.ts mobile/src/components/map/heatFillStyle.test.ts
 ```
-
-The tier tests live next to `mapDensity.ts` because they load the boundary files.

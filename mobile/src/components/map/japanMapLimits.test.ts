@@ -20,15 +20,15 @@ test("national max zoom uses landmass padding", () => {
   assert.ok(Math.abs(JAPAN_MAX_ZOOM_OUT.longitudeDelta - landLngSpan * JAPAN_VIEW_PADDING) < 0.01);
 });
 
-test("clampMapRegion limits maximum zoom out without pulling the center back", () => {
+test("clampMapRegion keeps the camera span so tier coverage matches the screen", () => {
   const clamped = clampMapRegion({
     latitude: 37.5,
     longitude: 137,
     latitudeDelta: 40,
     longitudeDelta: 50,
   });
-  assert.equal(clamped.latitudeDelta, JAPAN_MAX_ZOOM_OUT.latitudeDelta);
-  assert.equal(clamped.longitudeDelta, JAPAN_MAX_ZOOM_OUT.longitudeDelta);
+  assert.equal(clamped.latitudeDelta, 40);
+  assert.equal(clamped.longitudeDelta, 50);
   assert.equal(clamped.latitude, 37.5);
   assert.equal(clamped.longitude, 137);
 });

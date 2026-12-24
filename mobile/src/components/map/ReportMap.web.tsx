@@ -11,6 +11,7 @@ import {
   useMapEvents,
 } from "react-leaflet";
 import { macroLabelCoordinate } from "../../regions/boundaries";
+import { JAPAN_NATIONAL } from "../../regions/catalog";
 import { buildHeatPolygonParts } from "./heatMapPolygons";
 import { heatCellFillColor, heatOverlayOpacity } from "./heatFillStyle";
 import { heatCrossfadeWeights } from "./heatCrossfade";
@@ -18,8 +19,6 @@ import { clusterMarkers } from "../../domain/mapClustering";
 import {
   clampMapRegion,
   japanLandMaskLeafletRings,
-  japanMinZoomLevel,
-  JAPAN_MAIN_ISLANDS,
   mapRegionsEqual,
   OUTSIDE_MASK_COLOR,
   OUTSIDE_MASK_FILL_OPACITY,
@@ -27,9 +26,10 @@ import {
 } from "./japanMapLimits";
 import {
   installLeafletPinchLock,
-  japanMaxBounds,
+  japanFillZoom,
+  japanFitCenter,
+  japanFrameBounds,
   LEAFLET_PINCH_CSS,
-  minZoomBelowJapanFit,
 } from "../../../../packages/map/src/index";
 import {
   MAP_FLY_DURATION_SEC,
@@ -47,7 +47,8 @@ import {
   type MapRegionView,
   type ReportMapProps,
 } from "./types";
-import { BASEMAP_ATTRIBUTION, BASEMAP_TILE_URL, WEB_MAP_BACKGROUND } from "./minimalMapStyle";
+import { BASEMAP_ATTRIBUTION, BASEMAP_TILE_URL } from "./minimalMapStyle";
+
 import {
   heatPolygonStroke,
   prefectureBorderDisplay,
@@ -87,7 +88,7 @@ function ensureLeafletCss() {
     style.id = "leaflet-dark-map";
     style.textContent =
       "html,body,#root{width:100%;height:100%;}" +
-      `.leaflet-container{background:${WEB_MAP_BACKGROUND};width:100%!important;height:100%!important;` +
+      ".leaflet-container{background:#0b1220;width:100%!important;height:100%!important;" +
       "touch-action:none;overscroll-behavior:none;}" +
       ".leaflet-top.leaflet-left,.leaflet-top.leaflet-right{top:108px;}" +
       LEAFLET_PINCH_CSS +
@@ -108,6 +109,7 @@ function ensureLeafletCss() {
     document.head.appendChild(style);
   }
 }
+ensureLeafletCss();
 
 function FocusController({ focusTarget }: { focusTarget?: MapFocusTarget | null }) {
   const map = useMap();
@@ -118,6 +120,20 @@ function FocusController({ focusTarget }: { focusTarget?: MapFocusTarget | null 
     markMapFlightStart(MAP_FLY_DURATION_SEC);
     map.once("moveend", () => markMapFlightEnd());
     const fit = focusTarget.fitCoordinates;
+    const national =
+      !fit &&
+      Math.abs(focusTarget.view.longitudeDelta - JAPAN_NATIONAL.longitudeDelta) < 0.01 &&
+      Math.abs(focusTarget.view.latitude - JAPAN_NATIONAL.latitude) < 0.05;
+    if (national) {
+      const size = map.getSize();
+      const zoom = japanFillZoom(Math.max(size.x, 2), Math.max(size.y, 2));
+      const center = japanFitCenter();
+      map.setMinZoom(zoom);
+      map.setView([center.latitude, center.longitude], zoom, { animate: false });
+      map.once("moveend", () => markMapFlightEnd());
+      markMapFlightEnd();
+      return;
+    }
     if (fit && fit.length >= 2) {
       const lats = fit.map((c) => c.latitude);
       const lngs = fit.map((c) => c.longitude);
@@ -250,6 +266,14 @@ function ViewReporter({
         scheduleGestureEnd();
         return;
       }
+      const center = map.getCenter();
+      const bounds = map.getBounds();
+      onViewChange?.(sanitizeMapRegion(clampMapRegion({
+        latitude: center.lat,
+        longitude: center.lng,
+        latitudeDelta: bounds.getNorth() - bounds.getSouth(),
+        longitudeDelta: bounds.getEast() - bounds.getWest(),
+      })));
       onGestureStateChange?.(false);
       }, 300);
     };
@@ -306,20 +330,29 @@ function ViewReporter({
 
 function JapanFrameLock() {
   const map = useMap();
+  const placed = useRef(false);
   useEffect(() => {
-    map.invalidateSize({ animate: false });
-    const fit = L.latLngBounds([
-      [JAPAN_MAIN_ISLANDS.minLat, JAPAN_MAIN_ISLANDS.minLng],
-      [JAPAN_MAIN_ISLANDS.maxLat, JAPAN_MAIN_ISLANDS.maxLng],
-    ]);
-    map.setMinZoom(1);
-    const fitZoom = map.getBoundsZoom(fit, false);
-    // Do not raise this to the zoom where the pan bounds cover a tall phone.
-    // That floor crops Japan. Two steps out shows more ocean; the mask hides
-    // other countries, and maxBounds stops a pan when the view is smaller.
-    map.setMinZoom(minZoomBelowJapanFit(fitZoom));
-    map.setMaxBounds(L.latLngBounds(japanMaxBounds()));
-    map.options.maxBoundsViscosity = 1;
+    const apply = () => {
+      map.invalidateSize({ animate: false });
+      const size = map.getSize();
+      if (size.x < 2 || size.y < 2) return;
+      const zoom = japanFillZoom(size.x, size.y);
+      const center = japanFitCenter();
+      map.setMinZoom(zoom);
+      map.setMaxBounds(japanFrameBounds(size.x, size.y));
+      map.options.maxBoundsViscosity = 1;
+      if (!placed.current) {
+        map.setView([center.latitude, center.longitude], zoom, { animate: false });
+        placed.current = true;
+      } else if (map.getZoom() < zoom) {
+        map.setZoom(zoom, { animate: false });
+      }
+    };
+    apply();
+    map.on("resize", apply);
+    return () => {
+      map.off("resize", apply);
+    };
   }, [map]);
   return null;
 }
@@ -579,21 +612,21 @@ export default function ReportMap({
         ref={mapRef}
         center={[displayView.latitude, displayView.longitude]}
         zoom={zoom}
-        minZoom={japanMinZoomLevel()}
+        minZoom={2}
         zoomSnap={0}
+        bounceAtZoomLimits={false}
         zoomDelta={1}
         wheelPxPerZoomLevel={110}
         scrollWheelZoom
         touchZoom
         doubleClickZoom="center"
         dragging
-        style={{ height: "100%", width: "100%", backgroundColor: WEB_MAP_BACKGROUND }}
+        style={{ height: "100%", width: "100%", backgroundColor: "#0b1220" }}
         attributionControl
         zoomControl={false}
-        maxBounds={japanMaxBounds()}
         maxBoundsViscosity={1}
-        fadeAnimation
-        zoomAnimation
+        fadeAnimation={false}
+        zoomAnimation={false}
         whenReady={() => {
           mapRef.current?.invalidateSize({ animate: false });
         }}
@@ -769,12 +802,12 @@ export default function ReportMap({
 const styles = StyleSheet.create({
   host: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: WEB_MAP_BACKGROUND,
+    backgroundColor: "#0b1220",
     overflow: "hidden",
   },
   revealCover: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: WEB_MAP_BACKGROUND,
+    backgroundColor: "#0b1220",
     zIndex: 500,
   },
 });
