@@ -11,13 +11,21 @@ import { getCity, nearestMunicipality } from "./regions/cities";
 import { JAPAN_PREFECTURES } from "./regions/catalog";
 import { MACRO_REGIONS, macroRegionForPrefecture } from "./regions/macroRegions";
 import { distanceMeters } from "./geo";
+import { resolveMapTier } from "./mapTier";
 import {
-  COVERAGE_ENTER,
-  COVERAGE_EXIT,
   maxMunicipalityCoverage,
   maxPrefectureCoverage,
   maxRegionCoverage,
 } from "./viewportCoverage";
+
+export {
+  createMapTierSession,
+  evaluateMapTier,
+  loadGeometryForView,
+  needsMunicipalityGeometry,
+  resolveMapTier,
+} from "./mapTier";
+export type { MapTierState } from "./mapTier";
 
 /** Switch from heat cells to individual pins when the viewport is this small or smaller. */
 export const PIN_VIEW_MAX_SQ_KM = 100;
@@ -79,8 +87,7 @@ export interface MapPoint {
 /** Approximate visible map area in square kilometres. */
 export function viewportAreaSqKm(view: MapRegionView): number {
   const latKm = view.latitudeDelta * 111.32;
-  const lngKm =
-    view.longitudeDelta * 111.32 * Math.cos((view.latitude * Math.PI) / 180);
+  const lngKm = view.longitudeDelta * 111.32 * Math.cos((view.latitude * Math.PI) / 180);
   return Math.abs(latKm * lngKm);
 }
 
@@ -92,14 +99,12 @@ export const PIN_MODE_ON_MAX_SQ_KM = 12;
 export const PIN_MODE_OFF_MIN_SQ_KM = 18;
 
 export function shouldShowPins(view: MapRegionView): boolean {
-  return maxMunicipalityCoverage(view) >= COVERAGE_ENTER;
+  return resolveMapTier({ heat: "municipality", pins: false }, view).pins;
 }
 
 /** Enter pins at 50% municipality coverage. Leave only under 45%, so the edge does not flicker. */
 export function nextPinMode(currentPinMode: boolean, view: MapRegionView): boolean {
-  const covered = maxMunicipalityCoverage(view);
-  if (currentPinMode) return covered >= COVERAGE_EXIT;
-  return covered >= COVERAGE_ENTER;
+  return resolveMapTier({ heat: "municipality", pins: currentPinMode }, view).pins;
 }
 
 export function countToColor(count: number): string {
@@ -165,10 +170,7 @@ export function buildPrefectureHeatCells(reports: MapPoint[]): HeatCell[] {
 }
 
 /** Municipality polygon overlays — same units as the region picker. */
-export function buildMunicipalityHeatCells(
-  reports: MapPoint[],
-  view: MapRegionView,
-): HeatCell[] {
+export function buildMunicipalityHeatCells(reports: MapPoint[], view: MapRegionView): HeatCell[] {
   const counts = new Map<string, number>();
   for (const report of reports) {
     const city = municipalityForPoint(report);
@@ -203,31 +205,16 @@ export function usesMacroHeat(view: MapRegionView): boolean {
  * One prefecture covering half the view opens municipalities.
  */
 export function heatLayerForView(view: MapRegionView): HeatCellLayer {
-  if (maxPrefectureCoverage(view) >= COVERAGE_ENTER) return "municipality";
-  if (maxRegionCoverage(view) >= COVERAGE_ENTER) return "prefecture";
-  return "macro";
+  return resolveMapTier({ heat: "macro", pins: false }, view).heat;
 }
 
 /**
  * Zoom in at 50%. Zoom out at 45% so a pinch that wobbles on the line
  * does not flip the fill back and forth. Panning uses the same test.
+ * Missing lazy geometry is not 0% coverage — see {@link resolveMapTier}.
  */
 export function nextHeatLayer(current: HeatCellLayer, view: MapRegionView): HeatCellLayer {
-  const region = maxRegionCoverage(view);
-  const prefecture = maxPrefectureCoverage(view);
-  if (current === "municipality") {
-    if (prefecture >= COVERAGE_EXIT) return "municipality";
-    if (region >= COVERAGE_EXIT) return "prefecture";
-    return "macro";
-  }
-  if (current === "prefecture") {
-    if (prefecture >= COVERAGE_ENTER) return "municipality";
-    if (region >= COVERAGE_EXIT) return "prefecture";
-    return "macro";
-  }
-  if (prefecture >= COVERAGE_ENTER) return "municipality";
-  if (region >= COVERAGE_ENTER) return "prefecture";
-  return "macro";
+  return resolveMapTier({ heat: current, pins: false }, view).heat;
 }
 
 export interface TierCoverage {

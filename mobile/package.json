@@ -9,7 +9,7 @@
     "ios": "expo start --ios --port 8090",
     "web": "expo start --web --port 8090",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test \"src/**/*.test.ts\"",
+    "test": "node --import tsx --test \"src/**/*.test.ts\" \"../packages/map/src/**/*.test.ts\"",
     "build:municipalities": "node scripts/build-municipalities.mjs",
     "build:boundaries": "node scripts/build-boundaries.mjs",
     "build:prefecture-display": "node scripts/build-prefecture-display.mjs",

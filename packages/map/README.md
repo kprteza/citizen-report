@@ -8,7 +8,7 @@ One Japan map for the web dashboard and the Expo app. Both draw it with Leaflet.
 - `japanMaxBounds()` — wider pan box used by older callers: Japan, Okinawa, and a 1.5° margin.
 - `OUTSIDE_JAPAN_COLOR` — dark sea `#0b1220`.
 - `installLeafletPinchLock` — paints the mask, heat fills, and area names onto one canvas inside the active tile container, so a pinch or wheel zoom scales them with the tiles. The map stays hidden until that canvas has punched Japan out of the mask. Street tiles load only at municipality / pin zoom.
-- `nextHeatLayer` / `nextPinMode` — 50% coverage to enter a finer tier, 45% to leave it.
+- `resolveMapTier` / `nextHeatLayer` / `nextPinMode` — 50% coverage to enter a finer tier, 45% to leave it. Missing lazy geometry is unknown, not 0%. Multi-tier jumps land in one pass.
 - `viewportCoverage`, `DENSITY_BUCKETS`, `heatFillStyle`, `areaLabelsForView` — coverage, palette, and label placement.
 - `regions/` — prefecture and municipality outlines, the city catalog, and macro regions.
 - `HeatLegend` — static six-stop legend.
@@ -29,5 +29,5 @@ The dashboard (`ReportMap.web.tsx`) and the app WebView (`ReportMap.tsx`) both:
 From the repo root:
 
 ```bash
-node --import tsx --test packages/map/src/lock.test.ts packages/map/src/pinchLock.test.ts packages/map/src/regions/boundaries/boundaries.test.ts mobile/src/domain/mapDensity.test.ts mobile/src/components/map/japanMapLimits.test.ts mobile/src/components/map/areaLabels.test.ts mobile/src/components/map/heatFillStyle.test.ts
+node --import tsx --test packages/map/src/lock.test.ts packages/map/src/pinchLock.test.ts packages/map/src/mapTier.test.ts packages/map/src/regions/boundaries/boundaries.test.ts mobile/src/domain/mapDensity.test.ts mobile/src/components/map/japanMapLimits.test.ts mobile/src/components/map/areaLabels.test.ts mobile/src/components/map/heatFillStyle.test.ts
 ```

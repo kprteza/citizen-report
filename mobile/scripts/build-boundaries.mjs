@@ -18,10 +18,8 @@ const OUT_DIR = join(ROOT, "../packages/map/src/regions/boundaries");
 const MUNI_DIR = join(OUT_DIR, "municipalities");
 
 /** Higher-resolution prefectures with shared border vertices (not the 4km s0001 set). */
-const PREF_GEOJSON =
-  "https://raw.githubusercontent.com/dataofjapan/land/master/japan.geojson";
-const NIIYZ_BASE =
-  "https://raw.githubusercontent.com/niiyz/JapanCityGeoJson/master/geojson";
+const PREF_GEOJSON = "https://raw.githubusercontent.com/dataofjapan/land/master/japan.geojson";
+const NIIYZ_BASE = "https://raw.githubusercontent.com/niiyz/JapanCityGeoJson/master/geojson";
 
 const PREFECTURES = [
   { num: "01", code: "hokkaido", nameJa: "北海道" },
@@ -167,7 +165,11 @@ function compactRing(lngLatRing, maxPoints = MUNI_MAX_RING_POINTS, epsilon = 0) 
   return decimateRing(ring, maxPoints);
 }
 
-function ringsFromGeometry(geometry, maxPoints = MUNI_MAX_RING_POINTS, epsilon = MUNI_RING_EPSILON) {
+function ringsFromGeometry(
+  geometry,
+  maxPoints = MUNI_MAX_RING_POINTS,
+  epsilon = MUNI_RING_EPSILON,
+) {
   const rings = [];
   if (geometry.type === "Polygon") {
     rings.push(compactRing(geometry.coordinates[0], maxPoints, epsilon));
@@ -229,6 +231,10 @@ for (const feature of prefCollection.features) {
   );
 }
 writeFileSync(join(OUT_DIR, "prefectures.generated.json"), JSON.stringify(prefectureOut));
+const prefBboxes = Object.fromEntries(
+  Object.entries(prefectureOut).map(([code, shape]) => [code, shape.bbox]),
+);
+writeFileSync(join(OUT_DIR, "prefectureBboxes.generated.json"), JSON.stringify(prefBboxes));
 console.log(`  ${Object.keys(prefectureOut).length} prefectures`);
 
 console.log("Prefecture display LOD + border linework…");
@@ -241,8 +247,8 @@ if (process.env.CITIZEN_BUILD_PREF_ONLY === "1") {
 
 /** Designated cities (政令市) — GeoJSON is ward-level; merge wards into one shape. */
 const MULTI_WARD_PREFIXES = {
-  "141003": ["1410", "1411"],
-  "271004": ["2710", "2711", "2712"],
+  141003: ["1410", "1411"],
+  271004: ["2710", "2711", "2712"],
 };
 
 function wardPrefixesFor(entry) {
@@ -318,7 +324,10 @@ for (const pref of PREFECTURES) {
 }
 
 writeFileSync(join(OUT_DIR, "municipalities.generated.json"), JSON.stringify(municipalityOut));
-writeFileSync(join(OUT_DIR, "municipalities-by-prefecture.generated.json"), JSON.stringify(byPrefecture));
+writeFileSync(
+  join(OUT_DIR, "municipalities-by-prefecture.generated.json"),
+  JSON.stringify(byPrefecture),
+);
 
 const manifest = {
   bundledInApp: true,

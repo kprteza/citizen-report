@@ -4,8 +4,13 @@ import { JAPAN_PREFECTURES } from "../catalog";
 import { getMacroRegion, MACRO_REGIONS } from "../macroRegions";
 import { shapeToCoordinates, toMapRing } from "./types";
 import municipalitiesByPrefectureData from "./municipalities-by-prefecture.generated.json";
+import prefectureBboxesData from "./prefectureBboxes.generated.json";
 import { getLoadedMunicipalityBoundary, municipalityPrefectureLoaded } from "./municipalityLoad";
-import { getLoadedPrefectureBoundary, getLoadedPrefectures } from "./prefectureLoad";
+import {
+  getLoadedPrefectureBoundary,
+  getLoadedPrefectures,
+  prefectureBoundariesLoaded,
+} from "./prefectureLoad";
 
 export {
   loadAllMunicipalityBoundaries,
@@ -23,6 +28,7 @@ const municipalitiesByPrefecture = municipalitiesByPrefectureData as unknown as 
   string,
   string[]
 >;
+const PREFECTURE_BBOXES = prefectureBboxesData as unknown as Record<string, BoundaryBbox>;
 
 const prefCodesInViewCache = new Map<string, string[]>();
 const muniCodesInViewCache = new Map<string, string[]>();
@@ -243,14 +249,20 @@ export function fitCoordinatesForMunicipality(lgCode: string): MapCoordinate[] |
   return shape ? shapeToCoordinates(shape) : undefined;
 }
 
+export function prefectureBbox(code: string): BoundaryBbox | undefined {
+  return getLoadedPrefectureBoundary(code)?.bbox ?? PREFECTURE_BBOXES[code];
+}
+
 export function prefectureCodesInView(view: MapRegionView): string[] {
-  const key = `p:${viewCacheKey(view)}`;
+  const key = `p:${viewCacheKey(view)}:${prefectureBoundariesLoaded() ? "1" : "0"}`;
   const cached = prefCodesInViewCache.get(key);
   if (cached) return cached;
   const prefectures = getLoadedPrefectures();
-  const codes = Object.keys(prefectures).filter((code) =>
-    bboxIntersectsView(prefectures[code]!.bbox, view),
-  );
+  const codes = prefectureBoundariesLoaded()
+    ? Object.keys(prefectures).filter((code) => bboxIntersectsView(prefectures[code]!.bbox, view))
+    : Object.keys(PREFECTURE_BBOXES).filter((code) =>
+        bboxIntersectsView(PREFECTURE_BBOXES[code]!, view),
+      );
   prefCodesInViewCache.set(key, codes);
   if (prefCodesInViewCache.size > 40) {
     const first = prefCodesInViewCache.keys().next().value;

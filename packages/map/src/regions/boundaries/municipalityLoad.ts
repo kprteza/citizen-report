@@ -13,6 +13,13 @@ export function municipalityPrefectureLoaded(prefCode: string): boolean {
   return loadedPrefs.has(prefCode);
 }
 
+/** Test-only: drop loaded municipality rings so a later import is cold again. */
+export function resetMunicipalityBoundariesForTests(): void {
+  for (const key of Object.keys(municipalities)) delete municipalities[key];
+  loadedPrefs.clear();
+  inflight.clear();
+}
+
 export function subscribeMunicipalityBoundaries(listener: () => void): () => void {
   listeners.add(listener);
   return () => {

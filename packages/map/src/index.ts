@@ -22,6 +22,7 @@ export {
   maxPrefectureCoverage,
   maxRegionCoverage,
 } from "./viewportCoverage";
+export type { CoverageSample } from "./viewportCoverage";
 export {
   DENSITY_BUCKETS,
   heatLayerForView,
@@ -29,6 +30,16 @@ export {
   nextPinMode,
   viewportAreaSqKm,
 } from "./mapDensity";
+export {
+  canEnterTier,
+  createMapTierSession,
+  evaluateMapTier,
+  loadGeometryForView,
+  needsMunicipalityGeometry,
+  resolveMapTier,
+  stillCovered,
+} from "./mapTier";
+export type { MapTierSamples, MapTierState } from "./mapTier";
 export { HEAT_FILL_OPACITY, heatCellFillColor, heatOverlayOpacity } from "./heatFillStyle";
 export { areaLabelsForView, areaName } from "./areaLabels";
 export type { AreaLabel } from "./areaLabels";

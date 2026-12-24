@@ -28,6 +28,13 @@ function notify(): void {
   for (const listener of listeners) listener();
 }
 
+/** Test-only: drop loaded rings so a later import is cold again. */
+export function resetPrefectureBoundariesForTests(): void {
+  for (const key of Object.keys(prefectures)) delete prefectures[key];
+  loaded = false;
+  inflight = null;
+}
+
 /** Load prefecture coastlines. National heat uses macro fills and does not wait on this. */
 export async function loadPrefectureBoundaries(): Promise<void> {
   if (loaded) return;

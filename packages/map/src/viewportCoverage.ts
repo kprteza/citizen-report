@@ -3,6 +3,9 @@ import {
   getMunicipalityBoundary,
   getPrefectureBoundary,
   municipalityCodesInView,
+  municipalityPrefectureLoaded,
+  prefectureBbox,
+  prefectureBoundariesLoaded,
   prefectureCodesInView,
 } from "./regions/boundaries";
 import { macroFillRings } from "./regions/boundaries/prefectureDisplay";
@@ -25,6 +28,16 @@ export const COVERAGE_ENTER = 0.5;
  * around that line, so the way back waits until coverage falls under 45%.
  */
 export const COVERAGE_EXIT = 0.45;
+
+/**
+ * Polygon coverage when `known`, plus a bbox upper bound used while rings
+ * are still loading. Missing rings must not be treated as 0% coverage.
+ */
+export interface CoverageSample {
+  value: number;
+  known: boolean;
+  upperBound: number;
+}
 
 interface XY {
   x: number;
@@ -125,11 +138,7 @@ function ringCoverage(
   return shoelace(clipped) / viewArea;
 }
 
-function shapeCoverage(
-  rings: CompactRing[],
-  bbox: BoundaryBbox,
-  view: MapRegionView,
-): number {
+function shapeCoverage(rings: CompactRing[], bbox: BoundaryBbox, view: MapRegionView): number {
   if (bboxFraction(bbox, view) < COVERAGE_EXIT) return 0;
   const viewArea = viewportAreaSqKm(view);
   if (viewArea <= 0) return 0;
@@ -163,37 +172,68 @@ function bboxOfRings(rings: CompactRing[]): BoundaryBbox {
 
 const REGION_SHAPES: { code: string; rings: CompactRing[]; bbox: BoundaryBbox }[] =
   MACRO_REGIONS.map((region) => {
-    const rings = macroFillRings(region.code).map(
-      (ring) => ring.map((point) => [point.latitude, point.longitude] as [number, number]),
+    const rings = macroFillRings(region.code).map((ring) =>
+      ring.map((point) => [point.latitude, point.longitude] as [number, number]),
     );
     return { code: region.code, rings, bbox: bboxOfRings(rings) };
   });
 
 /** Largest share of the viewport covered by one dissolved region (Kanto, Kansai, …). */
 export function maxRegionCoverage(view: MapRegionView): number {
+  return sampleRegionCoverage(view).value;
+}
+
+export function sampleRegionCoverage(view: MapRegionView): CoverageSample {
   let max = 0;
   for (const region of REGION_SHAPES) {
     if (!region.rings.length) continue;
     const covered = shapeCoverage(region.rings, region.bbox, view);
     if (covered > max) max = covered;
   }
-  return max;
+  return { value: max, known: true, upperBound: max };
 }
 
 /** Largest share of the viewport covered by one prefecture. */
 export function maxPrefectureCoverage(view: MapRegionView): number {
-  let max = 0;
-  for (const code of prefectureCodesInView(view)) {
+  return samplePrefectureCoverage(view).value;
+}
+
+export function samplePrefectureCoverage(view: MapRegionView): CoverageSample {
+  const codes = prefectureCodesInView(view);
+  const known = prefectureBoundariesLoaded();
+  let value = 0;
+  let upperBound = 0;
+  for (const code of codes) {
     const shape = getPrefectureBoundary(code);
+    const bbox = shape?.bbox ?? prefectureBbox(code);
+    if (!bbox) continue;
+    const bound = bboxFraction(bbox, view);
+    if (bound > upperBound) upperBound = bound;
     if (!shape) continue;
     const covered = shapeCoverage(shape.rings, shape.bbox, view);
-    if (covered > max) max = covered;
+    if (covered > value) value = covered;
   }
-  return max;
+  return { value, known, upperBound };
+}
+
+/** Prefectures whose bbox could hide a municipality covering 45% of the view. */
+export function municipalityPrefecturesNeeded(view: MapRegionView): string[] {
+  return prefectureCodesInView(view).filter((code) => {
+    const bbox = prefectureBbox(code);
+    return bbox != null && bboxFraction(bbox, view) >= COVERAGE_EXIT;
+  });
 }
 
 /** Largest share of the viewport covered by one municipality. */
 export function maxMunicipalityCoverage(view: MapRegionView): number {
+  return sampleMunicipalityCoverage(view).value;
+}
+
+export function sampleMunicipalityCoverage(view: MapRegionView): CoverageSample {
+  const needed = municipalityPrefecturesNeeded(view);
+  if (needed.length === 0) {
+    return { value: 0, known: true, upperBound: 0 };
+  }
   let max = 0;
   for (const code of municipalityCodesInView(view)) {
     const shape = getMunicipalityBoundary(code);
@@ -202,5 +242,12 @@ export function maxMunicipalityCoverage(view: MapRegionView): number {
     const covered = shapeCoverage(shape.rings, shape.bbox, view);
     if (covered > max) max = covered;
   }
-  return max;
+  if (max >= COVERAGE_ENTER) {
+    return { value: max, known: true, upperBound: max };
+  }
+  const known = needed.every((code) => municipalityPrefectureLoaded(code));
+  if (!known) {
+    return { value: max, known: false, upperBound: 1 };
+  }
+  return { value: max, known: true, upperBound: max };
 }

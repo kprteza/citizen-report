@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import {
   heatCellsFromAggregates,
@@ -6,6 +6,9 @@ import {
   heatQueryKey,
   resolveHeatAggregatesForLayer,
 } from "./mapDensity";
+import { loadPrefectureBoundaries } from "../regions/boundaries";
+
+before(() => loadPrefectureBoundaries());
 
 test("resolveHeatAggregatesForLayer avoids macro ids when display is prefecture", () => {
   const view = {
@@ -39,7 +42,10 @@ test("resolveHeatAggregatesForLayer falls back when server cells are still empty
     latitudeDelta: 5,
     longitudeDelta: 5,
   };
-  const emptyPrefState = { layer: "prefecture" as const, cells: [] as { regionId: string; count: number }[] };
+  const emptyPrefState = {
+    layer: "prefecture" as const,
+    cells: [] as { regionId: string; count: number }[],
+  };
   const reports = [{ latitude: 35.69, longitude: 139.69 }];
   const aggregates = resolveHeatAggregatesForLayer("prefecture", emptyPrefState, {
     cacheKey: "all:prefecture",
@@ -93,8 +99,5 @@ test("heat cells from a different time range are not reused", () => {
       view,
     },
   );
-  assert.equal(
-    aggregates.find((cell) => cell.regionId === "kanto")?.count ?? 0,
-    0,
-  );
+  assert.equal(aggregates.find((cell) => cell.regionId === "kanto")?.count ?? 0, 0);
 });

@@ -35,8 +35,9 @@ import {
   heatLayerForView,
   heatQueryKey,
   resolveHeatAggregatesForLayer,
-  nextHeatLayer,
-  nextPinMode,
+  createMapTierSession,
+  loadGeometryForView,
+  resolveMapTier,
   type HeatCellLayer,
   PIN_MODE_ON_MAX_SQ_KM,
   viewportAreaSqKm,
@@ -61,11 +62,9 @@ import {
 } from "../components/map/japanMapLimits";
 import {
   fitCoordinatesForMunicipality,
-  loadMunicipalitiesForPrefectures,
   loadPrefectureBoundaries,
   mapViewForHeatCell,
   mapViewForMunicipality,
-  prefectureCodesInView,
   subscribeMunicipalityBoundaries,
   subscribePrefectureBoundaries,
 } from "../regions/boundaries";
@@ -187,9 +186,11 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
 
   const [mapView, setMapView] = useState<MapRegionView>(scopeView.view);
   const mapViewRef = useRef(mapView);
-  mapViewRef.current = mapView;
   const [pinMode, setPinMode] = useState(false);
+  const pinModeRef = useRef(pinMode);
   const [heatLayer, setHeatLayer] = useState<HeatCellLayer>(() => heatLayerForView(scopeView.view));
+  const heatLayerRef = useRef(heatLayer);
+  const tierSessionRef = useRef(createMapTierSession());
   const [heatState, setHeatState] = useState<{
     layer: HeatCellLayer;
     cells: HeatMapCell[];
@@ -222,9 +223,13 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     if (scopeCameraKey.startsWith("pending:")) return;
     if (lastScopeCameraKey.current === scopeCameraKey) return;
     lastScopeCameraKey.current = scopeCameraKey;
+    mapViewRef.current = scopeView.view;
+    const nextHeat = heatLayerForView(scopeView.view);
+    pinModeRef.current = false;
+    heatLayerRef.current = nextHeat;
     setPinMode(false);
     setSelectedMarker(null);
-    setHeatLayer(heatLayerForView(scopeView.view));
+    setHeatLayer(nextHeat);
     focusSeqRef.current += 1;
     setFocusTarget({
       view: scopeView.view,
@@ -340,10 +345,29 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     // Gesture-end runs in the same turn as this report. The ref has to move
     // now, or the tier check still sees the camera from before the pinch.
     mapViewRef.current = clamped;
+    const loading = loadGeometryForView(clamped);
     if (mapPinchingRef.current) return;
     setMapView((prev) => (mapRegionsEqual(prev, clamped) ? prev : clamped));
-    setPinMode((prev) => nextPinMode(prev, clamped));
-    setHeatLayer((prev) => nextHeatLayer(prev, clamped));
+    const token = tierSessionRef.current.begin();
+    const immediate = resolveMapTier(
+      { heat: heatLayerRef.current, pins: pinModeRef.current },
+      clamped,
+    );
+    heatLayerRef.current = immediate.heat;
+    pinModeRef.current = immediate.pins;
+    setHeatLayer(immediate.heat);
+    setPinMode(immediate.pins);
+    void loading.then(() => {
+      if (!tierSessionRef.current.isCurrent(token)) return;
+      const settled = resolveMapTier(
+        { heat: heatLayerRef.current, pins: pinModeRef.current },
+        mapViewRef.current,
+      );
+      heatLayerRef.current = settled.heat;
+      pinModeRef.current = settled.pins;
+      setHeatLayer(settled.heat);
+      setPinMode(settled.pins);
+    });
   }, []);
 
   const loadSeq = useRef(0);
@@ -621,16 +645,20 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
 
   const heatOverlay = useHeatOverlayTransition(displayHeatLayer, heatCellsImmediate);
   heatGestureHandlerRef.current = heatOverlay.onMapGestureChange;
-  const heatLayerRef = useRef(heatLayer);
-  heatLayerRef.current = heatLayer;
 
   useEffect(() => {
     void loadPrefectureBoundaries();
     const onGeo = () => {
       setMuniTick((n) => n + 1);
       if (mapPinchingRef.current) return;
-      setHeatLayer(nextHeatLayer(heatLayerRef.current, mapViewRef.current));
-      setPinMode((prev) => nextPinMode(prev, mapViewRef.current));
+      const settled = resolveMapTier(
+        { heat: heatLayerRef.current, pins: pinModeRef.current },
+        mapViewRef.current,
+      );
+      heatLayerRef.current = settled.heat;
+      pinModeRef.current = settled.pins;
+      setHeatLayer(settled.heat);
+      setPinMode(settled.pins);
     };
     const unsubMuni = subscribeMunicipalityBoundaries(onGeo);
     const unsubPref = subscribePrefectureBoundaries(onGeo);
@@ -641,12 +669,8 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
   }, []);
 
   useEffect(() => {
-    const prefs = [...prefectureCodesInView(mapView)];
-    const region = regions.find((r) => r.id === scope);
-    if (region?.prefectureCode) prefs.push(region.prefectureCode);
-    if (heatLayer === "macro" && !pinMode && !region?.cityCode) return;
-    void loadMunicipalitiesForPrefectures(prefs);
-  }, [heatLayer, mapView, pinMode, scope, regions]);
+    void loadGeometryForView(mapView);
+  }, [mapView]);
 
   /** Deferred camera only — heat has its own pinch freeze / tier mute. */
   const mapOverlayView = useDeferredValue(mapView);
