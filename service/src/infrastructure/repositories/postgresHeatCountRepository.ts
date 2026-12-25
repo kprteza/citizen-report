@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Pool, PoolClient } from "pg";
@@ -121,14 +121,20 @@ export async function ensureHeatSchema(pool: Pool | PoolClient): Promise<void> {
     ALTER TABLE reports ADD COLUMN IF NOT EXISTS macro_region_code TEXT;
     ALTER TABLE reports ADD COLUMN IF NOT EXISTS prefecture_code TEXT;
     ALTER TABLE reports ADD COLUMN IF NOT EXISTS municipality_lg_code TEXT;
+    ALTER TABLE reports ADD COLUMN IF NOT EXISTS is_seed BOOLEAN NOT NULL DEFAULT FALSE;
   `);
 }
 
 export async function applyAreaRollupMigration(pool: Pool | PoolClient): Promise<void> {
   const here = dirname(fileURLToPath(import.meta.url));
-  const migrationPath = join(here, "../../../db/migrations/001_report_area_rollups.sql");
-  const sql = readFileSync(migrationPath, "utf8");
-  await pool.query(sql);
+  const migrationsDir = join(here, "../../../db/migrations");
+  const files = readdirSync(migrationsDir)
+    .filter((name) => name.endsWith(".sql"))
+    .sort();
+  for (const name of files) {
+    const sql = readFileSync(join(migrationsDir, name), "utf8");
+    await pool.query(sql);
+  }
 }
 
 export function macroRegionBboxes(): Record<string, [number, number, number, number]> {

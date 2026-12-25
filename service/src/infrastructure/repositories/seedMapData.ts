@@ -13,8 +13,8 @@ type Db = Pool | PoolClient;
 
 const UPSERT = `INSERT INTO reports
      (id, device_id, issue_type, latitude, longitude, note, photo_key, observed_at, created_at, country, is_correlated,
-      macro_region_code, prefecture_code, municipality_lg_code)
-   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+      macro_region_code, prefecture_code, municipality_lg_code, is_seed)
+   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, TRUE)
    ON CONFLICT (id) DO UPDATE SET
      device_id = EXCLUDED.device_id,
      issue_type = EXCLUDED.issue_type,
@@ -27,7 +27,8 @@ const UPSERT = `INSERT INTO reports
      is_correlated = EXCLUDED.is_correlated,
      macro_region_code = EXCLUDED.macro_region_code,
      prefecture_code = EXCLUDED.prefecture_code,
-     municipality_lg_code = EXCLUDED.municipality_lg_code`;
+     municipality_lg_code = EXCLUDED.municipality_lg_code,
+     is_seed = TRUE`;
 
 async function upsertReport(db: Db, report: Report): Promise<void> {
   await db.query(UPSERT, [
@@ -48,12 +49,13 @@ async function upsertReport(db: Db, report: Report): Promise<void> {
   ]);
 }
 
-/** Deletes map-fixture rows and the older tiny sample. Other reports stay. */
+/** Deletes tagged dummy/seed rows. Citizen-submitted reports stay. */
 export async function clearMapFixture(db: Db): Promise<number> {
   assertSeedingAllowed();
   const { rowCount } = await db.query(
     `DELETE FROM reports
-      WHERE id LIKE $1
+      WHERE is_seed = TRUE
+         OR id LIKE $1
          OR device_id = $2
          OR device_id LIKE $3`,
     [`${MAP_FIXTURE_ID_PREFIX}%`, MAP_FIXTURE_DEVICE_ID, `${LEGACY_SEED_DEVICE_PREFIX}%`],

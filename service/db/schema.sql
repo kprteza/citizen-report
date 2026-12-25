@@ -23,6 +23,9 @@ ALTER TABLE reports ADD COLUMN IF NOT EXISTS municipality_lg_code TEXT;
 ALTER TABLE reports ADD COLUMN IF NOT EXISTS social_post_id TEXT;
 ALTER TABLE reports ADD COLUMN IF NOT EXISTS social_post_url TEXT;
 ALTER TABLE reports ADD COLUMN IF NOT EXISTS social_follow_up_posted BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS is_seed BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE INDEX IF NOT EXISTS idx_reports_is_seed ON reports (id) WHERE is_seed = TRUE;
 
 CREATE INDEX IF NOT EXISTS idx_reports_type_created ON reports (issue_type, created_at);
 CREATE INDEX IF NOT EXISTS idx_reports_location ON reports (latitude, longitude);

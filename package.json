@@ -13,6 +13,7 @@
     "docker:down": "docker compose down",
     "docker:logs": "docker compose logs -f",
     "db:seed": "npm run db:seed -w service",
+    "db:seed:clear": "npm run db:seed:clear -w service",
     "build": "npm run build -w service",
     "start": "npm run start -w service",
     "lint": "npm run lint -w service",
