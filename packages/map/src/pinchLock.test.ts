@@ -71,7 +71,7 @@ test("installing the pinch lock twice does not wrap the transform twice", () => 
 });
 
 test("the tile filter is not on the pane leaflet transforms", () => {
-  assert.match(LEAFLET_PINCH_CSS, /leaflet-container\.cr-streets\{background:#e8e4dc/);
+  assert.match(LEAFLET_PINCH_CSS, /leaflet-container\.cr-streets\{background:#f4f4f2/);
   assert.match(LEAFLET_PINCH_CSS, /leaflet-tile-pane\{filter:none/);
   assert.match(LEAFLET_PINCH_CSS, /img\.leaflet-tile\{filter:none/);
   assert.match(LEAFLET_PINCH_CSS, /transition:none/);

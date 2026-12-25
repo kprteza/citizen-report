@@ -19,13 +19,11 @@ function viewportAreaSqKm(view: MapRegionView): number {
 }
 
 /**
- * Enter a finer tier when one area's visible footprint covers this much of
- * the screen. "Footprint" is the larger of filled land and the bounding box
- * of the largest ring actually in view — so a region that dominates the
- * frame (Kanto filling the phone, Tohoku spanning top-to-bottom) opens
- * prefectures even when half the pixels are sea. Distant island rings
- * (Tokyo's Ogasawara chain) do not stretch that box across the national map.
- * Zooming out uses the same fraction, so the switch is symmetric.
+ * Enter a finer tier when one area covers this much of the screen.
+ * Regions still use the larger of filled land and the on-screen ring box
+ * (Kanto filling the phone, Tohoku spanning top-to-bottom). Prefecture →
+ * municipality uses **clipped land only**, so a diagonal AABB like Ibaraki
+ * cannot open municipalities while most of the pixels are still sea.
  */
 export const COVERAGE_ENTER = 0.5;
 /**
@@ -142,6 +140,29 @@ function footprintValue(footprint: VisibleFootprint): number {
   return Math.max(footprint.land, footprint.bboxArea);
 }
 
+/** Clipped land fraction only — ignores the inflated AABB of a diagonal prefecture. */
+export function prefectureLandAndBox(view: MapRegionView): { land: number; box: number } {
+  const sample = samplePrefectureFootprint(view);
+  return { land: sample.land, box: sample.bboxArea };
+}
+
+function samplePrefectureFootprint(view: MapRegionView): VisibleFootprint {
+  const codes = prefectureCodesInView(view);
+  let best = emptyFootprint();
+  let bestScore = 0;
+  for (const code of codes) {
+    const shape = getPrefectureBoundary(code);
+    if (!shape) continue;
+    const fp = visibleFootprint(shape.rings, view);
+    const score = Math.max(fp.land, fp.bboxArea);
+    if (score > bestScore) {
+      best = fp;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
 function visibleFootprint(rings: CompactRing[], view: MapRegionView): VisibleFootprint {
   const viewArea = viewportAreaSqKm(view);
   if (viewArea <= 0 || rings.length === 0) return emptyFootprint();
@@ -184,6 +205,11 @@ function visibleFootprint(rings: CompactRing[], view: MapRegionView): VisibleFoo
 function shapeCoverage(rings: CompactRing[], bbox: BoundaryBbox, view: MapRegionView): number {
   if (bboxFraction(bbox, view) <= 0) return 0;
   return footprintValue(visibleFootprint(rings, view));
+}
+
+function landCoverage(rings: CompactRing[], bbox: BoundaryBbox, view: MapRegionView): number {
+  if (bboxFraction(bbox, view) <= 0) return 0;
+  return visibleFootprint(rings, view).land;
 }
 
 function bboxOfRings(rings: CompactRing[]): BoundaryBbox {
@@ -242,7 +268,7 @@ export function samplePrefectureCoverage(view: MapRegionView): CoverageSample {
     const bound = bboxFraction(bbox, view);
     if (bound > upperBound) upperBound = bound;
     if (!shape) continue;
-    const covered = shapeCoverage(shape.rings, shape.bbox, view);
+    const covered = landCoverage(shape.rings, shape.bbox, view);
     if (covered > value) value = covered;
   }
   return { value, known, upperBound };

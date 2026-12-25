@@ -40,12 +40,20 @@ import {
   createMapTierSession,
   loadGeometryForView,
   resolveMapTier,
+  sameMapZoom,
   type HeatCellLayer,
   PIN_MODE_ON_MAX_SQ_KM,
   viewportAreaSqKm,
 } from "../domain/mapDensity";
 import { areaName } from "../components/map/areaLabels";
-import { bboxContains, bboxOfView, paddedBboxOfView, type Bbox } from "../domain/mapViewportCache";
+import {
+  bboxContains,
+  bboxNearEdge,
+  bboxOfView,
+  paddedBboxOfView,
+  PIN_FETCH_PAD,
+  type Bbox,
+} from "../domain/mapViewportCache";
 import { hasPannedFromScope, pinDetailLocationLabel } from "../domain/mapBreadcrumb";
 import { ReportDetailSheet } from "../components/map/ReportDetailSheet";
 import { MAP_ZOOM_BUTTON_DELTA } from "../components/map/types";
@@ -189,6 +197,8 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
 
   const [mapView, setMapView] = useState<MapRegionView>(scopeView.view);
   const mapViewRef = useRef(mapView);
+  /** Camera whose zoom last ran `resolveMapTier`. Pans do not retier. */
+  const lastTierViewRef = useRef<MapRegionView | null>(scopeView.view);
   const [pinMode, setPinMode] = useState(false);
   const pinModeRef = useRef(pinMode);
   const [heatLayer, setHeatLayer] = useState<HeatCellLayer>(() => heatLayerForView(scopeView.view));
@@ -227,11 +237,13 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     if (lastScopeCameraKey.current === scopeCameraKey) return;
     lastScopeCameraKey.current = scopeCameraKey;
     mapViewRef.current = scopeView.view;
+    lastTierViewRef.current = scopeView.view;
     const nextHeat = heatLayerForView(scopeView.view);
     pinModeRef.current = false;
     heatLayerRef.current = nextHeat;
     setPinMode(false);
     setSelectedMarker(null);
+    setPickedCell(null);
     setHeatLayer(nextHeat);
     focusSeqRef.current += 1;
     setFocusTarget({
@@ -353,6 +365,9 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     const loading = loadGeometryForView(clamped);
     if (mapPinchingRef.current) return;
     setMapView((prev) => (mapRegionsEqual(prev, clamped) ? prev : clamped));
+    const lastTier = lastTierViewRef.current;
+    if (lastTier && sameMapZoom(lastTier, clamped)) return;
+    lastTierViewRef.current = clamped;
     const token = tierSessionRef.current.begin();
     const immediate = resolveMapTier(
       { heat: heatLayerRef.current, pins: pinModeRef.current },
@@ -362,16 +377,19 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     pinModeRef.current = immediate.pins;
     setHeatLayer(immediate.heat);
     setPinMode(immediate.pins);
+    if (immediate.pins) setPickedCell(null);
     void loading.then(() => {
       if (!tierSessionRef.current.isCurrent(token)) return;
+      const zoomView = lastTierViewRef.current ?? mapViewRef.current;
       const settled = resolveMapTier(
         { heat: heatLayerRef.current, pins: pinModeRef.current },
-        mapViewRef.current,
+        zoomView,
       );
       heatLayerRef.current = settled.heat;
       pinModeRef.current = settled.pins;
       setHeatLayer(settled.heat);
       setPinMode(settled.pins);
+      if (settled.pins) setPickedCell(null);
     });
   }, []);
 
@@ -523,9 +541,11 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     if (!pinMode) {
       setPinReports([]);
       setSelectedMarker(null);
+      setPickedCell(null);
       pinCacheRef.current = null;
       return;
     }
+    setPickedCell(null);
 
     const currentBbox = bboxOfView(mapView);
     const cached = pinCacheRef.current;
@@ -534,14 +554,15 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
       cached &&
       cached.filter === layer &&
       cached.since === sinceKey &&
-      bboxContains(cached.bbox, currentBbox)
+      bboxContains(cached.bbox, currentBbox) &&
+      !bboxNearEdge(cached.bbox, currentBbox)
     ) {
       return;
     }
 
     const controller = new AbortController();
     let cancelled = false;
-    const fetchBbox = paddedBboxOfView(mapView, 1.6);
+    const fetchBbox = paddedBboxOfView(mapView, PIN_FETCH_PAD);
 
     const timer = setTimeout(() => {
       void (async () => {
@@ -641,14 +662,16 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     const onGeo = () => {
       setMuniTick((n) => n + 1);
       if (mapPinchingRef.current) return;
+      const zoomView = lastTierViewRef.current ?? mapViewRef.current;
       const settled = resolveMapTier(
         { heat: heatLayerRef.current, pins: pinModeRef.current },
-        mapViewRef.current,
+        zoomView,
       );
       heatLayerRef.current = settled.heat;
       pinModeRef.current = settled.pins;
       setHeatLayer(settled.heat);
       setPinMode(settled.pins);
+      if (settled.pins) setPickedCell(null);
     };
     const unsubMuni = subscribeMunicipalityBoundaries(onGeo);
     const unsubPref = subscribePrefectureBoundaries(onGeo);

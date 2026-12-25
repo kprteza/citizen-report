@@ -18,9 +18,10 @@ import { heatCrossfadeWeights } from "./heatCrossfade";
 import {
   clusterDotRadius,
   clusterMarkers,
+  leafletZoomFromView,
   PIN_DOT_FILL_OPACITY,
-  PIN_DOT_RADIUS,
-  PIN_DOT_SELECTED_RADIUS,
+  pinDotRadiusForZoom,
+  selectedPinDotRadius,
 } from "../../domain/mapClustering";
 import {
   clampMapRegion,
@@ -33,7 +34,10 @@ import {
   japanFitCenter,
   japanFrameBounds,
   LEAFLET_PINCH_CSS,
+  STREET_LABEL_TILE_URL,
   STREET_TILE_ATTRIBUTION,
+  STREET_TILE_KEEP_BUFFER,
+  STREET_TILE_MAX_NATIVE_ZOOM,
   STREET_TILE_MAX_ZOOM,
   STREET_TILE_URL,
   USER_DOT_RADIUS,
@@ -556,6 +560,7 @@ export default function ReportMap({
   /** Native map uses `initialRegion` + gestures; web must not pin center/zoom to {@link recenterView} (scope camera). */
   const displayView = useMemo(() => sanitizeMapRegion(clampMapRegion(view)), [view]);
   const zoom = zoomForDelta(displayView.longitudeDelta);
+  const pinZoom = leafletZoomFromView(displayView.longitudeDelta);
 
   const clusteredItems = useMemo(
     () => (showPins ? clusterMarkers(markers, displayView) : []),
@@ -668,11 +673,22 @@ export default function ReportMap({
           }}
         >
           {showStreetTiles ? (
-            <TileLayer
-              url={STREET_TILE_URL}
-              attribution={STREET_TILE_ATTRIBUTION}
-              maxZoom={STREET_TILE_MAX_ZOOM}
-            />
+            <>
+              <TileLayer
+                url={STREET_TILE_URL}
+                attribution={STREET_TILE_ATTRIBUTION}
+                maxNativeZoom={STREET_TILE_MAX_NATIVE_ZOOM}
+                maxZoom={STREET_TILE_MAX_ZOOM}
+                keepBuffer={STREET_TILE_KEEP_BUFFER}
+              />
+              <TileLayer
+                url={STREET_LABEL_TILE_URL}
+                attribution={STREET_TILE_ATTRIBUTION}
+                maxNativeZoom={STREET_TILE_MAX_NATIVE_ZOOM}
+                maxZoom={STREET_TILE_MAX_ZOOM}
+                keepBuffer={STREET_TILE_KEEP_BUFFER}
+              />
+            </>
           ) : null}
           <MapDebugBind />
           <JapanFrameLock />
@@ -777,7 +793,7 @@ export default function ReportMap({
                   <CircleMarker
                     key={item.id}
                     center={[item.latitude, item.longitude]}
-                    radius={clusterDotRadius(item.count)}
+                    radius={clusterDotRadius(item.count, pinZoom)}
                     pathOptions={{
                       className: "cr-cluster-dot",
                       stroke: false,
@@ -804,7 +820,7 @@ export default function ReportMap({
                 <CircleMarker
                   key={m.id}
                   center={[m.latitude, m.longitude]}
-                  radius={selected ? PIN_DOT_SELECTED_RADIUS : PIN_DOT_RADIUS}
+                  radius={selected ? selectedPinDotRadius(pinZoom) : pinDotRadiusForZoom(pinZoom)}
                   pathOptions={{
                     stroke: false,
                     weight: 0,

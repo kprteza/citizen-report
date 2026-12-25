@@ -26,6 +26,7 @@ export {
   needsMunicipalityGeometry,
   resolveMapTier,
 } from "./mapTier";
+export { sameMapZoom } from "./mapView";
 export type { MapTierState } from "./mapTier";
 
 /** Switch from heat cells to individual pins when the viewport is this small or smaller. */
@@ -208,7 +209,8 @@ export function heatLayerForView(view: MapRegionView): HeatCellLayer {
 
 /**
  * Zoom in at 50%. Zoom out at 45% so a pinch that wobbles on the line
- * does not flip the fill back and forth. Panning uses the same test.
+ * does not flip the fill back and forth. Pan at a fixed zoom does not
+ * retier — see {@link sameMapZoom} in DashboardScreen.
  * Missing lazy geometry is not 0% coverage — see {@link resolveMapTier}.
  */
 export function nextHeatLayer(current: HeatCellLayer, view: MapRegionView): HeatCellLayer {
@@ -234,9 +236,13 @@ export function tierCoverage(view: MapRegionView): TierCoverage {
   };
 }
 
-/** Borders, fill, and labels all follow this layer. */
-export function effectiveHeatLayer(stored: HeatCellLayer, view: MapRegionView): HeatCellLayer {
-  return nextHeatLayer(stored, view);
+/**
+ * Borders, fill, and labels follow the stored zoom-locked tier.
+ * Do not re-evaluate coverage here — a sideways pan must not drop
+ * municipalities back to prefectures.
+ */
+export function effectiveHeatLayer(stored: HeatCellLayer, _view: MapRegionView): HeatCellLayer {
+  return stored;
 }
 
 function reportCountsForLayer(reports: MapPoint[], layer: HeatCellLayer): Map<string, number> {

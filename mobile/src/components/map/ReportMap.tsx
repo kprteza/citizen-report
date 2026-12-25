@@ -15,9 +15,10 @@ const NativeWebView = WebView as unknown as ComponentType<WebViewProps & { ref?:
 import {
   clusterDotRadius,
   clusterMarkers,
+  leafletZoomFromView,
   PIN_DOT_FILL_OPACITY,
-  PIN_DOT_RADIUS,
-  PIN_DOT_SELECTED_RADIUS,
+  pinDotRadiusForZoom,
+  selectedPinDotRadius,
 } from "../../domain/mapClustering";
 import {
   loadMunicipalitiesForPrefectures,
@@ -49,7 +50,10 @@ import {
   japanFillZoomSource,
   LEAFLET_PINCH_CSS,
   PINCH_LOCK_BODY,
+  STREET_LABEL_TILE_URL,
   STREET_TILE_ATTRIBUTION,
+  STREET_TILE_KEEP_BUFFER,
+  STREET_TILE_MAX_NATIVE_ZOOM,
   STREET_TILE_MAX_ZOOM,
   STREET_TILE_URL,
   USER_DOT_RADIUS,
@@ -183,7 +187,7 @@ ${LEAFLET_CSS}
 
   var renderer = L.svg({ padding: 0.5 });
 
-  var streetLayer = null;
+  var streetLayers = [];
 
   var baseGroup = L.layerGroup().addTo(map);
   var borderGroup = L.layerGroup().addTo(map);
@@ -380,7 +384,7 @@ ${LEAFLET_CSS}
           (function(pin) {
             var cm = L.circleMarker([pin.lat, pin.lng], {
               renderer: renderer,
-              radius: pin.selected ? ${PIN_DOT_SELECTED_RADIUS} : ${PIN_DOT_RADIUS},
+              radius: pin.radius,
               stroke: false,
               weight: 0,
               fillColor: pin.color,
@@ -427,17 +431,25 @@ ${LEAFLET_CSS}
     },
 
     setStreetTiles: function(on) {
-      if (on && !streetLayer) {
-        streetLayer = L.tileLayer(${JSON.stringify(STREET_TILE_URL)}, {
+      if (on && streetLayers.length === 0) {
+        var tileOpts = {
+          maxNativeZoom: ${STREET_TILE_MAX_NATIVE_ZOOM},
           maxZoom: ${STREET_TILE_MAX_ZOOM},
+          keepBuffer: ${STREET_TILE_KEEP_BUFFER},
           opacity: 1,
           attribution: ${JSON.stringify(STREET_TILE_ATTRIBUTION)}
-        });
-        streetLayer.addTo(map);
-        streetLayer.bringToBack();
-      } else if (!on && streetLayer) {
-        map.removeLayer(streetLayer);
-        streetLayer = null;
+        };
+        var baseTiles = L.tileLayer(${JSON.stringify(STREET_TILE_URL)}, tileOpts);
+        var labelTiles = L.tileLayer(${JSON.stringify(STREET_LABEL_TILE_URL)}, tileOpts);
+        baseTiles.addTo(map);
+        labelTiles.addTo(map);
+        baseTiles.bringToBack();
+        labelTiles.bringToBack();
+        baseTiles.bringToBack();
+        streetLayers = [baseTiles, labelTiles];
+      } else if (!on && streetLayers.length) {
+        for (var si = 0; si < streetLayers.length; si++) map.removeLayer(streetLayers[si]);
+        streetLayers = [];
       }
     },
 
@@ -585,30 +597,34 @@ export default function ReportMap({
       lng: number;
       expansionView: MapRegionView;
     }[] = [];
+    const pinZoom = leafletZoomFromView(safeView.longitudeDelta);
     const pins: {
       id: string;
       color: string;
       lat: number;
       lng: number;
       selected: boolean;
+      radius: number;
     }[] = [];
     for (const item of items) {
       if (item.kind === "cluster") {
         clusters.push({
           count: item.count,
           color: item.color,
-          radius: clusterDotRadius(item.count),
+          radius: clusterDotRadius(item.count, pinZoom),
           lat: item.latitude,
           lng: item.longitude,
           expansionView: item.expansionView,
         });
       } else {
+        const selected = item.marker.id === selectedMarkerId;
         pins.push({
           id: item.marker.id,
           color: item.marker.color,
           lat: item.marker.latitude,
           lng: item.marker.longitude,
-          selected: item.marker.id === selectedMarkerId,
+          selected,
+          radius: selected ? selectedPinDotRadius(pinZoom) : pinDotRadiusForZoom(pinZoom),
         });
       }
     }

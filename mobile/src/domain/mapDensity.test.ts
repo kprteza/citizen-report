@@ -128,14 +128,14 @@ test("buildMunicipalityHeatCells groups reports by municipality polygon", () => 
   assert.ok(cells.every((c) => c.count === 0 || c.count === 2));
 });
 
-test("effectiveHeatLayer leaves municipality when the view opens up", () => {
+test("effectiveHeatLayer keeps the stored zoom-locked tier on a wide pan", () => {
   const wide = {
     latitude: 36.2,
     longitude: 138.2,
     latitudeDelta: 12,
     longitudeDelta: 12,
   };
-  assert.equal(effectiveHeatLayer("municipality", wide), "macro");
+  assert.equal(effectiveHeatLayer("municipality", wide), "municipality");
 });
 
 test("nextHeatLayer steps in at 50% and back out under 45%", () => {

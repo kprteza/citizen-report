@@ -11,7 +11,7 @@ export const DARK_TILE_IMAGE_FILTER = "none";
 
 export const LEAFLET_PINCH_CSS =
   ".leaflet-container{background:#0b1220 !important;}" +
-  ".leaflet-container.cr-streets{background:#e8e4dc !important;}" +
+  ".leaflet-container.cr-streets{background:#f4f4f2 !important;}" +
   ".leaflet-container:not(.cr-ready){opacity:0 !important;}" +
   ".leaflet-tile-pane{filter:none !important;will-change:transform;}" +
   ".leaflet-tile-pane img.leaflet-tile{filter:none;}" +

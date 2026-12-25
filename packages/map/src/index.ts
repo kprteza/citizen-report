@@ -22,6 +22,7 @@ export {
   maxPrefectureCoverage,
   maxRegionCoverage,
   municipalityPrefecturesNeeded,
+  prefectureLandAndBox,
 } from "./viewportCoverage";
 export type { CoverageSample } from "./viewportCoverage";
 export {
@@ -56,18 +57,27 @@ export {
 export { areaLabelsForView, areaName, countsByAreaId } from "./areaLabels";
 export type { AreaLabel } from "./areaLabels";
 export type { MapRegionView } from "./mapView";
+export { sameMapZoom } from "./mapView";
 export {
   PIN_CLUSTER_RADIUS_MAX,
   PIN_CLUSTER_RADIUS_MIN,
   PIN_DOT_FILL_OPACITY,
   PIN_DOT_HIT_RADIUS,
   PIN_DOT_RADIUS,
+  PIN_DOT_RADIUS_MAX,
+  PIN_DOT_SELECTED_EXTRA,
   PIN_DOT_SELECTED_RADIUS,
+  STREET_LABEL_TILE_URL,
   STREET_TILE_ATTRIBUTION,
+  STREET_TILE_KEEP_BUFFER,
+  STREET_TILE_MAX_NATIVE_ZOOM,
   STREET_TILE_MAX_ZOOM,
   STREET_TILE_URL,
   USER_DOT_RADIUS,
   clusterDotRadius,
+  leafletZoomFromView,
+  pinDotRadiusForZoom,
+  selectedPinDotRadius,
   streetTilesEnabled,
 } from "./basemap";
 export {

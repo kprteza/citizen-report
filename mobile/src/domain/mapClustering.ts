@@ -3,9 +3,12 @@ import type { MapMarker, MapRegionView } from "../components/map/types";
 
 export {
   clusterDotRadius,
+  leafletZoomFromView,
   PIN_DOT_FILL_OPACITY,
   PIN_DOT_RADIUS,
   PIN_DOT_SELECTED_RADIUS,
+  pinDotRadiusForZoom,
+  selectedPinDotRadius,
 } from "../../../packages/map/src/basemap";
 
 export interface MarkerCluster {

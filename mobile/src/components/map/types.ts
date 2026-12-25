@@ -80,5 +80,5 @@ export const MAP_ZOOM_BUTTON_DELTA = 1;
 /** Leaflet zoom for a longitude span (fractional — smoother than integer steps). */
 export function zoomForDelta(longitudeDelta: number): number {
   const delta = Math.max(longitudeDelta, 0.0008);
-  return Math.max(3, Math.min(16, Math.log2(360 / delta)));
+  return Math.max(3, Math.min(18, Math.log2(360 / delta)));
 }

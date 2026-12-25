@@ -11,8 +11,13 @@ export function bboxOfView(view: MapRegionView): Bbox {
   ];
 }
 
-/** Expands a viewport bbox by `factor` (e.g. 1.6) so small pans reuse cached data. */
-export function paddedBboxOfView(view: MapRegionView, factor = 1.6): Bbox {
+/** 2× width × 2× height = 4× viewport area, centered on the current view. */
+export const PIN_FETCH_PAD = 2;
+/** Prefetch the next 4× box when the view reaches this fraction of the cached edge. */
+export const PIN_FETCH_EDGE = 0.2;
+
+/** Expands a viewport bbox by `factor` (e.g. 2) so pans reuse cached data. */
+export function paddedBboxOfView(view: MapRegionView, factor = PIN_FETCH_PAD): Bbox {
   const halfLat = (view.latitudeDelta * factor) / 2;
   const halfLng = (view.longitudeDelta * factor) / 2;
   return [
@@ -31,4 +36,18 @@ export function bboxContains(outer: Bbox, inner: Bbox): boolean {
     outer[2] >= inner[2] &&
     outer[3] >= inner[3]
   );
+}
+
+/** True when `inner` sits inside `outer` but within `edge` of a cached side. */
+export function bboxNearEdge(outer: Bbox, inner: Bbox, edge = PIN_FETCH_EDGE): boolean {
+  if (!bboxContains(outer, inner)) return true;
+  const lng = outer[2] - outer[0];
+  const lat = outer[3] - outer[1];
+  const inset: Bbox = [
+    outer[0] + lng * edge,
+    outer[1] + lat * edge,
+    outer[2] - lng * edge,
+    outer[3] - lat * edge,
+  ];
+  return !bboxContains(inset, inner);
 }

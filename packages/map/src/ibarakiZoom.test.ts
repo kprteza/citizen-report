@@ -6,7 +6,9 @@ import { fileURLToPath } from "node:url";
 import { areaLabelsForView } from "./areaLabels";
 import { alignedHeatOverlay, heatCellsFromAggregates, overlayCellsForDisplay } from "./mapDensity";
 import { resolveMapTier, type MapTierState } from "./mapTier";
-import type { MapRegionView } from "./mapView";
+import { sameMapZoom, type MapRegionView } from "./mapView";
+import { samplePrefectureCoverage } from "./viewportCoverage";
+import { mercatorX, mercatorY } from "./lock";
 import {
   loadMunicipalitiesForPrefectures,
   loadPrefectureBoundaries,
@@ -158,4 +160,64 @@ test("TopoJSON parse + municipality recolor stay in tens of ms", () => {
       overlayCells: overlay.cells.length,
     }),
   );
+});
+
+function latFromMercatorY(y: number): number {
+  return (180 / Math.PI) * (2 * Math.atan(Math.exp((0.5 - y) * 2 * Math.PI)) - Math.PI / 2);
+}
+
+function leafletView(
+  latitude: number,
+  longitude: number,
+  zoom: number,
+  width = 412,
+  height = 822,
+): MapRegionView {
+  const scale = 256 * 2 ** zoom;
+  const cx = mercatorX(longitude) * scale;
+  const cy = mercatorY(latitude) * scale;
+  const west = ((cx - width / 2) / scale - 0.5) * 360;
+  const east = ((cx + width / 2) / scale - 0.5) * 360;
+  const north = latFromMercatorY((cy - height / 2) / scale);
+  const south = latFromMercatorY((cy + height / 2) / scale);
+  return {
+    latitude: (north + south) / 2,
+    longitude: (west + east) / 2,
+    latitudeDelta: north - south,
+    longitudeDelta: east - west,
+  };
+}
+
+test("Ibaraki bbox no longer opens municipalities while land is under 50%", () => {
+  const early = leafletView(36.34, 140.45, 9);
+  const land = samplePrefectureCoverage(early);
+  assert.ok(land.value < 0.5, `Ibaraki land at z9 is ${land.value.toFixed(3)}, expected under 50%`);
+  assert.equal(resolveMapTier(MACRO, early).heat, "prefecture");
+  assert.equal(resolveMapTier({ heat: "prefecture", pins: false }, early).heat, "prefecture");
+});
+
+test("Ibaraki municipalities wait until clipped land actually fills the phone", () => {
+  const deep = leafletView(36.34, 140.45, 10);
+  assert.ok(samplePrefectureCoverage(deep).value >= 0.5);
+  assert.equal(resolveMapTier(MACRO, deep).heat, "municipality");
+});
+
+test("sameMapZoom is true for a sideways pan and false for a pinch", () => {
+  const ibaraki = leafletView(36.34, 140.45, 10);
+  const tokyo = leafletView(35.68, 139.7, 10);
+  const closer = leafletView(36.34, 140.45, 11);
+  assert.equal(sameMapZoom(ibaraki, tokyo), true);
+  assert.equal(sameMapZoom(ibaraki, closer), false);
+});
+
+test("panning from Ibaraki municipalities to Tokyo at the same zoom keeps the tier", () => {
+  const ibaraki = leafletView(36.34, 140.45, 10);
+  const tokyo = leafletView(35.68, 139.7, 10);
+  const entered = resolveMapTier(MACRO, ibaraki);
+  assert.equal(entered.heat, "municipality");
+  assert.equal(sameMapZoom(ibaraki, tokyo), true);
+  const afterPan = sameMapZoom(ibaraki, tokyo) ? entered : resolveMapTier(entered, tokyo);
+  assert.equal(afterPan.heat, "municipality");
+  const ifRetiered = resolveMapTier(entered, tokyo);
+  assert.notEqual(ifRetiered.heat, "municipality");
 });
