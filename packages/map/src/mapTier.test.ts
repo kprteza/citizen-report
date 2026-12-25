@@ -140,26 +140,45 @@ test("cold missing geometry refuses to enter; after load it matches warm", () =>
   assert.deepEqual(warm, cold3);
 });
 
-test("unknown coverage does not bounce out of municipality or pins", () => {
-  assert.deepEqual(
-    evaluateMapTier(MUNICIPALITY, {
-      region: known(0.9),
-      prefecture: unknown(0.8),
-      municipality: unknown(1),
-    }),
-    MUNICIPALITY,
-  );
+test("street and heatmap switch at the same 50% coverage both directions", () => {
+  const at = {
+    region: known(1),
+    prefecture: known(1),
+    municipality: known(0.5),
+  };
+  const below = {
+    region: known(1),
+    prefecture: known(1),
+    municipality: known(0.499),
+  };
+  assert.deepEqual(evaluateMapTier(MUNICIPALITY, at), PINS);
+  assert.deepEqual(evaluateMapTier(PINS, at), PINS);
+  assert.deepEqual(evaluateMapTier(PINS, below), MUNICIPALITY);
+  assert.deepEqual(evaluateMapTier(MUNICIPALITY, below), MUNICIPALITY);
+});
+
+test("tier ignores previous state: same samples from pins or national match", () => {
+  const samples = {
+    region: known(0.9),
+    prefecture: known(0.8),
+    municipality: known(0.22),
+  };
+  assert.deepEqual(evaluateMapTier(PINS, samples), evaluateMapTier(MACRO, samples));
+  assert.deepEqual(evaluateMapTier(PINS, samples), MUNICIPALITY);
+});
+
+test("unknown municipality coverage does not keep pins", () => {
   assert.deepEqual(
     evaluateMapTier(PINS, {
       region: known(0.9),
       prefecture: known(0.8),
       municipality: unknown(1),
     }),
-    PINS,
+    MUNICIPALITY,
   );
 });
 
-test("bbox upper bound below 45% is enough to leave", () => {
+test("bbox upper bound below 50% is not a known enter", () => {
   assert.deepEqual(
     evaluateMapTier(MUNICIPALITY, {
       region: known(0.2),
@@ -192,8 +211,8 @@ test("repeated warm zoom cycles at the same coordinates are deterministic", () =
     assert.deepEqual(tier, MUNICIPALITY);
     tier = resolveMapTier(tier, pinView);
     assert.deepEqual(tier, PINS);
-    // Zooming out to municipality scale drops pins (no ward covers 45%) but
-    // keeps municipality heat. Hysteresis must not stick on pins here.
+    // Zooming out to municipality scale drops pins (no ward covers 50%) but
+    // keeps municipality heat. Previous pin state must not stick.
     tier = resolveMapTier(tier, municipalityView);
     assert.deepEqual(tier, MUNICIPALITY);
     tier = resolveMapTier(tier, prefectureView);

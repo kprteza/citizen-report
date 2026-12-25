@@ -95,15 +95,15 @@ export function viewportAreaSqKm(view: MapRegionView): number {
  * The same 50% sends the map back to municipality heat on the way out.
  */
 export const PIN_MODE_ON_MAX_SQ_KM = 12;
-export const PIN_MODE_OFF_MIN_SQ_KM = 18;
+export const PIN_MODE_OFF_MIN_SQ_KM = 12;
 
 export function shouldShowPins(view: MapRegionView): boolean {
   return resolveMapTier({ heat: "municipality", pins: false }, view).pins;
 }
 
-/** Enter pins at 50% municipality coverage. Leave only under 45%, so the edge does not flicker. */
-export function nextPinMode(currentPinMode: boolean, view: MapRegionView): boolean {
-  return resolveMapTier({ heat: "municipality", pins: currentPinMode }, view).pins;
+/** Street tiles on and off at the same 50% municipality coverage. */
+export function nextPinMode(_currentPinMode: boolean, view: MapRegionView): boolean {
+  return resolveMapTier({ heat: "municipality", pins: false }, view).pins;
 }
 
 export function countToColor(count: number): string {
@@ -208,13 +208,11 @@ export function heatLayerForView(view: MapRegionView): HeatCellLayer {
 }
 
 /**
- * Zoom in at 50%. Zoom out at 45% so a pinch that wobbles on the line
- * does not flip the fill back and forth. Pan at a fixed zoom does not
+ * Heat tier is a pure function of the camera. Pan at a fixed zoom does not
  * retier — see {@link sameMapZoom} in DashboardScreen.
- * Missing lazy geometry is not 0% coverage — see {@link resolveMapTier}.
  */
-export function nextHeatLayer(current: HeatCellLayer, view: MapRegionView): HeatCellLayer {
-  return resolveMapTier({ heat: current, pins: false }, view).heat;
+export function nextHeatLayer(_current: HeatCellLayer, view: MapRegionView): HeatCellLayer {
+  return resolveMapTier({ heat: "macro", pins: false }, view).heat;
 }
 
 export interface TierCoverage {

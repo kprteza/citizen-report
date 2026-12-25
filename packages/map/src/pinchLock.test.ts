@@ -71,16 +71,23 @@ test("installing the pinch lock twice does not wrap the transform twice", () => 
 });
 
 test("the tile filter is not on the pane leaflet transforms", () => {
-  assert.match(LEAFLET_PINCH_CSS, /leaflet-container\.cr-streets\{background:#f4f4f2/);
+  assert.match(LEAFLET_PINCH_CSS, /leaflet-container\{background:#0b1220/);
+  assert.doesNotMatch(LEAFLET_PINCH_CSS, /cr-streets\{background:#f4f4f2/);
   assert.match(LEAFLET_PINCH_CSS, /leaflet-tile-pane\{filter:none/);
   assert.match(LEAFLET_PINCH_CSS, /img\.leaflet-tile\{filter:none/);
+  assert.match(LEAFLET_PINCH_CSS, /cr-streets \[data-cr-lock-wrap\]\{opacity:0/);
+  assert.match(LEAFLET_PINCH_CSS, /\[data-cr-lock-wrap\]\{transition:/);
   assert.match(LEAFLET_PINCH_CSS, /transition:none/);
   assert.match(LEAFLET_PINCH_CSS, /cr-ready/);
 });
 
 test("the lock paints onto the tile container and does not steal the pinch", async () => {
   const { PINCH_LOCK_BODY } = await import("./pinchLock.js");
-  assert.match(PINCH_LOCK_BODY, /level\.el\.appendChild\(canvas\)/);
+  assert.match(PINCH_LOCK_BODY, /level\.el\.appendChild\(wrap\)/);
+  assert.match(PINCH_LOCK_BODY, /data-cr-lock-wrap/);
+  assert.match(PINCH_LOCK_BODY, /className === "cr-lock-grid"/);
+  assert.match(PINCH_LOCK_BODY, /padX \*= 0\.7/);
+  assert.match(PINCH_LOCK_BODY, /padY \*= 0\.7/);
   assert.match(PINCH_LOCK_BODY, /pointerEvents = "none"/);
   assert.match(PINCH_LOCK_BODY, /destination-out/);
   assert.match(PINCH_LOCK_BODY, /coversViewport/);
@@ -88,13 +95,12 @@ test("the lock paints onto the tile container and does not steal the pinch", asy
   assert.match(PINCH_LOCK_BODY, /opacity: 1/);
   assert.doesNotMatch(PINCH_LOCK_BODY, /naturalWidth > 0/);
   assert.match(PINCH_LOCK_BODY, /fill\("nonzero"\)/);
-  assert.match(PINCH_LOCK_BODY, /devicePixelRatio \|\| 1, 3/);
-  assert.match(PINCH_LOCK_BODY, /padFrac = 0\.2/);
+  assert.match(PINCH_LOCK_BODY, /devicePixelRatio \|\| 1, 2/);
+  assert.match(PINCH_LOCK_BODY, /padFrac = 0\.85/);
   assert.match(PINCH_LOCK_BODY, /pinHits/);
   assert.match(PINCH_LOCK_BODY, /imageSmoothingEnabled = false/);
   assert.match(PINCH_LOCK_BODY, /setTransform\(1, 0, 0, 1, 0, 0\)/);
   assert.doesNotMatch(PINCH_LOCK_BODY, /fillText\(String\(n\)/);
-  assert.match(PINCH_LOCK_BODY, /cr-streets/);
   assert.match(PINCH_LOCK_BODY, /dopt\.stroke !== false/);
   assert.match(PINCH_LOCK_BODY, /_crPinHit/);
 });
@@ -103,9 +109,9 @@ test("the lock does not reproject Japan on every pinch or pan frame", async () =
   const { PINCH_LOCK_BODY } = await import("./pinchLock.js");
   assert.match(PINCH_LOCK_BODY, /map\.on\("zoomend"/);
   assert.match(PINCH_LOCK_BODY, /map\.on\("moveend"/);
-  assert.doesNotMatch(PINCH_LOCK_BODY, /map\.on\("zoom"/);
-  assert.doesNotMatch(PINCH_LOCK_BODY, /map\.on\("move"/);
-  assert.match(PINCH_LOCK_BODY, /devicePixelRatio \|\| 1, 3/);
+  assert.match(PINCH_LOCK_BODY, /map\.on\("zoom move"/);
+  assert.match(PINCH_LOCK_BODY, /!coversViewport\(level\)/);
+  assert.match(PINCH_LOCK_BODY, /devicePixelRatio \|\| 1, 2/);
   assert.match(PINCH_LOCK_BODY, /maxPx = 4096/);
   assert.doesNotMatch(PINCH_LOCK_BODY, /android \? 1/);
 });

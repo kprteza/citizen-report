@@ -5,18 +5,28 @@
  * redrawn when the tile zoom changes, or when a pan or pinch would otherwise
  * slide the viewport off the painted area.
  */
+import { STREET_CROSSFADE_CSS } from "./basemap";
 
 /** Street tiles are a regular light sheet; do not invert the pane Leaflet transforms. */
 export const DARK_TILE_IMAGE_FILTER = "none";
 
 export const LEAFLET_PINCH_CSS =
   ".leaflet-container{background:#0b1220 !important;}" +
-  ".leaflet-container.cr-streets{background:#f4f4f2 !important;}" +
   ".leaflet-container:not(.cr-ready){opacity:0 !important;}" +
-  ".leaflet-tile-pane{filter:none !important;will-change:transform;}" +
-  ".leaflet-tile-pane img.leaflet-tile{filter:none;}" +
+  ".leaflet-tile-pane{filter:none !important;will-change:transform;opacity:1 !important;}" +
+  ".leaflet-tile-pane img.leaflet-tile{filter:none;transition:" +
+  STREET_CROSSFADE_CSS +
+  ";opacity:0;}" +
+  ".leaflet-container.cr-streets .leaflet-tile-pane img.leaflet-tile{opacity:1;}" +
+  "[data-cr-lock-wrap]{transition:" +
+  STREET_CROSSFADE_CSS +
+  ";opacity:1;}" +
+  ".leaflet-container.cr-streets [data-cr-lock-wrap]{opacity:0;}" +
+  ".leaflet-container.cr-streets-snap [data-cr-lock-wrap]," +
+  ".leaflet-container.cr-streets-snap .leaflet-tile-pane img.leaflet-tile{transition:none !important;}" +
+  "canvas[data-cr-lock]{opacity:1;}" +
   ".cr-lock-tile{background:transparent;}" +
-  ".leaflet-overlay-pane svg{visibility:hidden !important;}" +
+  ".leaflet-overlay-pane svg,.leaflet-cr-heat-pane svg{visibility:hidden !important;}" +
   ".cr-area-label-wrap,.cr-cluster-wrap{visibility:hidden !important;}" +
   ".leaflet-zoom-animated{transform-origin:0 0 !important;-webkit-transform-origin:0 0 !important;}" +
   ".leaflet-zoom-anim .leaflet-zoom-animated{transition:none !important;}";
@@ -54,13 +64,23 @@ export const PINCH_LOCK_BODY = `
         keepBuffer: 2
       }));
     }
+    var wrap = document.createElement("div");
+    wrap.setAttribute("data-cr-lock-wrap", "1");
+    wrap.style.position = "absolute";
+    wrap.style.zIndex = "5";
+    wrap.style.pointerEvents = "none";
+    wrap.style.transform = "none";
     var canvas = document.createElement("canvas");
     canvas.setAttribute("data-cr-lock", "1");
     canvas.style.position = "absolute";
-    canvas.style.zIndex = "5";
+    canvas.style.left = "0";
+    canvas.style.top = "0";
+    canvas.style.width = "100%";
+    canvas.style.height = "100%";
     canvas.style.pointerEvents = "none";
     canvas.style.transform = "none";
     canvas.__crMap = map;
+    wrap.appendChild(canvas);
     var ctx = canvas.getContext("2d");
     var drawnZoom = null;
     var drawnEl = null;
@@ -71,18 +91,20 @@ export const PINCH_LOCK_BODY = `
     var pinHits = [];
 
     function tileLevel() {
-      var found = null;
+      var lock = null, found = null;
       map.eachLayer(function (layer) {
         if (!layer._level || !layer._level.el) return;
-        if (layer._url) found = layer._level;
+        if (layer.options && layer.options.className === "cr-lock-grid") lock = layer._level;
         else if (!found) found = layer._level;
       });
-      return found;
+      return lock || found;
     }
 
     function hideOriginal() {
-      var pane = map.getPane("overlayPane");
-      if (pane) {
+      var names = ["overlayPane", "cr-heat"];
+      for (var p = 0; p < names.length; p++) {
+        var pane = map.getPane(names[p]);
+        if (!pane) continue;
         var nodes = pane.querySelectorAll("svg");
         for (var i = 0; i < nodes.length; i++) nodes[i].style.visibility = "hidden";
       }
@@ -149,7 +171,7 @@ export const PINCH_LOCK_BODY = `
     }
 
     function maybeReveal() {
-      if (!canvas.parentNode || canvas.getAttribute("data-cr-drawn") !== "1") return;
+      if (!wrap.parentNode || canvas.getAttribute("data-cr-drawn") !== "1") return;
       map.getContainer().classList.add("cr-ready");
     }
 
@@ -159,25 +181,28 @@ export const PINCH_LOCK_BODY = `
       var view = viewportBox(level);
       if (!(view.w > 1) || !(view.h > 1)) return;
       var t0 = typeof performance !== "undefined" ? performance.now() : 0;
-      var dpr = Math.min(window.devicePixelRatio || 1, 3);
-      var padFrac = 0.2;
+      var dpr = Math.min(window.devicePixelRatio || 1, 2);
+      var padFrac = 0.85;
       var maxPx = 4096;
       var padX = view.w * padFrac, padY = view.h * padFrac;
       var w = view.w + padX * 2, h = view.h + padY * 2;
-      while (padFrac > 0.04 && (w * dpr > maxPx || h * dpr > maxPx)) {
-        padFrac *= 0.7;
-        padX = view.w * padFrac;
-        padY = view.h * padFrac;
+      while (padX > view.w * 0.04 && w * dpr > maxPx) {
+        padX *= 0.7;
         w = view.w + padX * 2;
+      }
+      while (padY > view.h * 0.04 && h * dpr > maxPx) {
+        padY *= 0.7;
         h = view.h + padY * 2;
       }
       var minX = view.x - padX, minY = view.y - padY;
-      canvas.width = Math.max(1, Math.round(w * dpr));
-      canvas.height = Math.max(1, Math.round(h * dpr));
-      canvas.style.left = minX + "px";
-      canvas.style.top = minY + "px";
-      canvas.style.width = w + "px";
-      canvas.style.height = h + "px";
+      var nextW = Math.max(1, Math.round(w * dpr));
+      var nextH = Math.max(1, Math.round(h * dpr));
+      if (canvas.width !== nextW) canvas.width = nextW;
+      if (canvas.height !== nextH) canvas.height = nextH;
+      wrap.style.left = minX + "px";
+      wrap.style.top = minY + "px";
+      wrap.style.width = w + "px";
+      wrap.style.height = h + "px";
       canvas.__crDpr = dpr;
       ctx.setTransform(dpr, 0, 0, dpr, -minX * dpr, -minY * dpr);
       ctx.imageSmoothingEnabled = false;
@@ -189,9 +214,7 @@ export const PINCH_LOCK_BODY = `
       var labels = [];
       var dots = [];
       var clusters = [];
-      var street = false;
       map.eachLayer(function (layer) {
-        if (layer._url) street = true;
         if (layer.getLatLngs) {
           var opt = layer.options || {};
           var mask = String(opt.fillColor || "").toLowerCase() === "#0b1220" && (opt.fillOpacity || 0) >= 0.99;
@@ -205,12 +228,8 @@ export const PINCH_LOCK_BODY = `
         else if (cls.indexOf("cr-cluster") >= 0) clusters.push(layer);
         else if (layer.getRadius) dots.push(layer);
       });
-      if (street) map.getContainer().classList.add("cr-streets");
-      else map.getContainer().classList.remove("cr-streets");
-      if (!street) {
-        ctx.fillStyle = "#0b1220";
-        ctx.fillRect(minX, minY, w, h);
-      }
+      ctx.fillStyle = "#0b1220";
+      ctx.fillRect(minX, minY, w, h);
       var viewLatLng = map.getBounds();
       var south = viewLatLng.getSouth();
       var north = viewLatLng.getNorth();
@@ -225,7 +244,7 @@ export const PINCH_LOCK_BODY = `
           box.maxLng >= west - lngPad && box.minLng <= east + lngPad;
       }
       var punched = 0;
-      if (!street && masks.length) {
+      if (masks.length) {
         ctx.globalCompositeOperation = "destination-out";
         ctx.beginPath();
         for (var m = 0; m < masks.length; m++) {
@@ -240,7 +259,7 @@ export const PINCH_LOCK_BODY = `
         ctx.fill();
         ctx.globalCompositeOperation = "source-over";
       }
-      for (var hi = 0; !street && hi < heats.length; hi++) {
+      for (var hi = 0; hi < heats.length; hi++) {
         var layer = heats[hi];
         var opt = layer.options || {};
         var heatRings = [];
@@ -336,11 +355,11 @@ export const PINCH_LOCK_BODY = `
         ctx.globalAlpha = 1;
         pinHits.push({ layer: cl, x: cAt.x, y: cAt.y, r: Math.max(cR, 14 / scale) });
       }
-      level.el.appendChild(canvas);
+      if (wrap.parentNode !== level.el) level.el.appendChild(wrap);
       drawnZoom = level.zoom;
       drawnEl = level.el;
       cover = { x: minX, y: minY, w: w, h: h };
-      canvas.setAttribute("data-cr-drawn", street || heats.length || punched || dots.length || clusters.length ? "1" : "0");
+      canvas.setAttribute("data-cr-drawn", heats.length || punched || dots.length || clusters.length ? "1" : "0");
       canvas.__crRebuilds = (canvas.__crRebuilds || 0) + 1;
       canvas.__crLastRebuildMs = (typeof performance !== "undefined" ? performance.now() : 0) - t0;
       canvas.__crWidth = canvas.width;
@@ -403,9 +422,9 @@ export const PINCH_LOCK_BODY = `
         scheduled = false;
         var level = tileLevel();
         if (!level || !level.el) return;
-        if (canvas.parentNode !== level.el) dirty = true;
+        if (wrap.parentNode !== level.el) dirty = true;
         if (!dirty && coversViewport(level)) {
-          if (canvas.parentNode !== level.el) level.el.appendChild(canvas);
+          if (wrap.parentNode !== level.el) level.el.appendChild(wrap);
           maybeReveal();
           return;
         }
@@ -420,10 +439,13 @@ export const PINCH_LOCK_BODY = `
     map.on("layeradd layerremove viewreset", function () { schedule(true); });
     map.on("zoomend", function () { schedule(true); });
     map.on("moveend", function () { schedule(false); });
+    map.on("zoom move", function () {
+      var level = tileLevel();
+      if (!level || !level.el) return;
+      if (wrap.parentNode !== level.el || !coversViewport(level)) schedule(true);
+    });
     map.on("resize", function () { schedule(true); });
     map.on("tileload", function () {
-      var level = tileLevel();
-      if (level && level.el && canvas.parentNode !== level.el) level.el.appendChild(canvas);
       maybeReveal();
     });
     schedule(true);

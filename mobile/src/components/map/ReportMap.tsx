@@ -53,7 +53,6 @@ import {
   ISSUE_ICON_GLYPHS,
   ISSUE_ICON_SIZE,
   ISSUE_ICON_SIZE_SELECTED,
-  STREET_CROSSFADE_CSS,
   STREET_CROSSFADE_MS,
   STREET_TILE_LEAFLET_OPTIONS,
   STREET_TILE_MAX_ZOOM,
@@ -128,9 +127,6 @@ ${LEAFLET_CSS}
     border: none !important;
     width: auto !important;
     height: auto !important;
-  }
-  .leaflet-tile-pane, .leaflet-cr-heat-pane {
-    transition: ${STREET_CROSSFADE_CSS};
   }
   .cr-area-label-wrap { background: none !important; border: none !important; pointer-events: none !important; }
   .cr-area-label {
@@ -228,31 +224,21 @@ ${LEAFLET_CSS}
   var renderer = L.svg({ padding: 0.5 });
   var heatPane = map.createPane("cr-heat");
   heatPane.style.zIndex = 350;
-  heatPane.style.opacity = "1";
-  heatPane.style.transition = "${STREET_CROSSFADE_CSS}";
-  var tilePane = map.getPane("tilePane");
-  if (tilePane) {
-    tilePane.style.opacity = "0";
-    tilePane.style.transition = "${STREET_CROSSFADE_CSS}";
-  }
+  heatPane.style.pointerEvents = "none";
   var streetWanted = false;
   var streetFadeTimer = null;
 
   var streetLayers = [];
 
-  function setStreetHeatOpacity(street, snap) {
-    var tiles = map.getPane("tilePane");
+  function setStreetHeatFade(street, snap) {
+    var el = map.getContainer();
+    if (snap) el.classList.add("cr-streets-snap");
+    else el.classList.remove("cr-streets-snap");
+    if (street) el.classList.add("cr-streets");
+    else el.classList.remove("cr-streets");
     var heat = map.getPane("cr-heat");
-    var t = snap ? "none" : "${STREET_CROSSFADE_CSS}";
-    if (tiles) {
-      tiles.style.transition = t;
-      tiles.style.opacity = street ? "1" : "0";
-    }
-    if (heat) {
-      heat.style.transition = t;
-      heat.style.opacity = street ? "0" : "1";
-      heat.style.pointerEvents = street ? "none" : "auto";
-    }
+    if (heat) heat.style.pointerEvents = street ? "none" : "auto";
+    if (snap) void el.offsetWidth;
   }
 
   var baseGroup = L.layerGroup().addTo(map);
@@ -326,7 +312,7 @@ ${LEAFLET_CSS}
     else post({ type: "view", view: currentView() });
   });
   map.on("moveend", function() {
-    warmStreetTiles();
+    if (${STREET_TILE_WARM_EXTRA} > 0) warmStreetTiles();
     if (inFlight) return;
     if (gesture) scheduleGestureEnd();
     else post({ type: "view", view: currentView() });
@@ -520,29 +506,36 @@ ${LEAFLET_CSS}
       }
       if (on) {
         if (streetLayers.length === 0) {
-          setStreetHeatOpacity(false, true);
+          setStreetHeatFade(false, true);
           var tileOpts = Object.assign({ opacity: 1 }, ${JSON.stringify({ ...STREET_TILE_LEAFLET_OPTIONS })});
           var baseTiles = L.tileLayer(${JSON.stringify(STREET_TILE_URL)}, tileOpts);
           baseTiles.addTo(map);
           baseTiles.bringToBack();
           streetLayers = [baseTiles];
-          warmStreetTiles();
+          if (${STREET_TILE_WARM_EXTRA} > 0) warmStreetTiles();
         }
         if (instant) {
-          setStreetHeatOpacity(true, true);
+          setStreetHeatFade(true, true);
         } else {
-          requestAnimationFrame(function() {
-            requestAnimationFrame(function() { setStreetHeatOpacity(true, false); });
-          });
+          var frames = 0;
+          var waitPaint = function() {
+            frames += 1;
+            if (frames < 3) {
+              requestAnimationFrame(waitPaint);
+              return;
+            }
+            setStreetHeatFade(true, false);
+          };
+          requestAnimationFrame(waitPaint);
         }
       } else if (instant) {
-        setStreetHeatOpacity(false, true);
+        setStreetHeatFade(false, true);
         if (streetLayers.length) {
           for (var si = 0; si < streetLayers.length; si++) map.removeLayer(streetLayers[si]);
           streetLayers = [];
         }
       } else {
-        setStreetHeatOpacity(false, false);
+        setStreetHeatFade(false, false);
         streetFadeTimer = setTimeout(function() {
           streetFadeTimer = null;
           if (streetWanted || !streetLayers.length) return;
@@ -579,7 +572,7 @@ ${LEAFLET_CSS}
           clearTimeout(streetFadeTimer);
           streetFadeTimer = null;
         }
-        setStreetHeatOpacity(false, true);
+        setStreetHeatFade(false, true);
         if (streetLayers.length) {
           for (var si = 0; si < streetLayers.length; si++) map.removeLayer(streetLayers[si]);
           streetLayers = [];

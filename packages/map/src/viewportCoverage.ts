@@ -27,10 +27,10 @@ function viewportAreaSqKm(view: MapRegionView): number {
  */
 export const COVERAGE_ENTER = 0.5;
 /**
- * Zooming in crosses 50%. A continuous pinch can wobble a couple of points
- * around that line, so the way back waits until coverage falls under 45%.
+ * Same 50% line as {@link COVERAGE_ENTER}. Zoom-in and zoom-out switch at
+ * this coverage so fast and slow pinches to one camera land on one tier.
  */
-export const COVERAGE_EXIT = 0.45;
+export const COVERAGE_EXIT = COVERAGE_ENTER;
 
 /**
  * Polygon coverage when `known`, plus a bbox upper bound used while rings
@@ -274,7 +274,7 @@ export function samplePrefectureCoverage(view: MapRegionView): CoverageSample {
   return { value, known, upperBound };
 }
 
-/** Prefectures whose bbox could hide a municipality covering 45% of the view. */
+/** Prefectures whose bbox could hide a municipality covering 50% of the view. */
 export function municipalityPrefecturesNeeded(view: MapRegionView): string[] {
   return prefectureCodesInView(view).filter((code) => {
     const bbox = prefectureBbox(code);

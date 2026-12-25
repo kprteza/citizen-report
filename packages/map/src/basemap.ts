@@ -3,31 +3,37 @@
  * and municipality frames stay dark sea plus Japan heat polygons — no raster
  * wait and no tile seams on first paint.
  *
- * CARTO Voyager (`rastertiles/voyager/...@2x.png`) still returns a 2 KB
- * "API KEY REQUIRED" watermark (etag `wm-*`). Humanitarian OSM Carto is the
- * same idea that still serves: soft green parks, blue water, warm roads,
- * labels in the same tiles. Leaflet `detectRetina` requests the next zoom so
- * 2×/3× phones are not stretching 1× tiles.
+ * OpenFreeMap vector (MapLibre GL) is on a Tokyo CDN, but a GL pane does not
+ * share Leaflet's CSS pinch transform with the heat canvas — that desync is
+ * the clipped-right-edge bug. Humanitarian OSM Carto (`openstreetmap.fr/hot`)
+ * is a slow French community server (~1.3s/tile from Japan) and throttles
+ * under keepBuffer bursts. CARTO Voyager is a 2 KB watermark.
+ *
+ * ESRI World Street Map is a global CDN raster (~70ms/tile from Japan), no
+ * API key, no watermark, colorful streets/parks/water, and it lives in the
+ * same Leaflet tile level as the heat canvas.
  */
 export const STREET_TILE_URL =
-  "https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png";
-/** Labels ship in the HOT tiles — no second reference layer. */
+  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}";
+/** Labels ship in the street tiles — no second reference layer. */
 export const STREET_LABEL_TILE_URL = STREET_TILE_URL;
-export const STREET_TILE_SUBDOMAINS = "abc";
+export const STREET_TILE_SUBDOMAINS = "";
 export const STREET_TILE_ATTRIBUTION =
-  "© OpenStreetMap contributors, Tiles courtesy of HOT OSM";
+  "Tiles © Esri — Esri, DeLorme, NAVTEQ, USGS, Intermap, iPC, NRCAN, Esri Japan, METI, TomTom";
 export const STREET_TILE_MAX_NATIVE_ZOOM = 19;
 export const STREET_TILE_MAX_ZOOM = 18;
-export const STREET_TILE_KEEP_BUFFER = 6;
+/** Enough to pan without a hole; not enough to flood the CDN. */
+export const STREET_TILE_KEEP_BUFFER = 3;
 /** Load tiles during pan (async) so keepBuffer gaps fill without waiting for gesture end. */
 export const STREET_TILE_UPDATE_WHEN_IDLE = false;
 export const STREET_TILE_UPDATE_WHEN_ZOOMING = false;
 export const STREET_TILE_UPDATE_INTERVAL = 50;
+/** ESRI has no @2x; Leaflet requests z+1 so 2×/3× phones are sharp. */
 export const STREET_TILE_DETECT_RETINA = true;
-/** Extra tile ring to Image()-prefetch on moveend beyond keepBuffer. */
-export const STREET_TILE_WARM_EXTRA = 2;
-/** Municipality vector ↔ street raster. Instant Japan reset skips this. */
-export const STREET_CROSSFADE_MS = 260;
+/** Extra Image() ring on top of keepBuffer. 0 = Leaflet loads the viewport. */
+export const STREET_TILE_WARM_EXTRA = 0;
+/** Municipality canvas ↔ street raster. Instant Japan reset skips this. */
+export const STREET_CROSSFADE_MS = 300;
 export const STREET_CROSSFADE_CSS = `opacity ${STREET_CROSSFADE_MS}ms ease`;
 
 /** Individual dots when the pin tier first opens. */
@@ -48,7 +54,6 @@ export const PIN_DOT_HIT_RADIUS = 14;
 export const USER_DOT_RADIUS = 5;
 
 export const STREET_TILE_LEAFLET_OPTIONS = {
-  subdomains: STREET_TILE_SUBDOMAINS,
   attribution: STREET_TILE_ATTRIBUTION,
   maxNativeZoom: STREET_TILE_MAX_NATIVE_ZOOM,
   maxZoom: STREET_TILE_MAX_ZOOM,
@@ -136,11 +141,10 @@ export function streetTilesAroundView(
   return out;
 }
 
-export function streetTileUrlFor(coord: TileCoord, subdomain = "a"): string {
-  return STREET_TILE_URL.replace("{s}", subdomain)
-    .replace("{z}", String(coord.z))
-    .replace("{x}", String(coord.x))
-    .replace("{y}", String(coord.y));
+export function streetTileUrlFor(coord: TileCoord, _subdomain = "a"): string {
+  return STREET_TILE_URL.replace("{z}", String(coord.z))
+    .replace("{y}", String(coord.y))
+    .replace("{x}", String(coord.x));
 }
 
 export { TILE_SIZE as STREET_TILE_CSS_SIZE };

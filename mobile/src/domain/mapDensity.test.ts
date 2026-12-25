@@ -138,7 +138,7 @@ test("effectiveHeatLayer keeps the stored zoom-locked tier on a wide pan", () =>
   assert.equal(effectiveHeatLayer("municipality", wide), "municipality");
 });
 
-test("nextHeatLayer steps in at 50% and back out under 45%", () => {
+test("nextHeatLayer steps in and out at the same 50% coverage", () => {
   const macroView = {
     latitude: 36.2,
     longitude: 139.5,

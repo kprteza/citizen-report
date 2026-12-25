@@ -36,7 +36,6 @@ import {
   LEAFLET_PINCH_CSS,
   ISSUE_ICON_SIZE,
   ISSUE_ICON_SIZE_SELECTED,
-  STREET_CROSSFADE_CSS,
   STREET_CROSSFADE_MS,
   STREET_TILE_LEAFLET_OPTIONS,
   STREET_TILE_MAX_ZOOM,
@@ -124,10 +123,7 @@ function ensureLeafletCss() {
       "text-shadow:0 0 4px rgba(11,18,32,0.95),0 1px 2px #0b1220,1px 0 0 #0b1220,-1px 0 0 #0b1220,0 1px 0 #0b1220,0 -1px 0 #0b1220;" +
       "transition:opacity 180ms linear;}" +
       ".leaflet-div-icon.cr-issue-icon{background:none!important;border:none!important;" +
-      "width:auto!important;height:auto!important;}" +
-      ".leaflet-tile-pane,.leaflet-cr-heat-pane{transition:" +
-      STREET_CROSSFADE_CSS +
-      ";}";
+      "width:auto!important;height:auto!important;}";
     document.head.appendChild(style);
   }
 }
@@ -179,34 +175,21 @@ function warmStreetTiles(map: L.Map) {
 }
 
 function ensureStreetHeatPanes(map: L.Map) {
-  const tilePane = map.getPane("tilePane");
-  if (tilePane && tilePane.dataset.crFade !== "1") {
-    tilePane.dataset.crFade = "1";
-    tilePane.style.opacity = "0";
-    tilePane.style.transition = STREET_CROSSFADE_CSS;
-  }
   if (!map.getPane("cr-heat")) {
     const heat = map.createPane("cr-heat");
     heat.style.zIndex = "350";
-    heat.style.transition = STREET_CROSSFADE_CSS;
-    heat.style.opacity = "1";
+    heat.style.pointerEvents = "none";
   }
 }
 
-function setStreetHeatPaneOpacity(map: L.Map, street: boolean, snap: boolean) {
+function setStreetHeatFade(map: L.Map, street: boolean, snap: boolean) {
   ensureStreetHeatPanes(map);
-  const tilePane = map.getPane("tilePane");
+  const el = map.getContainer();
+  el.classList.toggle("cr-streets-snap", snap);
+  el.classList.toggle("cr-streets", street);
   const heatPane = map.getPane("cr-heat");
-  const transition = snap ? "none" : STREET_CROSSFADE_CSS;
-  if (tilePane) {
-    tilePane.style.transition = transition;
-    tilePane.style.opacity = street ? "1" : "0";
-  }
-  if (heatPane) {
-    heatPane.style.transition = transition;
-    heatPane.style.opacity = street ? "0" : "1";
-    heatPane.style.pointerEvents = street ? "none" : "auto";
-  }
+  if (heatPane) heatPane.style.pointerEvents = street ? "none" : "auto";
+  if (snap) void el.offsetWidth;
 }
 
 function StreetHeatFade({
@@ -232,18 +215,26 @@ function StreetHeatFade({
     if (snap) {
       first.current = false;
       onMountStreet(street);
-      setStreetHeatPaneOpacity(map, street, true);
+      setStreetHeatFade(map, street, true);
       return;
     }
     if (street) {
       onMountStreet(true);
-      setStreetHeatPaneOpacity(map, false, true);
-      const frame = window.requestAnimationFrame(() => {
-        window.requestAnimationFrame(() => setStreetHeatPaneOpacity(map, true, false));
-      });
+      setStreetHeatFade(map, false, true);
+      let frames = 0;
+      let frame = 0;
+      const waitPaint = () => {
+        frames += 1;
+        if (frames < 3) {
+          frame = window.requestAnimationFrame(waitPaint);
+          return;
+        }
+        setStreetHeatFade(map, true, false);
+      };
+      frame = window.requestAnimationFrame(waitPaint);
       return () => window.cancelAnimationFrame(frame);
     }
-    setStreetHeatPaneOpacity(map, false, false);
+    setStreetHeatFade(map, false, false);
     const hide = window.setTimeout(() => onMountStreet(false), STREET_CROSSFADE_MS);
     return () => window.clearTimeout(hide);
   }, [instant, instantKey, map, onMountStreet, street]);
@@ -254,11 +245,11 @@ function StreetTileWarm({ enabled }: { enabled: boolean }) {
   const map = useMap();
   useMapEvents({
     moveend: () => {
-      if (enabled) warmStreetTiles(map);
+      if (enabled && STREET_TILE_WARM_EXTRA > 0) warmStreetTiles(map);
     },
   });
   useEffect(() => {
-    if (enabled) warmStreetTiles(map);
+    if (enabled && STREET_TILE_WARM_EXTRA > 0) warmStreetTiles(map);
   }, [enabled, map]);
   return null;
 }
@@ -276,7 +267,7 @@ function FocusController({ focusTarget }: { focusTarget?: MapFocusTarget | null 
       Math.abs(focusTarget.view.latitude - JAPAN_NATIONAL.latitude) < 0.05;
     if (national || focusTarget.instant) {
       dropStreetTiles(map);
-      setStreetHeatPaneOpacity(map, false, true);
+      setStreetHeatFade(map, false, true);
       if (national) {
         const size = map.getSize();
         const zoom = japanFillZoom(Math.max(size.x, 2), Math.max(size.y, 2));

@@ -20,16 +20,16 @@ import {
   streetTilesEnabled,
 } from "./basemap";
 
-test("street tiles are colorful OSM Carto, not GSI clutter or CARTO watermarks", () => {
-  assert.match(STREET_TILE_URL, /openstreetmap\.fr\/hot/);
-  assert.match(STREET_TILE_URL, /\{z\}\/\{x\}\/\{y\}/);
-  assert.doesNotMatch(STREET_TILE_URL, /cyberjapandata|gsi\.go\.jp|cartocdn|apikey|pale|std|light_all|Light_Gray/i);
-  assert.equal(STREET_TILE_KEEP_BUFFER, 6);
+test("street tiles are ESRI World Street CDN, not GSI clutter or CARTO watermarks", () => {
+  assert.match(STREET_TILE_URL, /arcgisonline\.com\/ArcGIS\/rest\/services\/World_Street_Map/);
+  assert.match(STREET_TILE_URL, /\{z\}\/\{y\}\/\{x\}/);
+  assert.doesNotMatch(STREET_TILE_URL, /cyberjapandata|gsi\.go\.jp|cartocdn|apikey|pale|std|light_all|Light_Gray|openstreetmap\.fr\/hot/i);
+  assert.equal(STREET_TILE_KEEP_BUFFER, 3);
   assert.equal(STREET_TILE_UPDATE_WHEN_IDLE, false);
   assert.equal(STREET_TILE_UPDATE_WHEN_ZOOMING, false);
   assert.equal(STREET_TILE_DETECT_RETINA, true);
-  assert.equal(STREET_CROSSFADE_MS, 260);
-  assert.equal(STREET_CROSSFADE_CSS, "opacity 260ms ease");
+  assert.equal(STREET_CROSSFADE_MS, 300);
+  assert.equal(STREET_CROSSFADE_CSS, "opacity 300ms ease");
 });
 
 test("street tiles load only in the pin tier", () => {
@@ -60,6 +60,6 @@ test("streetTilesAroundView pads a ring of tiles around the viewport", () => {
   assert.ok(tiles.length > 9);
   assert.ok(tiles.every((tile) => tile.z === 15));
   const url = streetTileUrlFor(tiles[0]!);
-  assert.match(url, /openstreetmap\.fr\/hot\/15\//);
+  assert.match(url, /World_Street_Map\/MapServer\/tile\/15\//);
   assert.doesNotMatch(url, /\{[sxyz]\}/);
 });

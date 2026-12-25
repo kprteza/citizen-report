@@ -737,6 +737,24 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     media.addEventListener("change", apply);
     return () => media.removeEventListener("change", apply);
   }, []);
+  const frozenHeatRef = useRef<{ layer: typeof heatOverlay.overlayLayer; cells: HeatCellView[] }>({
+    layer: heatOverlay.overlayLayer,
+    cells: heatOverlay.overlayCells,
+  });
+  if (!pinMode && heatOverlay.overlayCells.length > 0) {
+    frozenHeatRef.current = {
+      layer: heatOverlay.overlayLayer,
+      cells: heatOverlay.overlayCells,
+    };
+  }
+  const mapHeatCells =
+    pinMode && frozenHeatRef.current.cells.length > 0
+      ? frozenHeatRef.current.cells
+      : heatOverlay.overlayCells;
+  const mapHeatTier =
+    pinMode && frozenHeatRef.current.cells.length > 0
+      ? frozenHeatRef.current.layer
+      : heatOverlay.overlayLayer;
   const heatMode = pinMode ? "pins" : heatOverlay.overlayLayer;
 
   useEffect(() => {
@@ -812,8 +830,8 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
           fitCoordinates={scopeView.fitCoordinates}
           focusTarget={focusTarget}
           markers={markers}
-          heatCells={heatOverlay.overlayCells}
-          heatTier={heatOverlay.overlayLayer}
+          heatCells={mapHeatCells}
+          heatTier={mapHeatTier}
           heatCrossfade={heatOverlay.crossfade}
           showPins={mapShowPins}
           showStreetTiles={pinMode}

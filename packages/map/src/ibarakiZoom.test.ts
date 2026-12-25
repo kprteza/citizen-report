@@ -35,7 +35,7 @@ const ibarakiWideView: MapRegionView = {
   longitudeDelta: 1.7,
 };
 
-/** Kanto / national-ish camera after zooming out past the 45% prefecture line. */
+/** Kanto / national-ish camera after zooming out past the 50% prefecture line. */
 const kantoView: MapRegionView = {
   latitude: 36.2,
   longitude: 139.5,
@@ -59,7 +59,7 @@ test("zoom into Naka lands on municipality tier", () => {
   assert.equal(tier.heat, "municipality");
 });
 
-test("zoom out from Naka past 45% prefecture coverage leaves municipality", () => {
+test("zoom out from Naka past 50% prefecture coverage leaves municipality", () => {
   const fromNaka = resolveMapTier(MACRO, nakaView);
   assert.equal(fromNaka.heat, "municipality");
   const kanto = resolveMapTier(fromNaka, kantoView);
