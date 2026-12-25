@@ -1,3 +1,4 @@
+import { countToColor } from "./mapDensity";
 import type { MapMarker, MapRegionView } from "../components/map/types";
 
 export interface MarkerCluster {
@@ -20,8 +21,8 @@ export type ClusteredMapItem = MarkerCluster | SinglePinItem;
 /** Below this latitude span (~450m), skip clustering so individual street pins separate. */
 const MIN_CLUSTER_LAT_DELTA = 0.004;
 
-/** Grid cell size as a fraction of the current viewport span (~11% ≈ 38–44px). */
-const GRID_FRACTION = 0.11;
+/** Grid cell size as a fraction of the current viewport span (~9% ≈ 32–40px). */
+const GRID_FRACTION = 0.09;
 
 function expansionViewFor(members: MapMarker[]): MapRegionView {
   let minLat = Infinity;
@@ -44,26 +45,22 @@ function expansionViewFor(members: MapMarker[]): MapRegionView {
   };
 }
 
-function clusterColor(members: MapMarker[]): string {
-  const counts = new Map<string, number>();
-  for (const m of members) {
-    counts.set(m.color, (counts.get(m.color) ?? 0) + 1);
-  }
-  if (counts.size === 1) return members[0]!.color;
-  let topColor = "#2563eb";
-  let topCount = 0;
-  for (const [color, count] of counts) {
-    if (count > topCount) {
-      topCount = count;
-      topColor = color;
-    }
-  }
-  return topColor;
+function clusterColor(count: number): string {
+  return countToColor(count);
+}
+
+/** Same language as a single pin: 8–12px, never a numbered bubble. */
+export function clusterDotRadius(count: number): number {
+  if (count <= 2) return 8;
+  if (count <= 6) return 9;
+  if (count <= 15) return 10;
+  if (count <= 40) return 11;
+  return 12;
 }
 
 /**
- * Lightweight screen-grid marker clustering. Merges nearby markers at street/city
- * zoom and separates them smoothly as the user zooms in or taps a cluster bubble.
+ * Lightweight screen-grid marker clustering. Nearby reports converge into one
+ * density-colored dot and split back into exact pins as the camera zooms in.
  */
 export function clusterMarkers(
   markers: MapMarker[],
@@ -104,7 +101,7 @@ export function clusterMarkers(
       latitude: latSum / members.length,
       longitude: lngSum / members.length,
       count: members.length,
-      color: clusterColor(members),
+      color: clusterColor(members.length),
       expansionView: expansionViewFor(members),
     });
   }

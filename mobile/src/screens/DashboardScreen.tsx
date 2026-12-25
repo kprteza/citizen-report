@@ -424,8 +424,6 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
   }, [timeRange]);
 
   useEffect(() => {
-    if (pinMode) return;
-
     const issueType = layer === "all" ? undefined : layer;
     const cacheKey = heatQueryKey(layer, displayHeatLayer, observedSince);
     const applyCached = (heatLayer: HeatCellLayer): boolean => {
@@ -516,7 +514,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
       cancelled = true;
       controller.abort();
     };
-  }, [deviceId, displayHeatLayer, layer, observedSince, pinMode, scope, scopeReports]);
+  }, [deviceId, displayHeatLayer, layer, observedSince, scope, scopeReports]);
 
   useEffect(() => {
     if (!pinMode) {
@@ -604,7 +602,6 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
   );
 
   const heatCellsImmediate = useMemo((): HeatCellView[] => {
-    if (showPins) return [];
     const filteredReports =
       layer === "all" ? scopeReports : scopeReports.filter((r) => r.issueType === layer);
     const scopeStamp = `${layer}:${observedSince ?? "all"}`;
@@ -627,7 +624,6 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     heatState,
     mapView,
     observedSince,
-    showPins,
     displayHeatLayer,
     layer,
     scopeReports,

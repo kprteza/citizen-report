@@ -15,7 +15,7 @@ import { JAPAN_NATIONAL } from "../../regions/catalog";
 import { buildHeatPolygonParts } from "./heatMapPolygons";
 import { heatCellFillColor, heatOverlayOpacity } from "./heatFillStyle";
 import { heatCrossfadeWeights } from "./heatCrossfade";
-import { clusterMarkers } from "../../domain/mapClustering";
+import { clusterDotRadius, clusterMarkers } from "../../domain/mapClustering";
 import {
   clampMapRegion,
   japanLandMaskLeafletRings,
@@ -105,9 +105,6 @@ function ensureLeafletCss() {
       ".cr-heat-badge{background:rgba(15,23,42,0.84);color:#f8fafc;border-radius:12px;" +
       "padding:2px 7px;font-size:11px;font-weight:800;text-align:center;white-space:nowrap;" +
       "transform:translate(-50%,-50%);cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,0.35);}" +
-      ".cr-cluster-badge{display:flex;align-items:center;justify-content:center;min-width:32px;height:32px;" +
-      "padding:0 6px;border-radius:999px;color:#fff;font-size:12px;font-weight:800;" +
-      "border:2px solid #fff;transform:translate(-50%,-50%);cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,0.45);}" +
       ".cr-area-label-wrap{background:none!important;border:none!important;pointer-events:none!important;}" +
       ".cr-area-label{transform:translate(-50%,-50%);color:#e8eef7;font-weight:600;line-height:1;" +
       "white-space:nowrap;pointer-events:none;letter-spacing:0.01em;" +
@@ -516,14 +513,6 @@ function AreaNameLabels({
   );
 }
 
-function clusterIcon(_count: number, color: string) {
-  return L.divIcon({
-    className: "",
-    html: `<div class="cr-cluster-badge" style="background:${color}"></div>`,
-    iconSize: [0, 0],
-  });
-}
-
 /** Web map — administrative-region heat polygons; color-coded pins when zoomed in. */
 export default function ReportMap({
   view,
@@ -560,23 +549,13 @@ export default function ReportMap({
   const displayView = useMemo(() => sanitizeMapRegion(clampMapRegion(view)), [view]);
   const zoom = zoomForDelta(displayView.longitudeDelta);
 
-  const viewRef = useRef(view);
-  viewRef.current = view;
-  const [clusterView, setClusterView] = useState(view);
-  const handleGesture = useCallback(
-    (active: boolean) => {
-      if (!active) setClusterView(viewRef.current);
-      onGestureStateChange?.(active);
-    },
-    [onGestureStateChange],
-  );
   const clusteredItems = useMemo(
-    () => (showPins ? clusterMarkers(markers, clusterView) : []),
-    [showPins, markers, clusterView],
+    () => (showPins ? clusterMarkers(markers, displayView) : []),
+    [showPins, markers, displayView],
   );
 
   const heatDisplayLayer = useMemo(
-    () => heatTier ?? resolveHeatDisplayLayer(showPins, heatCells),
+    () => (showPins ? "pins" : (heatTier ?? resolveHeatDisplayLayer(showPins, heatCells))),
     [heatTier, showPins, heatCells],
   );
   useEffect(() => {
@@ -603,7 +582,7 @@ export default function ReportMap({
     if (heatDisplayLayer !== "municipality" && !showPins) return;
     void loadMunicipalitiesForPrefectures(municipalityPrefecturesNeeded(lodView ?? view));
   }, [lodView, view, heatDisplayLayer, showPins]);
-  const showStreetTiles = streetTilesEnabled(heatDisplayLayer) || showPins;
+  const showStreetTiles = streetTilesEnabled(heatDisplayLayer);
   const borderLodView = lodView ?? view;
   const landAndHeatLod = showPins
     ? prefectureBorderDisplay(borderLodView, "pins").lod
@@ -709,7 +688,7 @@ export default function ReportMap({
           <FocusController focusTarget={focusTarget} />
           <MapClickClear onClear={() => onSelectMarker?.(null)} />
           <AreaNameLabels layer={heatDisplayLayer} locale={locale} heatCells={heatCells} />
-          <ViewReporter onViewChange={onViewChange} onGestureStateChange={handleGesture} />
+          <ViewReporter onViewChange={onViewChange} onGestureStateChange={onGestureStateChange} />
           {userLocation ? (
             <CircleMarker
               center={[userLocation.latitude, userLocation.longitude]}
@@ -723,8 +702,7 @@ export default function ReportMap({
               interactive={false}
             />
           ) : null}
-          {!showPins &&
-            heatFillWeights.outgoing > 0.02 &&
+          {heatFillWeights.outgoing > 0.02 &&
             outgoingHeatPolygonParts.flatMap((entry) => {
               const isLit = entry.cell.count > 0;
               const stroke = heatPolygonStroke(entry.cell, view, isLit, heatCrossfade!.fromLayer);
@@ -751,12 +729,12 @@ export default function ReportMap({
                 />
               ));
             })}
-          {!showPins &&
-            heatPolygonParts.flatMap((entry) => {
+          {heatPolygonParts.flatMap((entry) => {
               const isLit = entry.cell.count > 0;
               const stroke = heatPolygonStroke(entry.cell, view, isLit, heatDisplayLayer);
               const fill = heatCellFillColor(entry.cell, isLit, heatFillWeights.incoming);
-              const fillOpacity = heatOverlayOpacity(entry.cell.count, heatFillWeights.incoming);
+              const fillOpacity =
+                heatOverlayOpacity(entry.cell.count, heatFillWeights.incoming) * (showPins ? 0.4 : 1);
               return entry.rings.map((ring, ringIndex) => (
                 <Polygon
                   key={`in-${entry.cell.id}-${entry.partId}-${ringIndex}`}
@@ -774,9 +752,9 @@ export default function ReportMap({
                       lineCap: "round",
                     } as L.PathOptions
                   }
-                  interactive={Boolean(onSelectCell && heatFillWeights.incoming > 0.35)}
+                  interactive={Boolean(!showPins && onSelectCell && heatFillWeights.incoming > 0.35)}
                   eventHandlers={
-                    onSelectCell && heatFillWeights.incoming > 0.35
+                    !showPins && onSelectCell && heatFillWeights.incoming > 0.35
                       ? {
                           click: (event) => {
                             const original = (event as { originalEvent?: Event }).originalEvent;
@@ -803,10 +781,17 @@ export default function ReportMap({
             clusteredItems.map((item) => {
               if (item.kind === "cluster") {
                 return (
-                  <Marker
+                  <CircleMarker
                     key={item.id}
-                    position={[item.latitude, item.longitude]}
-                    icon={clusterIcon(item.count, item.color)}
+                    center={[item.latitude, item.longitude]}
+                    radius={clusterDotRadius(item.count)}
+                    pathOptions={{
+                      className: "cr-cluster-dot",
+                      color: "#ffffff",
+                      weight: 1.5,
+                      fillColor: item.color,
+                      fillOpacity: 0.95,
+                    }}
                     eventHandlers={
                       onSelectCluster
                         ? {

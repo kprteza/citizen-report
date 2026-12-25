@@ -16,7 +16,7 @@ export const LEAFLET_PINCH_CSS =
   ".leaflet-tile-pane img.leaflet-tile{filter:none;}" +
   ".cr-lock-tile{background:transparent;}" +
   ".leaflet-overlay-pane svg{visibility:hidden !important;}" +
-  ".cr-area-label-wrap{visibility:hidden !important;}" +
+  ".cr-area-label-wrap,.cr-cluster-wrap{visibility:hidden !important;}" +
   ".leaflet-zoom-animated{transform-origin:0 0 !important;-webkit-transform-origin:0 0 !important;}" +
   ".leaflet-zoom-anim .leaflet-zoom-animated{transition:none !important;}";
 
@@ -67,6 +67,7 @@ export const PINCH_LOCK_BODY = `
     var dirty = true;
     var scheduled = false;
     var hitLayers = [];
+    var pinHits = [];
 
     function tileLevel() {
       var found = null;
@@ -84,7 +85,7 @@ export const PINCH_LOCK_BODY = `
         var nodes = pane.querySelectorAll("svg");
         for (var i = 0; i < nodes.length; i++) nodes[i].style.visibility = "hidden";
       }
-      var labels = map.getContainer().querySelectorAll(".cr-area-label-wrap");
+      var labels = map.getContainer().querySelectorAll(".cr-area-label-wrap, .cr-cluster-wrap");
       for (var j = 0; j < labels.length; j++) labels[j].style.visibility = "hidden";
     }
 
@@ -138,8 +139,8 @@ export const PINCH_LOCK_BODY = `
     function coversViewport(level) {
       if (!cover || drawnEl !== level.el || drawnZoom !== level.zoom) return false;
       var view = viewportBox(level);
-      var marginX = view.w * 0.6;
-      var marginY = view.h * 0.6;
+      var marginX = view.w * 0.05;
+      var marginY = view.h * 0.05;
       return view.x - marginX >= cover.x &&
         view.y - marginY >= cover.y &&
         view.x + view.w + marginX <= cover.x + cover.w &&
@@ -157,28 +158,38 @@ export const PINCH_LOCK_BODY = `
       var view = viewportBox(level);
       if (!(view.w > 1) || !(view.h > 1)) return;
       var t0 = typeof performance !== "undefined" ? performance.now() : 0;
-      var android = /Android/i.test(ua);
-      var padX = view.w * 0.6, padY = view.h * 0.6;
-      var minX = view.x - padX, minY = view.y - padY;
+      var dpr = Math.min(window.devicePixelRatio || 1, 3);
+      var padFrac = 0.2;
+      var maxPx = 4096;
+      var padX = view.w * padFrac, padY = view.h * padFrac;
       var w = view.w + padX * 2, h = view.h + padY * 2;
-      var dpr = android ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
-      var maxPx = android ? 1600 : 2048;
-      if (w * dpr > maxPx) dpr = maxPx / w;
-      if (h * dpr > maxPx) dpr = Math.min(dpr, maxPx / h);
+      while (padFrac > 0.04 && (w * dpr > maxPx || h * dpr > maxPx)) {
+        padFrac *= 0.7;
+        padX = view.w * padFrac;
+        padY = view.h * padFrac;
+        w = view.w + padX * 2;
+        h = view.h + padY * 2;
+      }
+      var minX = view.x - padX, minY = view.y - padY;
       canvas.width = Math.max(1, Math.round(w * dpr));
       canvas.height = Math.max(1, Math.round(h * dpr));
       canvas.style.left = minX + "px";
       canvas.style.top = minY + "px";
       canvas.style.width = w + "px";
       canvas.style.height = h + "px";
+      canvas.__crDpr = dpr;
       ctx.setTransform(dpr, 0, 0, dpr, -minX * dpr, -minY * dpr);
+      ctx.imageSmoothingEnabled = false;
       ctx.clearRect(minX, minY, w, h);
       ctx.fillStyle = "#0b1220";
       ctx.fillRect(minX, minY, w, h);
       hitLayers = [];
+      pinHits = [];
       var masks = [];
       var heats = [];
       var labels = [];
+      var dots = [];
+      var clusters = [];
       map.eachLayer(function (layer) {
         if (layer.getLatLngs) {
           var opt = layer.options || {};
@@ -190,6 +201,8 @@ export const PINCH_LOCK_BODY = `
         var icon = layer.options && layer.options.icon;
         var cls = (icon && icon.options && icon.options.className) || "";
         if (cls.indexOf("cr-area-label") >= 0) labels.push(layer);
+        else if (cls.indexOf("cr-cluster") >= 0) clusters.push(layer);
+        else if (layer.getRadius) dots.push(layer);
       });
       var viewLatLng = map.getBounds();
       var south = viewLatLng.getSouth();
@@ -245,6 +258,13 @@ export const PINCH_LOCK_BODY = `
         if (opt.interactive) hitLayers.push({ layer: layer, rings: heatRings });
       }
       var scale = map.getZoomScale(map.getZoom(), level.zoom) || 1;
+      function snapPx(v) { return Math.round(v * dpr) / dpr; }
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.lineJoin = "round";
+      ctx.miterLimit = 2;
       for (var t = 0; t < labels.length; t++) {
         var marker = labels[t];
         var textEl = marker._icon && marker._icon.querySelector(".cr-area-label");
@@ -258,24 +278,61 @@ export const PINCH_LOCK_BODY = `
           if (textEl.style.opacity) opacity = parseFloat(textEl.style.opacity);
         }
         var at = toLevel(marker.getLatLng(), level);
+        var tx = Math.round((at.x - minX) * dpr);
+        var ty = Math.round((at.y - minY) * dpr);
+        var fsPx = Math.max(12, Math.round((fontSize / scale) * dpr));
         ctx.globalAlpha = opacity;
-        ctx.font = "600 " + (fontSize / scale) + "px system-ui, 'Hiragino Sans', sans-serif";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.lineJoin = "round";
-        ctx.miterLimit = 2;
-        ctx.lineWidth = Math.max(2.2 / scale, 1.2);
-        ctx.strokeStyle = "rgba(11,18,32,0.92)";
-        ctx.strokeText(label, at.x, at.y);
+        ctx.font = "600 " + fsPx + "px -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Noto Sans JP', sans-serif";
+        ctx.lineWidth = Math.max(Math.round(2.6 * dpr), 3);
+        ctx.strokeStyle = "rgba(11,18,32,0.96)";
+        ctx.strokeText(label, tx, ty);
         ctx.fillStyle = "#e8eef7";
-        ctx.fillText(label, at.x, at.y);
+        ctx.fillText(label, tx, ty);
         ctx.globalAlpha = 1;
+      }
+      ctx.restore();
+      for (var di = 0; di < dots.length; di++) {
+        var dot = dots[di];
+        var dopt = dot.options || {};
+        var dAt = toLevel(dot.getLatLng(), level);
+        var dR = (dot.getRadius() || 8) / scale;
+        ctx.beginPath();
+        ctx.arc(snapPx(dAt.x), snapPx(dAt.y), dR, 0, Math.PI * 2);
+        ctx.fillStyle = dopt.fillColor || dopt.color || "#38bdf8";
+        ctx.globalAlpha = dopt.fillOpacity == null ? 0.95 : dopt.fillOpacity;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.lineWidth = Math.max((dopt.weight || 1.5) / scale, 1);
+        ctx.strokeStyle = dopt.color || "#ffffff";
+        ctx.stroke();
+        if (dopt.interactive !== false) pinHits.push({ layer: dot, x: dAt.x, y: dAt.y, r: dR + 6 });
+      }
+      for (var ci = 0; ci < clusters.length; ci++) {
+        var cl = clusters[ci];
+        var badge = cl._icon && cl._icon.querySelector(".cr-cluster-badge");
+        var countText = badge ? (badge.textContent || "").trim() : "";
+        var bg = badge && badge.style ? badge.style.background || badge.style.backgroundColor : "";
+        if (!bg) bg = "#2563eb";
+        var cAt = toLevel(cl.getLatLng(), level);
+        var cx = snapPx(cAt.x);
+        var cy = snapPx(cAt.y);
+        var n = parseInt(countText, 10);
+        if (!(n > 0)) n = 2;
+        var cR = Math.min(12, 8 + Math.min(Math.sqrt(n), 4)) / scale;
+        ctx.beginPath();
+        ctx.arc(cx, cy, cR, 0, Math.PI * 2);
+        ctx.fillStyle = bg;
+        ctx.fill();
+        ctx.lineWidth = Math.max(1.5 / scale, 1);
+        ctx.strokeStyle = "#ffffff";
+        ctx.stroke();
+        pinHits.push({ layer: cl, x: cAt.x, y: cAt.y, r: cR + 6 });
       }
       level.el.appendChild(canvas);
       drawnZoom = level.zoom;
       drawnEl = level.el;
       cover = { x: minX, y: minY, w: w, h: h };
-      canvas.setAttribute("data-cr-drawn", heats.length || punched ? "1" : "0");
+      canvas.setAttribute("data-cr-drawn", heats.length || punched || dots.length || clusters.length ? "1" : "0");
       canvas.__crRebuilds = (canvas.__crRebuilds || 0) + 1;
       canvas.__crLastRebuildMs = (typeof performance !== "undefined" ? performance.now() : 0) - t0;
       canvas.__crWidth = canvas.width;
@@ -288,7 +345,17 @@ export const PINCH_LOCK_BODY = `
       var level = tileLevel();
       if (!level || !cover || !ctx) return;
       var at = toLevel(ev.latlng, level);
-      var dpr = Math.min(window.devicePixelRatio || 1, 2);
+      var dpr = canvas.__crDpr || Math.min(window.devicePixelRatio || 1, 3);
+      for (var pi = pinHits.length - 1; pi >= 0; pi--) {
+        var pin = pinHits[pi];
+        var dx = at.x - pin.x;
+        var dy = at.y - pin.y;
+        if (dx * dx + dy * dy <= pin.r * pin.r) {
+          if (ev.originalEvent) L.DomEvent.stopPropagation(ev.originalEvent);
+          pin.layer.fire("click", { originalEvent: ev.originalEvent, latlng: ev.latlng });
+          return;
+        }
+      }
       var px = (at.x - cover.x) * dpr;
       var py = (at.y - cover.y) * dpr;
       ctx.save();

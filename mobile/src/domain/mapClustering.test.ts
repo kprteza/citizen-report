@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clusterMarkers } from "./mapClustering";
+import { clusterDotRadius, clusterMarkers } from "./mapClustering";
 import type { MapMarker, MapRegionView } from "../components/map/types";
 
 function marker(id: string, latitude: number, longitude: number, color = "#dc2626"): MapMarker {
@@ -28,9 +28,45 @@ test("merges nearby markers into a cluster with expansionView", () => {
   assert.equal(pins.length, 1);
   if (clusters[0]?.kind === "cluster") {
     assert.equal(clusters[0].count, 2);
-    assert.equal(clusters[0].color, "#16a34a");
+    assert.equal(clusters[0].color, "#3b82f6");
     assert.ok(clusters[0].expansionView.latitudeDelta < view.latitudeDelta);
   }
+});
+
+test("cluster fill follows density buckets and stays a small dot", () => {
+  const view: MapRegionView = {
+    latitude: 35.68,
+    longitude: 139.76,
+    latitudeDelta: 0.08,
+    longitudeDelta: 0.08,
+  };
+  const many = Array.from({ length: 12 }, (_, i) =>
+    marker(String(i), 35.68 + i * 0.00005, 139.76 + i * 0.00005, "#16a34a"),
+  );
+  const items = clusterMarkers(many, view);
+  const cluster = items.find((i) => i.kind === "cluster");
+  assert.ok(cluster && cluster.kind === "cluster");
+  assert.equal(cluster.count, 12);
+  assert.equal(cluster.color, "#06b6d4");
+  assert.equal(clusterDotRadius(1), 8);
+  assert.equal(clusterDotRadius(12), 10);
+  assert.ok(clusterDotRadius(200) <= 12);
+});
+
+test("cluster count matches merged members", () => {
+  const view: MapRegionView = {
+    latitude: 35.68,
+    longitude: 139.76,
+    latitudeDelta: 0.08,
+    longitudeDelta: 0.08,
+  };
+  const items = clusterMarkers(
+    [marker("a", 35.68, 139.76), marker("b", 35.6802, 139.7602), marker("c", 35.6803, 139.7601)],
+    view,
+  );
+  const cluster = items.find((i) => i.kind === "cluster");
+  assert.ok(cluster && cluster.kind === "cluster");
+  assert.equal(cluster.count, 3);
 });
 
 test("separates all markers when zoomed into street block scale", () => {

@@ -87,6 +87,12 @@ test("the lock paints onto the tile container and does not steal the pinch", asy
   assert.match(PINCH_LOCK_BODY, /opacity: 1/);
   assert.doesNotMatch(PINCH_LOCK_BODY, /naturalWidth > 0/);
   assert.match(PINCH_LOCK_BODY, /fill\("nonzero"\)/);
+  assert.match(PINCH_LOCK_BODY, /devicePixelRatio \|\| 1, 3/);
+  assert.match(PINCH_LOCK_BODY, /padFrac = 0\.2/);
+  assert.match(PINCH_LOCK_BODY, /pinHits/);
+  assert.match(PINCH_LOCK_BODY, /imageSmoothingEnabled = false/);
+  assert.match(PINCH_LOCK_BODY, /setTransform\(1, 0, 0, 1, 0, 0\)/);
+  assert.doesNotMatch(PINCH_LOCK_BODY, /fillText\(String\(n\)/);
 });
 
 test("the lock does not reproject Japan on every pinch or pan frame", async () => {
@@ -95,6 +101,7 @@ test("the lock does not reproject Japan on every pinch or pan frame", async () =
   assert.match(PINCH_LOCK_BODY, /map\.on\("moveend"/);
   assert.doesNotMatch(PINCH_LOCK_BODY, /map\.on\("zoom"/);
   assert.doesNotMatch(PINCH_LOCK_BODY, /map\.on\("move"/);
-  assert.match(PINCH_LOCK_BODY, /android \? 1/);
-  assert.match(PINCH_LOCK_BODY, /maxPx = android \? 1600 : 2048/);
+  assert.match(PINCH_LOCK_BODY, /devicePixelRatio \|\| 1, 3/);
+  assert.match(PINCH_LOCK_BODY, /maxPx = 4096/);
+  assert.doesNotMatch(PINCH_LOCK_BODY, /android \? 1/);
 });
