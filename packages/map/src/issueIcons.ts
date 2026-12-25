@@ -11,6 +11,19 @@ export const ISSUE_ICON_TYPES = [
 
 export type IssueIconType = (typeof ISSUE_ICON_TYPES)[number];
 
+/** Same palette as the Leaflet / issue-type catalog. Street icons only — not overlay dots. */
+export const ISSUE_ICON_COLORS: Record<IssueIconType, string> = {
+  illegal_garbage_dumping: "#16a34a",
+  noise_nuisance: "#7c3aed",
+  biker_gang: "#dc2626",
+  accident: "#ea580c",
+  barbecue_without_following_rules: "#d97706",
+  bear_sighting: "#92400e",
+  arson: "#b91c1c",
+};
+
+export const ISSUE_ICON_FALLBACK_COLOR = "#64748b";
+
 /** White glyphs drawn inside a translucent type-colored disc. Paths use a 24×24 viewBox. */
 export const ISSUE_ICON_GLYPHS: Record<IssueIconType, string> = {
   illegal_garbage_dumping:
@@ -43,17 +56,22 @@ export function issueIconGlyph(type: string): string {
   return isIssueIconType(type) ? ISSUE_ICON_GLYPHS[type] : DEFAULT_GLYPH;
 }
 
-/** Compact disc + glyph. No white ring — Leaflet's default divIcon border is stripped in CSS. */
+export function issueIconColor(type: string, override?: string): string {
+  if (override) return override;
+  return isIssueIconType(type) ? ISSUE_ICON_COLORS[type] : ISSUE_ICON_FALLBACK_COLOR;
+}
+
+/** Compact translucent disc + glyph. No ring — readable on the light street sheet. */
 export function issueIconSvg(
   type: string,
-  color: string,
+  color?: string,
   size = ISSUE_ICON_SIZE,
   selected = false,
 ): string {
-  const fill = color || "#64748b";
+  const fill = issueIconColor(type, color);
   const opacity = selected ? 0.94 : 0.8;
   const glyph = issueIconGlyph(type);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.6" fill="${fill}" fill-opacity="${opacity}" stroke="#1a1a1a" stroke-width="1.15"/><g fill="#fff">${glyph}</g></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.6" fill="${fill}" fill-opacity="${opacity}"/><g fill="#fff">${glyph}</g></svg>`;
 }
 
 export function issueIconHtml(

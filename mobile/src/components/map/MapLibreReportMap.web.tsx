@@ -23,6 +23,7 @@ import {
   ISSUE_ICON_SIZE,
   ISSUE_ICON_SIZE_SELECTED,
   ISSUE_ICON_TYPES,
+  issueIconColor,
   issueIconImageId,
   issueIconSvg,
   japanLandGeoJSON,
@@ -122,7 +123,7 @@ async function addIssueImages(map: MapLibreMap, markers: ReportMapProps["markers
   const types = new Set<string>(ISSUE_ICON_TYPES);
   for (const marker of markers) types.add(marker.issueType);
   for (const type of types) {
-    const color = markers.find((m) => m.issueType === type)?.color ?? "#64748b";
+    const color = issueIconColor(type, markers.find((m) => m.issueType === type)?.color);
     for (const selected of [false, true]) {
       const id = issueIconImageId(type, selected);
       if (map.hasImage(id)) continue;

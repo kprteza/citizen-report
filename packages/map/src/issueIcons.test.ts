@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  ISSUE_ICON_COLORS,
   ISSUE_ICON_GLYPHS,
   ISSUE_ICON_TYPES,
+  issueIconColor,
   issueIconGlyph,
   issueIconHtml,
   issueIconSvg,
@@ -18,6 +20,24 @@ test("every catalog report type has a distinct SVG glyph", () => {
     assert.match(svg, /fill-opacity="0.8"/);
     assert.doesNotMatch(svg, /stroke="#fff"|border/);
     assert.ok(issueIconGlyph(type).length > 20);
+  }
+});
+
+test("street icons use the seven catalog colors with no disc ring", () => {
+  const colors = ISSUE_ICON_TYPES.map((type) => ISSUE_ICON_COLORS[type]);
+  assert.equal(new Set(colors).size, 7);
+  assert.equal(ISSUE_ICON_COLORS.illegal_garbage_dumping, "#16a34a");
+  assert.equal(ISSUE_ICON_COLORS.noise_nuisance, "#7c3aed");
+  assert.equal(ISSUE_ICON_COLORS.biker_gang, "#dc2626");
+  assert.equal(ISSUE_ICON_COLORS.accident, "#ea580c");
+  assert.equal(ISSUE_ICON_COLORS.barbecue_without_following_rules, "#d97706");
+  assert.equal(ISSUE_ICON_COLORS.bear_sighting, "#92400e");
+  assert.equal(ISSUE_ICON_COLORS.arson, "#b91c1c");
+  for (const type of ISSUE_ICON_TYPES) {
+    const svg = issueIconSvg(type);
+    assert.match(svg, new RegExp(`fill="${ISSUE_ICON_COLORS[type]}"`));
+    assert.doesNotMatch(svg, /stroke=/);
+    assert.equal(issueIconColor(type), ISSUE_ICON_COLORS[type]);
   }
 });
 

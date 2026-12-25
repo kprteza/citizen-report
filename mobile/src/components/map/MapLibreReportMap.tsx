@@ -33,6 +33,7 @@ import {
   dotsToGeoJSON,
   heatPartsToGeoJSON,
   iconsToGeoJSON,
+  issueIconColor,
   issueIconImageId,
   labelsToGeoJSON,
   municipalityDotsFromHeat,
@@ -191,7 +192,7 @@ export default function MapLibreReportMap({
             const marker = markerMap.get(icon.id);
             return {
               issueType: marker?.issueType ?? "accident",
-              color: marker?.color ?? "#64748b",
+              color: issueIconColor(marker?.issueType ?? "accident", marker?.color),
             };
           })
         : [],

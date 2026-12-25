@@ -119,10 +119,13 @@ export {
   streetTilesEnabled,
 } from "./basemap";
 export {
+  ISSUE_ICON_COLORS,
+  ISSUE_ICON_FALLBACK_COLOR,
   ISSUE_ICON_GLYPHS,
   ISSUE_ICON_SIZE,
   ISSUE_ICON_SIZE_SELECTED,
   ISSUE_ICON_TYPES,
+  issueIconColor,
   issueIconGlyph,
   issueIconHtml,
   issueIconImageId,

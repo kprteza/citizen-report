@@ -46,6 +46,7 @@ import {
   JAPAN_LAND_BOX,
   japanLandFillRings,
   USER_DOT_RADIUS,
+  issueIconColor,
   issueIconHtml,
   streetTileUrlFor,
   streetTilesAroundView,
@@ -158,7 +159,7 @@ function issueDivIcon(type: string, color: string, selected: boolean): L.DivIcon
   const size = selected ? ISSUE_ICON_SIZE_SELECTED : ISSUE_ICON_SIZE;
   return L.divIcon({
     className: "cr-issue-icon",
-    html: issueIconHtml(type, color, selected),
+    html: issueIconHtml(type, issueIconColor(type, color), selected),
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
   });

@@ -1,5 +1,7 @@
 import { STREET_CROSSFADE_MS, STREET_TILE_MAX_ZOOM } from "../../../../packages/map/src/basemap";
 import {
+  ISSUE_ICON_COLORS,
+  ISSUE_ICON_FALLBACK_COLOR,
   ISSUE_ICON_GLYPHS,
   ISSUE_ICON_SIZE,
   ISSUE_ICON_SIZE_SELECTED,
@@ -26,6 +28,7 @@ const PAINT_ON = JSON.stringify(streetHeatPaintOps(true));
 const PAINT_OFF = JSON.stringify(streetHeatPaintOps(false));
 const GLYPHS_JSON = JSON.stringify(ISSUE_ICON_GLYPHS);
 const TYPES_JSON = JSON.stringify(ISSUE_ICON_TYPES);
+const COLORS_JSON = JSON.stringify(ISSUE_ICON_COLORS);
 const SOURCE_IDS = JSON.stringify(MAPLIBRE_SOURCE_IDS);
 const LAYER_IDS = JSON.stringify(MAPLIBRE_LAYER_IDS);
 
@@ -268,6 +271,8 @@ html, body, #map {
     var PAINT_OFF = ${PAINT_OFF};
     var ISSUE_GLYPHS = ${GLYPHS_JSON};
     var ISSUE_TYPES = ${TYPES_JSON};
+    var ISSUE_COLORS = ${COLORS_JSON};
+    var ISSUE_FALLBACK = ${JSON.stringify(ISSUE_ICON_FALLBACK_COLOR)};
     var CROSSFADE = ${STREET_CROSSFADE_MS};
     var ICON_SIZE = ${ISSUE_ICON_SIZE};
     var ICON_SIZE_SEL = ${ISSUE_ICON_SIZE_SELECTED};
@@ -323,8 +328,8 @@ html, body, #map {
       var size = selected ? ICON_SIZE_SEL : ICON_SIZE;
       var glyph = ISSUE_GLYPHS[type] || '<circle cx="12" cy="12" r="3.2"/>';
       var opacity = selected ? 0.94 : 0.8;
-      var fill = color || "#64748b";
-      return '<svg xmlns="http://www.w3.org/2000/svg" width="' + size + '" height="' + size + '" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10.6" fill="' + fill + '" fill-opacity="' + opacity + '" stroke="#1a1a1a" stroke-width="1.15"/><g fill="#fff">' + glyph + '</g></svg>';
+      var fill = color || ISSUE_COLORS[type] || ISSUE_FALLBACK;
+      return '<svg xmlns="http://www.w3.org/2000/svg" width="' + size + '" height="' + size + '" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10.6" fill="' + fill + '" fill-opacity="' + opacity + '"/><g fill="#fff">' + glyph + '</g></svg>';
     }
     function addIcon(id, svg, size) {
       if (map.hasImage(id)) return;
@@ -341,12 +346,15 @@ html, body, #map {
     }
     function ensureIcons(pins) {
       var byType = {};
-      for (var i = 0; i < (pins || []).length; i++) byType[pins[i].issueType] = pins[i].color;
+      for (var t in ISSUE_COLORS) byType[t] = ISSUE_COLORS[t];
+      for (var i = 0; i < (pins || []).length; i++) {
+        if (pins[i].color) byType[pins[i].issueType] = pins[i].color;
+      }
       var types = ISSUE_TYPES.slice();
       for (var t in byType) if (types.indexOf(t) < 0) types.push(t);
       for (var j = 0; j < types.length; j++) {
         var type = types[j];
-        var color = byType[type] || "#64748b";
+        var color = byType[type] || ISSUE_FALLBACK;
         addIcon("cr-icon-" + type, svgFor(type, color, false), ICON_SIZE);
         addIcon("cr-icon-" + type + "-sel", svgFor(type, color, true), ICON_SIZE_SEL);
       }
@@ -510,6 +518,7 @@ html, body, #map {
       mark("japan-land");
       applyJapanFill(true);
       applyStreet(false, true);
+      ensureIcons([]);
       window.__CR_READY = true;
       mark("ready");
       post({ type: "ready" });

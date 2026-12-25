@@ -153,7 +153,40 @@ async function runOme(browser, origin, shim) {
       null,
       false,
     );
-    await new Promise((r) => setTimeout(r, 3500));
+    await new Promise((r) => setTimeout(r, 2800));
+    const types = [
+      "illegal_garbage_dumping",
+      "noise_nuisance",
+      "biker_gang",
+      "accident",
+      "barbecue_without_following_rules",
+      "bear_sighting",
+      "arson",
+    ];
+    const catalog = {
+      illegal_garbage_dumping: "#16a34a",
+      noise_nuisance: "#7c3aed",
+      biker_gang: "#dc2626",
+      accident: "#ea580c",
+      barbecue_without_following_rules: "#d97706",
+      bear_sighting: "#92400e",
+      arson: "#b91c1c",
+    };
+    api.setOverlay({
+      heat: { type: "FeatureCollection", features: [] },
+      dots: { type: "FeatureCollection", features: [] },
+      icons: {
+        type: "FeatureCollection",
+        features: types.map((type, i) => ({
+          type: "Feature",
+          properties: { id: type, icon: "cr-icon-" + type, selected: false },
+          geometry: { type: "Point", coordinates: [139.272 + i * 0.00115, 35.788] },
+        })),
+      },
+      pins: types.map((type) => ({ issueType: type, color: catalog[type] })),
+      showStreetTiles: true,
+    });
+    await new Promise((r) => setTimeout(r, 1200));
     const canvas = document.querySelector(".maplibregl-canvas");
     if (!canvas) return { error: "no canvas", zoom: api.getZoom() };
     const gl =
@@ -162,12 +195,21 @@ async function runOme(browser, origin, shim) {
     let cream = 0;
     let sampled = 0;
     let roadish = 0;
+    const hits = {
+      green: 0,
+      purple: 0,
+      red: 0,
+      orange: 0,
+      amber: 0,
+      brown: 0,
+      greyDisc: 0,
+    };
     if (gl) {
       const w = canvas.width;
       const h = canvas.height;
       const pixels = new Uint8Array(w * h * 4);
       gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-      const step = 16;
+      const step = 8;
       for (let y = 0; y < h; y += step) {
         for (let x = 0; x < w; x += step) {
           const i = (y * w + x) * 4;
@@ -182,6 +224,13 @@ async function runOme(browser, origin, shim) {
           if (r > 200 && g > 160 && b < 140) roadish++;
           if (g > r + 15 && g > b && g > 140) roadish++;
           if (b > r + 20 && b > g && b > 140) roadish++;
+          if (g > 90 && g > r + 15 && g > b && r < 120) hits.green++;
+          if (b > 140 && r > 80 && r < 190 && g < 130 && b > g + 40) hits.purple++;
+          if (r > 160 && g < 100 && b < 100 && r > g + 50) hits.red++;
+          if (r > 200 && g > 70 && g < 150 && b < 70) hits.orange++;
+          if (r > 180 && g > 100 && g < 180 && b < 60) hits.amber++;
+          if (r > 110 && r < 180 && g > 40 && g < 100 && b < 60) hits.brown++;
+          if (Math.abs(r - 100) < 25 && Math.abs(g - 116) < 25 && Math.abs(b - 139) < 25) hits.greyDisc++;
         }
       }
     }
@@ -193,6 +242,7 @@ async function runOme(browser, origin, shim) {
       cream,
       roadish,
       creamRatio: sampled ? cream / sampled : 1,
+      hits,
       gl: Boolean(gl),
     };
   });
@@ -378,6 +428,13 @@ try {
     if (!(row.zoom >= 14.5 && row.zoom <= 17)) fail.push(`${row.shim ? "shim" : "worker"} zoom ${row.zoom}`);
     if (row.creamRatio > 0.92) {
       fail.push(`${row.shim ? "shim" : "worker"} cream void ${row.creamRatio}`);
+    }
+    const hits = row.hits || {};
+    if ((hits.green || 0) < 2 || (hits.purple || 0) < 2 || (hits.red || 0) < 2) {
+      fail.push(`${row.shim ? "shim" : "worker"} street icons not colorful ${JSON.stringify(hits)}`);
+    }
+    if ((hits.greyDisc || 0) > (hits.green || 0) + (hits.purple || 0)) {
+      fail.push(`${row.shim ? "shim" : "worker"} grey discs dominate icons ${JSON.stringify(hits)}`);
     }
     if (row.sourceMaxZoom != null && row.sourceMaxZoom > 14) {
       fail.push(`${row.shim ? "shim" : "worker"} source maxzoom ${row.sourceMaxZoom}`);

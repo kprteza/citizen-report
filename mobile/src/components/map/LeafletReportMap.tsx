@@ -53,6 +53,7 @@ import {
   japanFillZoomSource,
   LEAFLET_PINCH_CSS,
   PINCH_LOCK_BODY,
+  ISSUE_ICON_COLORS,
   ISSUE_ICON_GLYPHS,
   ISSUE_ICON_SIZE,
   ISSUE_ICON_SIZE_SELECTED,
@@ -171,11 +172,12 @@ ${LEAFLET_CSS}
   )};
   window.__CR_JAPAN_BACKDROP_HEAT = window.__CR_JAPAN_BACKDROP_HEAT || [];
   var ISSUE_GLYPHS = ${JSON.stringify(ISSUE_ICON_GLYPHS)};
+  var ISSUE_COLORS = ${JSON.stringify(ISSUE_ICON_COLORS)};
   function issueIconHtml(type, color, selected) {
     var size = selected ? ${ISSUE_ICON_SIZE_SELECTED} : ${ISSUE_ICON_SIZE};
     var glyph = ISSUE_GLYPHS[type] || '<circle cx="12" cy="12" r="3.2"/>';
     var opacity = selected ? 0.94 : 0.8;
-    var fill = color || "#64748b";
+    var fill = color || ISSUE_COLORS[type] || "#64748b";
     return '<svg xmlns="http://www.w3.org/2000/svg" width="' + size + '" height="' + size + '" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10.6" fill="' + fill + '" fill-opacity="' + opacity + '"/><g fill="#fff">' + glyph + '</g></svg>';
   }
   function warmStreetTiles() {
