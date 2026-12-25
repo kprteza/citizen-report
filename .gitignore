@@ -15,3 +15,5 @@ data/
 .env.docker
 .tmp/
 releases/android/*.apk
+mobile/scripts/workspace-bundle-inputs.generated.gradle
+packages/map/src/.gradle-workspace-input-probe.ts

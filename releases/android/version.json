@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
   "versionCode": 7,
-  "apkUrl": "/downloads/android/citizen-report-v1.0.0-c7.apk",
-  "releaseNotes": "Preview build for sideload install."
+  "apkUrl": "https://citizen-report-japan.com/downloads/android/citizen-report-v1.0.0-c7.apk",
+  "releaseNotes": "MapLibre Japan map (versionCode 7, e96465f): macro-first heat paint, vivid purple dot halos, synced home preview, web Japan fit bounds. Clean Metro/Gradle rebuild with workspace bundle inputs; Expo OTA disabled."
 }

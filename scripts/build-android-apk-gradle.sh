@@ -139,34 +139,11 @@ else
   echo "==> No ANDROID_KEYSTORE_PATH set; building with debug signing (fine for local testing)"
 fi
 
-# Force Metro --reset-cache on every release bundle. packages/map lives outside
-# mobile/, so Gradle's createBundleReleaseJsAndAssets inputs otherwise miss it.
-node -e '
-  const fs = require("fs");
-  const p = process.argv[1];
-  let s = fs.readFileSync(p, "utf8");
-  if (s.includes("extraPackagerArgs = [\"--reset-cache\"]")) process.exit(0);
-  if (!s.includes("extraPackagerArgs")) {
-    console.error("Error: extraPackagerArgs not found in", p);
-    process.exit(1);
-  }
-  s = s.replace(
-    /\/\/\s*extraPackagerArgs = \[\]/,
-    "extraPackagerArgs = [\"--reset-cache\"]",
-  );
-  if (!s.includes("extraPackagerArgs = [\"--reset-cache\"]")) {
-    s = s.replace(
-      /extraPackagerArgs\s*=\s*\[[^\]]*\]/,
-      "extraPackagerArgs = [\"--reset-cache\"]",
-    );
-  }
-  if (!s.includes("extraPackagerArgs = [\"--reset-cache\"]")) {
-    console.error("Error: failed to set extraPackagerArgs --reset-cache in", p);
-    process.exit(1);
-  }
-  fs.writeFileSync(p, s);
-' "$MOBILE/android/app/build.gradle"
-echo "==> extraPackagerArgs --reset-cache"
+# packages/map is outside mobile/: Metro --reset-cache + Gradle bundle-task inputs.
+echo "==> Generating workspace bundle-input Gradle + patching app/build.gradle…"
+node "$MOBILE/scripts/generate-android-workspace-bundle-inputs.mjs"
+node "$MOBILE/scripts/patch-android-app-build-gradle.mjs" "$MOBILE/android/app/build.gradle"
+echo "==> extraPackagerArgs --reset-cache + workspace bundle inputs"
 
 echo "==> Running Gradle :app:clean :app:assembleRelease…"
 cd "$MOBILE/android"
