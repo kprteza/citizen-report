@@ -10,7 +10,7 @@ import {
 import { japanLandCompactSource } from "../../../../packages/map/src/japanLandCompact";
 import { japanFillZoomSource } from "../../../../packages/map/src/lock";
 import { MAPLIBRE_WORLD_PX } from "../../../../packages/map/src/lock";
-import { evaluateSheetFromPayload } from "../../../../packages/map/src/liveTierStandalone";
+import { EVALUATE_SHEET_SRC } from "../../../../packages/map/src/liveTierEvaluatorSrc";
 import {
   MAP_SEA_COLOR,
   MAPLIBRE_HOST_CSS,
@@ -31,7 +31,6 @@ const SHEET_PAINT_JSON = JSON.stringify({
   municipality: sheetPaintOps("municipality", false),
   street: sheetPaintOps("municipality", true),
 });
-const EVAL_SHEET_SRC = evaluateSheetFromPayload.toString();
 const GLYPHS_JSON = JSON.stringify(ISSUE_ICON_GLYPHS);
 const TYPES_JSON = JSON.stringify(ISSUE_ICON_TYPES);
 const COLORS_JSON = JSON.stringify(ISSUE_ICON_COLORS);
@@ -274,7 +273,7 @@ html, body, #map {
     var SOURCE_IDS = ${SOURCE_IDS};
     var LAYER_IDS = ${LAYER_IDS};
     var SHEET_PAINT = ${SHEET_PAINT_JSON};
-    var __CR_EVAL_SHEET = ${EVAL_SHEET_SRC};
+    var __CR_EVAL_SHEET = ${EVALUATE_SHEET_SRC};
     window.__CR_EVAL_SHEET = __CR_EVAL_SHEET;
     window.__CR_LIVE_PAYLOAD = { prefs: [], macros: [], munis: [], prefsReady: false };
     var ISSUE_GLYPHS = ${GLYPHS_JSON};
@@ -319,7 +318,7 @@ html, body, #map {
         var op = ops[i];
         if (!map.getLayer(op.layer)) continue;
         try { map.setPaintProperty(op.layer, op.property + "-transition", { duration: duration, delay: 0 }); } catch (e) {}
-        map.setPaintProperty(op.layer, op.property, op.value);
+        try { map.setPaintProperty(op.layer, op.property, op.value); } catch (e) {}
       }
       streetWanted = !!street;
     }

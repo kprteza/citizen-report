@@ -1,10 +1,12 @@
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  LIVE_TIER_PAYLOAD_MAX_BYTES,
   buildLiveTierPayload,
   evaluateSheetFromPayload,
   liveHeatSheet,
 } from "./liveTierStandalone";
+import { EVALUATE_SHEET_SRC } from "./liveTierEvaluatorSrc";
 import { resolveMapTier } from "./mapTier";
 import { loadMunicipalitiesForPrefectures, loadPrefectureBoundaries } from "./regions/boundaries";
 import { MACRO_REGIONS } from "./regions/macroRegions";
@@ -82,5 +84,29 @@ test("WebView payload evaluator matches the in-process sheet on the same cameras
   assert.equal(payload.macros.length, MACRO_REGIONS.length);
   for (const view of [nationalView, kantoView, tokyoMuniView, omeView, streetView]) {
     assert.deepEqual(evaluateSheetFromPayload(view, payload), liveHeatSheet(view));
+  }
+});
+
+test("live WebView payload stays under the Android Binder inject limit", () => {
+  const payload = buildLiveTierPayload();
+  const json = JSON.stringify(payload);
+  const bytes = Buffer.byteLength(json);
+  assert.ok(bytes < LIVE_TIER_PAYLOAD_MAX_BYTES, `payload ${bytes} bytes`);
+  for (const pref of payload.prefs) {
+    assert.ok(pref.rings.length <= 1, pref.code);
+  }
+  for (const macro of payload.macros) {
+    assert.ok(macro.rings.length <= 6, macro.code);
+  }
+});
+
+test("embedded WebView evaluator source is real JS, not Hermes bytecode", () => {
+  assert.match(EVALUATE_SHEET_SRC, /^function evaluateSheetFromPayload\(/);
+  assert.doesNotMatch(EVALUATE_SHEET_SRC, /bytecode/);
+  assert.doesNotMatch(EVALUATE_SHEET_SRC, /\[native code\]/);
+  const fromSrc = new Function("return (" + EVALUATE_SHEET_SRC + ")")() as typeof evaluateSheetFromPayload;
+  const payload = buildLiveTierPayload();
+  for (const view of [nationalView, kantoView, tokyoMuniView, omeView, streetView]) {
+    assert.deepEqual(fromSrc(view, payload), evaluateSheetFromPayload(view, payload));
   }
 });

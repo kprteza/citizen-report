@@ -36,7 +36,7 @@ import {
 } from "../../../../packages/map/src/index";
 import type { HeatCellView, MapMarker, MapRegionView, ReportMapProps } from "./types";
 import { MAPLIBRE_HTML } from "./maplibreWebViewHtml";
-import { appendPayloadScript, payloadChunks } from "./maplibreInject";
+import { MAPLIBRE_INJECT_CHUNK, appendPayloadScript, payloadChunks } from "./maplibreInject";
 import { MAPLIBRE_CDN_URL } from "../../../../packages/map/src/maplibreStyle";
 
 type MapLibreHostProps = ReportMapProps & { onEngineFallback?: () => void };
@@ -225,9 +225,12 @@ export default function MapLibreReportMap({
 
   useEffect(() => {
     if (!ready) return;
-    inject(
-      `window.__CR_MAP && window.__CR_MAP.setLivePayload(${JSON.stringify(buildLiveTierPayload())})`,
-    );
+    const json = JSON.stringify(buildLiveTierPayload());
+    if (json.length > MAPLIBRE_INJECT_CHUNK) {
+      console.error("[citizen-map] live payload exceeds Binder inject limit", json.length);
+      return;
+    }
+    inject(`window.__CR_MAP && window.__CR_MAP.setLivePayload(${json})`);
   }, [ready, muniGen, inject]);
 
   useEffect(() => {

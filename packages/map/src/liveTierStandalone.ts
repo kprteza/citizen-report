@@ -39,7 +39,31 @@ export interface LiveTierPayload {
   prefsReady: boolean;
 }
 
-const RING_POINTS = 72;
+/** Mainland ring only — island chains must not explode the WebView inject. */
+const RING_POINTS = 32;
+const MAX_PREF_RINGS = 1;
+const MAX_MACRO_RINGS = 6;
+/** Stay under Android WebView Binder / `MAPLIBRE_INJECT_CHUNK` (400 KB). */
+export const LIVE_TIER_PAYLOAD_MAX_BYTES = 320_000;
+
+function ringShoelace(ring: LiveRing): number {
+  let area = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const [lat1, lng1] = ring[i]!;
+    const [lat2, lng2] = ring[(i + 1) % ring.length]!;
+    area += lng1 * lat2 - lng2 * lat1;
+  }
+  return Math.abs(area) / 2;
+}
+
+function pickLargestRings(rings: LiveRing[], maxRings: number): LiveRing[] {
+  return rings
+    .filter((ring) => ring.length >= 3)
+    .map((ring) => ({ ring, area: ringShoelace(ring) }))
+    .sort((a, b) => b.area - a.area)
+    .slice(0, maxRings)
+    .map((item) => strideRing(item.ring, RING_POINTS));
+}
 
 function bboxOfRings(rings: LiveRing[]): LiveBox {
   let minLat = 90;
@@ -57,19 +81,27 @@ function bboxOfRings(rings: LiveRing[]): LiveBox {
   return [minLat, minLng, maxLat, maxLng];
 }
 
+function roundCoord(n: number): number {
+  return Math.round(n * 1e3) / 1e3;
+}
+
 function strideRing(ring: LiveRing, maxPts: number): LiveRing {
-  if (ring.length <= maxPts) return ring;
-  const out: LiveRing = [];
+  const sampled: LiveRing = [];
+  if (ring.length <= maxPts) {
+    for (const [lat, lng] of ring) sampled.push([roundCoord(lat), roundCoord(lng)]);
+    return sampled;
+  }
   const step = ring.length / maxPts;
   for (let i = 0; i < maxPts; i++) {
-    out.push(ring[Math.min(ring.length - 1, Math.floor(i * step))]!);
+    const [lat, lng] = ring[Math.min(ring.length - 1, Math.floor(i * step))]!;
+    sampled.push([roundCoord(lat), roundCoord(lng)]);
   }
-  return out;
+  return sampled;
 }
 
 /**
- * Pure camera → sheet. No boundary module imports inside the body so
- * `Function#toString()` can run it inside the MapLibre WebView.
+ * Pure camera → sheet. Keep this aligned with `EVALUATE_SHEET_SRC`
+ * (Hermes `Function#toString()` cannot be injected into the WebView).
  */
 export function evaluateSheetFromPayload(
   view: MapRegionView,
@@ -246,17 +278,18 @@ export function buildLiveTierPayload(): LiveTierPayload {
       code: pref.code,
       bbox: shape.bbox,
       mainBox: main,
-      rings: shape.rings.map((ring) => strideRing(ring, RING_POINTS)),
+      rings: pickLargestRings(shape.rings, MAX_PREF_RINGS),
     });
   }
   const macros: LiveMacro[] = MACRO_REGIONS.map((region) => {
-    const rings = macroFillRings(region.code).map((ring) =>
-      strideRing(
-        ring.map((point) => [point.latitude, point.longitude] as [number, number]),
-        RING_POINTS,
-      ),
+    const raw = macroFillRings(region.code).map(
+      (ring) => ring.map((point) => [point.latitude, point.longitude] as [number, number]),
     );
-    return { code: region.code, bbox: bboxOfRings(rings), rings };
+    return {
+      code: region.code,
+      bbox: bboxOfRings(raw),
+      rings: pickLargestRings(raw, MAX_MACRO_RINGS),
+    };
   });
   const munis: LiveMuni[] = [];
   for (const city of JAPAN_CITIES) {

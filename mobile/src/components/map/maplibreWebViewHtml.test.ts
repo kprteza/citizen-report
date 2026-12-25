@@ -68,6 +68,9 @@ test("compiled WebView HTML embeds compact land, skips attribution, and stays un
   assert.match(MAPLIBRE_HTML, /map\.on\("zoom"/);
   assert.match(MAPLIBRE_HTML, /requestAnimationFrame/);
   assert.match(MAPLIBRE_HTML, /__CR_EVAL_SHEET/);
+  assert.match(MAPLIBRE_HTML, /function evaluateSheetFromPayload\(/);
+  assert.doesNotMatch(MAPLIBRE_HTML, /\[bytecode\]/);
+  assert.doesNotMatch(src, /evaluateSheetFromPayload\.toString\(/);
   assert.match(MAPLIBRE_HTML, /setLivePayload/);
   assert.match(MAPLIBRE_HTML, /heatMacro/);
   assert.match(MAPLIBRE_HTML, /heatPrefecture/);

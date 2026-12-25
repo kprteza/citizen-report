@@ -100,7 +100,11 @@ function applySheetPaint(
     } catch {
       // Some paint props do not accept a transition pair.
     }
-    map.setPaintProperty(op.layer, op.property, op.value);
+    try {
+      map.setPaintProperty(op.layer, op.property, op.value);
+    } catch {
+      // Layer can unmount between getLayer and paint.
+    }
   }
 }
 
