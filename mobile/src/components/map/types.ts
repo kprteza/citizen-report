@@ -34,6 +34,8 @@ export interface MapFocusTarget {
   key: number;
   /** Optional boundary fit (e.g. municipality scope tab). */
   fitCoordinates?: { latitude: number; longitude: number }[];
+  /** Jump with setView (no fly) and drop street tiles before the first paint. */
+  instant?: boolean;
 }
 
 export interface ReportMapProps {
@@ -53,6 +55,8 @@ export interface ReportMapProps {
   /** Outgoing heat layer while crossfading after a tier change. */
   heatCrossfade?: HeatTierCrossfade | null;
   showPins: boolean;
+  /** Raster street layer. Independent of {@link showPins} so municipality heat can keep overlay dots. */
+  showStreetTiles?: boolean;
   showHeatLabels?: boolean;
   /** Enables street, station, and neighborhood labels when zoomed into city/pin levels. */
   selectedMarkerId?: string | null;

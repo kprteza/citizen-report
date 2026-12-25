@@ -50,16 +50,15 @@ import {
   japanFillZoomSource,
   LEAFLET_PINCH_CSS,
   PINCH_LOCK_BODY,
-  STREET_LABEL_TILE_URL,
-  STREET_TILE_ATTRIBUTION,
-  STREET_TILE_KEEP_BUFFER,
-  STREET_TILE_UPDATE_WHEN_IDLE,
-  STREET_TILE_MAX_NATIVE_ZOOM,
+  ISSUE_ICON_GLYPHS,
+  ISSUE_ICON_SIZE,
+  ISSUE_ICON_SIZE_SELECTED,
+  STREET_TILE_LEAFLET_OPTIONS,
   STREET_TILE_MAX_ZOOM,
   STREET_TILE_URL,
+  STREET_TILE_WARM_EXTRA,
   USER_DOT_RADIUS,
   municipalityPrefecturesNeeded,
-  streetTilesEnabled,
 } from "../../../../packages/map/src/index";
 import type { MapCoordinate } from "./japanMapLimits";
 import {
@@ -122,6 +121,12 @@ ${LEAFLET_CSS}
     transform: translate(-50%, -50%);
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
   }
+  .leaflet-div-icon.cr-issue-icon {
+    background: none !important;
+    border: none !important;
+    width: auto !important;
+    height: auto !important;
+  }
   .cr-area-label-wrap { background: none !important; border: none !important; pointer-events: none !important; }
   .cr-area-label {
     transform: translate(-50%, -50%);
@@ -152,6 +157,35 @@ ${LEAFLET_CSS}
   }
 
   ${japanFillZoomSource()}
+  var ISSUE_GLYPHS = ${JSON.stringify(ISSUE_ICON_GLYPHS)};
+  function issueIconHtml(type, color, selected) {
+    var size = selected ? ${ISSUE_ICON_SIZE_SELECTED} : ${ISSUE_ICON_SIZE};
+    var glyph = ISSUE_GLYPHS[type] || '<circle cx="12" cy="12" r="3.2"/>';
+    var opacity = selected ? 0.94 : 0.8;
+    var fill = color || "#64748b";
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="' + size + '" height="' + size + '" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10.6" fill="' + fill + '" fill-opacity="' + opacity + '"/><g fill="#fff">' + glyph + '</g></svg>';
+  }
+  function warmStreetTiles() {
+    if (!streetLayers.length) return;
+    var layer = streetLayers[0];
+    if (!layer || !layer.getTileUrl) return;
+    var z = layer._tileZoom != null ? layer._tileZoom : Math.round(map.getZoom());
+    var bounds = map.getPixelBounds();
+    var size = layer.getTileSize();
+    var extra = ${STREET_TILE_WARM_EXTRA};
+    var minX = Math.floor(bounds.min.x / size.x) - extra;
+    var maxX = Math.floor(bounds.max.x / size.x) + extra;
+    var minY = Math.floor(bounds.min.y / size.y) - extra;
+    var maxY = Math.floor(bounds.max.y / size.y) + extra;
+    for (var x = minX; x <= maxX; x++) {
+      for (var y = minY; y <= maxY; y++) {
+        var url = layer.getTileUrl({ x: x, y: y, z: z });
+        if (!url) continue;
+        var img = new Image();
+        img.src = url;
+      }
+    }
+  }
   function applyJapanFill() {
     var size = map.getSize();
     if (!size || size.x < 2 || size.y < 2) return;
@@ -261,6 +295,7 @@ ${LEAFLET_CSS}
     else post({ type: "view", view: currentView() });
   });
   map.on("moveend", function() {
+    warmStreetTiles();
     if (inFlight) return;
     if (gesture) scheduleGestureEnd();
     else post({ type: "view", view: currentView() });
@@ -316,6 +351,7 @@ ${LEAFLET_CSS}
 
     setOverlay: function(data) {
       overlayGroup.clearLayers();
+      var heatInteractive = !data.showStreetTiles && data.heatPolys && data.heatPolys.length;
 
       if (data.heatPolys) {
         for (var i = 0; i < data.heatPolys.length; i++) {
@@ -332,12 +368,14 @@ ${LEAFLET_CSS}
               smoothFactor: 0,
               lineJoin: "round",
               lineCap: "round",
-              interactive: !data.showPins
+              interactive: !!heatInteractive
             }).addTo(overlayGroup);
-            poly.on("click", function(e) {
-              L.DomEvent.stopPropagation(e);
-              post({ type: "selectCell", id: hp.cellId });
-            });
+            if (heatInteractive) {
+              poly.on("click", function(e) {
+                L.DomEvent.stopPropagation(e);
+                post({ type: "selectCell", id: hp.cellId });
+              });
+            }
             }
           })(data.heatPolys[i]);
         }
@@ -364,7 +402,7 @@ ${LEAFLET_CSS}
         for (var k = 0; k < data.clusters.length; k++) {
           (function(c) {
             var cm = L.circleMarker([c.lat, c.lng], {
-              renderer: renderer,
+              pane: "markerPane",
               className: "cr-cluster-dot",
               radius: c.radius || 5,
               stroke: false,
@@ -383,15 +421,27 @@ ${LEAFLET_CSS}
       if (data.showPins && data.pins) {
         for (var p = 0; p < data.pins.length; p++) {
           (function(pin) {
-            var cm = L.circleMarker([pin.lat, pin.lng], {
-              renderer: renderer,
-              radius: pin.radius,
-              stroke: false,
-              weight: 0,
-              fillColor: pin.color,
-              fillOpacity: pin.selected ? 0.9 : ${PIN_DOT_FILL_OPACITY}
-            }).addTo(overlayGroup);
-            cm.on("click", function(e) {
+            var marker;
+            if (data.showStreetTiles) {
+              var size = pin.selected ? ${ISSUE_ICON_SIZE_SELECTED} : ${ISSUE_ICON_SIZE};
+              var icon = L.divIcon({
+                className: "cr-issue-icon",
+                html: issueIconHtml(pin.issueType, pin.color, pin.selected),
+                iconSize: [size, size],
+                iconAnchor: [size / 2, size / 2]
+              });
+              marker = L.marker([pin.lat, pin.lng], { pane: "markerPane", icon: icon, zIndexOffset: pin.selected ? 600 : 400 }).addTo(overlayGroup);
+            } else {
+              marker = L.circleMarker([pin.lat, pin.lng], {
+                pane: "markerPane",
+                radius: pin.radius,
+                stroke: false,
+                weight: 0,
+                fillColor: pin.color,
+                fillOpacity: pin.selected ? 0.9 : ${PIN_DOT_FILL_OPACITY}
+              }).addTo(overlayGroup);
+            }
+            marker.on("click", function(e) {
               L.DomEvent.stopPropagation(e);
               post({ type: "selectMarker", id: pin.id });
             });
@@ -433,23 +483,12 @@ ${LEAFLET_CSS}
 
     setStreetTiles: function(on) {
       if (on && streetLayers.length === 0) {
-        var tileOpts = {
-          maxNativeZoom: ${STREET_TILE_MAX_NATIVE_ZOOM},
-          maxZoom: ${STREET_TILE_MAX_ZOOM},
-          keepBuffer: ${STREET_TILE_KEEP_BUFFER},
-          updateWhenIdle: ${STREET_TILE_UPDATE_WHEN_IDLE},
-          updateWhenZooming: false,
-          opacity: 1,
-          attribution: ${JSON.stringify(STREET_TILE_ATTRIBUTION)}
-        };
+        var tileOpts = Object.assign({ opacity: 1 }, ${JSON.stringify({ ...STREET_TILE_LEAFLET_OPTIONS })});
         var baseTiles = L.tileLayer(${JSON.stringify(STREET_TILE_URL)}, tileOpts);
-        var labelTiles = L.tileLayer(${JSON.stringify(STREET_LABEL_TILE_URL)}, tileOpts);
         baseTiles.addTo(map);
-        labelTiles.addTo(map);
         baseTiles.bringToBack();
-        labelTiles.bringToBack();
-        baseTiles.bringToBack();
-        streetLayers = [baseTiles, labelTiles];
+        streetLayers = [baseTiles];
+        warmStreetTiles();
       } else if (!on && streetLayers.length) {
         for (var si = 0; si < streetLayers.length; si++) map.removeLayer(streetLayers[si]);
         streetLayers = [];
@@ -478,6 +517,10 @@ ${LEAFLET_CSS}
       beginFlight();
       var national = !fitCoords && view && view.longitudeDelta > 15 && Math.abs(view.latitude - 37.85) < 0.05;
       if (national) {
+        if (streetLayers.length) {
+          for (var si = 0; si < streetLayers.length; si++) map.removeLayer(streetLayers[si]);
+          streetLayers = [];
+        }
         applyJapanFill();
         var size = map.getSize();
         var z = crJapanFillZoom(size.x, size.y);
@@ -526,6 +569,7 @@ export default function ReportMap({
   heatCells = [],
   heatTier,
   showPins,
+  showStreetTiles: showStreetTilesProp,
   showHeatLabels = false,
   selectedMarkerId,
   onSelectMarker,
@@ -557,9 +601,13 @@ export default function ReportMap({
   const safeView = sanitizeMapRegion(view);
   const targetView = sanitizeMapRegion(recenterView ?? view);
 
+  const showStreetTiles = showStreetTilesProp ?? false;
   const heatDisplayLayer = useMemo(
-    () => (showPins ? "pins" : (heatTier ?? resolveHeatDisplayLayer(showPins, heatCells))),
-    [showPins, heatTier, heatCells],
+    () =>
+      showStreetTiles
+        ? "pins"
+        : (heatTier ?? resolveHeatDisplayLayer(false, heatCells)),
+    [showStreetTiles, heatTier, heatCells],
   );
   const [muniGen, setMuniGen] = useState(0);
   useEffect(() => {
@@ -590,8 +638,7 @@ export default function ReportMap({
   }, [markers]);
 
   const overlayPayload = useMemo(() => {
-    if (showPins) {
-    const items = clusterMarkers(markers, safeView);
+    const pinZoom = leafletZoomFromView(safeView.longitudeDelta);
     const clusters: {
       count: number;
       color: string;
@@ -600,7 +647,6 @@ export default function ReportMap({
       lng: number;
       expansionView: MapRegionView;
     }[] = [];
-    const pinZoom = leafletZoomFromView(safeView.longitudeDelta);
     const pins: {
       id: string;
       color: string;
@@ -608,30 +654,44 @@ export default function ReportMap({
       lng: number;
       selected: boolean;
       radius: number;
+      issueType: string;
     }[] = [];
-    for (const item of items) {
-      if (item.kind === "cluster") {
-        clusters.push({
-          count: item.count,
-          color: item.color,
-          radius: clusterDotRadius(item.count, pinZoom),
-          lat: item.latitude,
-          lng: item.longitude,
-          expansionView: item.expansionView,
-        });
-      } else {
-        const selected = item.marker.id === selectedMarkerId;
-        pins.push({
-          id: item.marker.id,
-          color: item.marker.color,
-          lat: item.marker.latitude,
-          lng: item.marker.longitude,
-          selected,
-          radius: selected ? selectedPinDotRadius(pinZoom) : pinDotRadiusForZoom(pinZoom),
-        });
+    if (showPins) {
+      const items = clusterMarkers(markers, safeView);
+      for (const item of items) {
+        if (item.kind === "cluster") {
+          clusters.push({
+            count: item.count,
+            color: item.color,
+            radius: clusterDotRadius(item.count, pinZoom),
+            lat: item.latitude,
+            lng: item.longitude,
+            expansionView: item.expansionView,
+          });
+        } else {
+          const selected = item.marker.id === selectedMarkerId;
+          pins.push({
+            id: item.marker.id,
+            color: item.marker.color,
+            lat: item.marker.latitude,
+            lng: item.marker.longitude,
+            selected,
+            radius: selected ? selectedPinDotRadius(pinZoom) : pinDotRadiusForZoom(pinZoom),
+            issueType: item.marker.issueType,
+          });
+        }
       }
     }
-    return { showPins: true, heatPolys: [], badges: [], clusters, pins };
+
+    if (showStreetTiles) {
+      return {
+        showPins: true,
+        showStreetTiles: true,
+        heatPolys: [],
+        badges: [],
+        clusters,
+        pins,
+      };
     }
 
     const parts = buildHeatPolygonParts(heatCells, geometryLod);
@@ -665,9 +725,18 @@ export default function ReportMap({
           })
           .filter((x): x is NonNullable<typeof x> => x !== null)
       : [];
-    return { showPins: false, heatPolys, badges, clusters: [], pins: [], smoothFactor: 0 };
+    return {
+      showPins,
+      showStreetTiles: false,
+      heatPolys,
+      badges,
+      clusters,
+      pins,
+      smoothFactor: 0,
+    };
   }, [
     showPins,
+    showStreetTiles,
     heatCells,
     geometryLod,
     heatDisplayLayer,
@@ -682,7 +751,6 @@ export default function ReportMap({
     webViewRef.current?.injectJavaScript(`${script};true;`);
   }, []);
 
-  const showStreetTiles = streetTilesEnabled(heatDisplayLayer);
   const landMask = null;
 
   useEffect(() => {
@@ -750,10 +818,15 @@ export default function ReportMap({
     const fit = focusTarget.fitCoordinates?.map(
       (c) => [c.latitude, c.longitude] as [number, number],
     );
+    const instant = Boolean(focusTarget.instant);
     inject(
-      `window.__CR_MAP && window.__CR_MAP.flyTo(${JSON.stringify(clampMapRegion(focusTarget.view))}, ${JSON.stringify(fit ?? null)}, true)`,
+      `(function(){var m=window.__CR_MAP;if(!m)return;${
+        instant
+          ? `m.setStreetTiles(false);m.setOverlay(${JSON.stringify(overlayPayload)});`
+          : ""
+      }m.flyTo(${JSON.stringify(clampMapRegion(focusTarget.view))},${JSON.stringify(fit ?? null)},${!instant});})()`,
     );
-  }, [ready, focusTarget, inject]);
+  }, [ready, focusTarget, inject, overlayPayload]);
 
   useEffect(() => {
     if (!ready || !zoomCommand || lastZoomKey.current === zoomCommand.key) return;

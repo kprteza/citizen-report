@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import L from "leaflet";
 import {
@@ -34,16 +34,17 @@ import {
   japanFitCenter,
   japanFrameBounds,
   LEAFLET_PINCH_CSS,
-  STREET_LABEL_TILE_URL,
-  STREET_TILE_ATTRIBUTION,
-  STREET_TILE_KEEP_BUFFER,
-  STREET_TILE_UPDATE_WHEN_IDLE,
-  STREET_TILE_MAX_NATIVE_ZOOM,
+  ISSUE_ICON_SIZE,
+  ISSUE_ICON_SIZE_SELECTED,
+  STREET_TILE_LEAFLET_OPTIONS,
   STREET_TILE_MAX_ZOOM,
   STREET_TILE_URL,
+  STREET_TILE_WARM_EXTRA,
   USER_DOT_RADIUS,
+  issueIconHtml,
+  streetTileUrlFor,
+  streetTilesAroundView,
   municipalityPrefecturesNeeded,
-  streetTilesEnabled,
 } from "../../../../packages/map/src/index";
 import {
   MAP_FLY_DURATION_SEC,
@@ -120,7 +121,9 @@ function ensureLeafletCss() {
       "white-space:nowrap;pointer-events:none;letter-spacing:0.01em;" +
       "font-family:system-ui,-apple-system,'Hiragino Sans','Noto Sans JP',sans-serif;" +
       "text-shadow:0 0 4px rgba(11,18,32,0.95),0 1px 2px #0b1220,1px 0 0 #0b1220,-1px 0 0 #0b1220,0 1px 0 #0b1220,0 -1px 0 #0b1220;" +
-      "transition:opacity 180ms linear;}";
+      "transition:opacity 180ms linear;}" +
+      ".leaflet-div-icon.cr-issue-icon{background:none!important;border:none!important;" +
+      "width:auto!important;height:auto!important;}";
     document.head.appendChild(style);
   }
 }
@@ -138,29 +141,94 @@ function MapDebugBind() {
   return null;
 }
 
+function dropStreetTiles(map: L.Map) {
+  map.eachLayer((layer) => {
+    if (layer instanceof L.TileLayer) map.removeLayer(layer);
+  });
+}
+
+function issueDivIcon(type: string, color: string, selected: boolean): L.DivIcon {
+  const size = selected ? ISSUE_ICON_SIZE_SELECTED : ISSUE_ICON_SIZE;
+  return L.divIcon({
+    className: "cr-issue-icon",
+    html: issueIconHtml(type, color, selected),
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+  });
+}
+
+function warmStreetTiles(map: L.Map) {
+  const center = map.getCenter();
+  const bounds = map.getBounds();
+  const view = {
+    latitude: center.lat,
+    longitude: center.lng,
+    latitudeDelta: bounds.getNorth() - bounds.getSouth(),
+    longitudeDelta: bounds.getEast() - bounds.getWest(),
+  };
+  const zoom = Math.round(map.getZoom() + (STREET_TILE_LEAFLET_OPTIONS.detectRetina ? 1 : 0));
+  for (const coord of streetTilesAroundView(view, STREET_TILE_WARM_EXTRA, zoom)) {
+    const img = new Image();
+    img.decoding = "async";
+    img.src = streetTileUrlFor(coord);
+  }
+}
+
+function StreetTileWarm({ enabled }: { enabled: boolean }) {
+  const map = useMap();
+  useMapEvents({
+    moveend: () => {
+      if (enabled) warmStreetTiles(map);
+    },
+  });
+  useEffect(() => {
+    if (enabled) warmStreetTiles(map);
+  }, [enabled, map]);
+  return null;
+}
+
 function FocusController({ focusTarget }: { focusTarget?: MapFocusTarget | null }) {
   const map = useMap();
   const lastKey = useRef<number | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!focusTarget || lastKey.current === focusTarget.key) return;
     lastKey.current = focusTarget.key;
-    markMapFlightStart(MAP_FLY_DURATION_SEC);
-    map.once("moveend", () => markMapFlightEnd());
     const fit = focusTarget.fitCoordinates;
     const national =
       !fit &&
       Math.abs(focusTarget.view.longitudeDelta - JAPAN_NATIONAL.longitudeDelta) < 0.01 &&
       Math.abs(focusTarget.view.latitude - JAPAN_NATIONAL.latitude) < 0.05;
-    if (national) {
-      const size = map.getSize();
-      const zoom = japanFillZoom(Math.max(size.x, 2), Math.max(size.y, 2));
-      const center = japanFitCenter();
-      map.setMinZoom(zoom);
-      map.setView([center.latitude, center.longitude], zoom, { animate: false });
-      map.once("moveend", () => markMapFlightEnd());
+    if (national || focusTarget.instant) {
+      dropStreetTiles(map);
+      if (national) {
+        const size = map.getSize();
+        const zoom = japanFillZoom(Math.max(size.x, 2), Math.max(size.y, 2));
+        const center = japanFitCenter();
+        map.setMinZoom(zoom);
+        map.setView([center.latitude, center.longitude], zoom, { animate: false });
+      } else if (fit && fit.length >= 2) {
+        const lats = fit.map((c) => c.latitude);
+        const lngs = fit.map((c) => c.longitude);
+        map.fitBounds(
+          [
+            [Math.min(...lats), Math.min(...lngs)],
+            [Math.max(...lats), Math.max(...lngs)],
+          ],
+          { padding: [44, 44], maxZoom: 12, animate: false },
+        );
+      } else {
+        const z = zoomForDelta(focusTarget.view.longitudeDelta);
+        map.setView(
+          [focusTarget.view.latitude, focusTarget.view.longitude],
+          z,
+          { animate: false },
+        );
+      }
       markMapFlightEnd();
       return;
     }
+    markMapFlightStart(MAP_FLY_DURATION_SEC);
+    map.once("moveend", () => markMapFlightEnd());
     if (fit && fit.length >= 2) {
       const lats = fit.map((c) => c.latitude);
       const lngs = fit.map((c) => c.longitude);
@@ -537,6 +605,7 @@ export default function ReportMap({
   heatTier,
   heatCrossfade = null,
   showPins,
+  showStreetTiles: showStreetTilesProp,
   showHeatLabels = false,
   selectedMarkerId,
   onSelectMarker,
@@ -568,9 +637,13 @@ export default function ReportMap({
     [showPins, markers, displayView],
   );
 
+  const showStreetTiles = showStreetTilesProp ?? false;
   const heatDisplayLayer = useMemo(
-    () => (showPins ? "pins" : (heatTier ?? resolveHeatDisplayLayer(showPins, heatCells))),
-    [heatTier, showPins, heatCells],
+    () =>
+      showStreetTiles
+        ? "pins"
+        : (heatTier ?? resolveHeatDisplayLayer(false, heatCells)),
+    [heatTier, showStreetTiles, heatCells],
   );
   useEffect(() => {
     const debug = window as Window & {
@@ -596,9 +669,8 @@ export default function ReportMap({
     if (heatDisplayLayer !== "municipality" && !showPins) return;
     void loadMunicipalitiesForPrefectures(municipalityPrefecturesNeeded(lodView ?? view));
   }, [lodView, view, heatDisplayLayer, showPins]);
-  const showStreetTiles = streetTilesEnabled(heatDisplayLayer);
   const borderLodView = lodView ?? view;
-  const landAndHeatLod = showPins
+  const landAndHeatLod = showStreetTiles
     ? prefectureBorderDisplay(borderLodView, "pins").lod
     : geometryLodForHeatLayer(heatDisplayLayer);
   // Leaflet re-simplifies paths when smoothFactor > 0, so coasts jump on every zoom frame.
@@ -674,27 +746,9 @@ export default function ReportMap({
           }}
         >
           {showStreetTiles ? (
-            <>
-              <TileLayer
-                url={STREET_TILE_URL}
-                attribution={STREET_TILE_ATTRIBUTION}
-                maxNativeZoom={STREET_TILE_MAX_NATIVE_ZOOM}
-                maxZoom={STREET_TILE_MAX_ZOOM}
-                keepBuffer={STREET_TILE_KEEP_BUFFER}
-                updateWhenIdle={STREET_TILE_UPDATE_WHEN_IDLE}
-                updateWhenZooming={false}
-              />
-              <TileLayer
-                url={STREET_LABEL_TILE_URL}
-                attribution={STREET_TILE_ATTRIBUTION}
-                maxNativeZoom={STREET_TILE_MAX_NATIVE_ZOOM}
-                maxZoom={STREET_TILE_MAX_ZOOM}
-                keepBuffer={STREET_TILE_KEEP_BUFFER}
-                updateWhenIdle={STREET_TILE_UPDATE_WHEN_IDLE}
-                updateWhenZooming={false}
-              />
-            </>
+            <TileLayer url={STREET_TILE_URL} {...STREET_TILE_LEAFLET_OPTIONS} />
           ) : null}
+          <StreetTileWarm enabled={showStreetTiles} />
           <MapDebugBind />
           <JapanFrameLock />
           <MapInvalidateOnResize />
@@ -717,7 +771,7 @@ export default function ReportMap({
               interactive={false}
             />
           ) : null}
-          {!showPins && heatFillWeights.outgoing > 0.02 &&
+          {!showStreetTiles && heatFillWeights.outgoing > 0.02 &&
             outgoingHeatPolygonParts.flatMap((entry) => {
               const isLit = entry.cell.count > 0;
               const stroke = heatPolygonStroke(entry.cell, view, isLit, heatCrossfade!.fromLayer);
@@ -744,7 +798,7 @@ export default function ReportMap({
                 />
               ));
             })}
-          {!showPins && heatPolygonParts.flatMap((entry) => {
+          {!showStreetTiles && heatPolygonParts.flatMap((entry) => {
               const isLit = entry.cell.count > 0;
               const stroke = heatPolygonStroke(entry.cell, view, isLit, heatDisplayLayer);
               const fill = heatCellFillColor(entry.cell, isLit, heatFillWeights.incoming);
@@ -766,9 +820,9 @@ export default function ReportMap({
                       lineCap: "round",
                     } as L.PathOptions
                   }
-                  interactive={Boolean(!showPins && onSelectCell && heatFillWeights.incoming > 0.35)}
+                  interactive={Boolean(!showStreetTiles && onSelectCell && heatFillWeights.incoming > 0.35)}
                   eventHandlers={
-                    !showPins && onSelectCell && heatFillWeights.incoming > 0.35
+                    !showStreetTiles && onSelectCell && heatFillWeights.incoming > 0.35
                       ? {
                           click: (event) => {
                             const original = (event as { originalEvent?: Event }).originalEvent;
@@ -781,7 +835,7 @@ export default function ReportMap({
                 />
               ));
             })}
-          {!showPins &&
+          {!showStreetTiles &&
             heatFillWeights.incoming > 0.5 &&
             labelBadges.map(({ cell, coordinate }) => (
               <Marker
@@ -797,6 +851,7 @@ export default function ReportMap({
                 return (
                   <CircleMarker
                     key={item.id}
+                    pane="markerPane"
                     center={[item.latitude, item.longitude]}
                     radius={clusterDotRadius(item.count, pinZoom)}
                     pathOptions={{
@@ -821,9 +876,31 @@ export default function ReportMap({
               }
               const m = item.marker;
               const selected = m.id === selectedMarkerId;
+              if (showStreetTiles) {
+                return (
+                  <Marker
+                    key={m.id}
+                    pane="markerPane"
+                    position={[m.latitude, m.longitude]}
+                    icon={issueDivIcon(m.issueType, m.color, selected)}
+                    zIndexOffset={selected ? 600 : 400}
+                    eventHandlers={
+                      onSelectMarker
+                        ? {
+                            click: (e) => {
+                              L.DomEvent.stopPropagation(e);
+                              onSelectMarker(m);
+                            },
+                          }
+                        : undefined
+                    }
+                  />
+                );
+              }
               return (
                 <CircleMarker
                   key={m.id}
+                  pane="markerPane"
                   center={[m.latitude, m.longitude]}
                   radius={selected ? selectedPinDotRadius(pinZoom) : pinDotRadiusForZoom(pinZoom)}
                   pathOptions={{

@@ -6,21 +6,26 @@ import {
   PIN_DOT_HIT_RADIUS,
   PIN_DOT_RADIUS,
   PIN_DOT_RADIUS_MAX,
-  STREET_LABEL_TILE_URL,
+  STREET_TILE_DETECT_RETINA,
   STREET_TILE_KEEP_BUFFER,
   STREET_TILE_UPDATE_WHEN_IDLE,
+  STREET_TILE_UPDATE_WHEN_ZOOMING,
   STREET_TILE_URL,
+  streetTileUrlFor,
+  streetTilesAroundView,
   clusterDotRadius,
   pinDotRadiusForZoom,
   streetTilesEnabled,
 } from "./basemap";
 
-test("street tiles are ESRI light gray, not GSI contours or CARTO watermarks", () => {
-  assert.match(STREET_TILE_URL, /World_Light_Gray_Base/);
-  assert.match(STREET_LABEL_TILE_URL, /World_Light_Gray_Reference/);
-  assert.doesNotMatch(STREET_TILE_URL, /cyberjapandata|gsi\.go\.jp|cartocdn|apikey|pale|std/i);
-  assert.equal(STREET_TILE_KEEP_BUFFER, 4);
+test("street tiles are colorful OSM Carto, not GSI clutter or CARTO watermarks", () => {
+  assert.match(STREET_TILE_URL, /openstreetmap\.fr\/hot/);
+  assert.match(STREET_TILE_URL, /\{z\}\/\{x\}\/\{y\}/);
+  assert.doesNotMatch(STREET_TILE_URL, /cyberjapandata|gsi\.go\.jp|cartocdn|apikey|pale|std|light_all|Light_Gray/i);
+  assert.equal(STREET_TILE_KEEP_BUFFER, 6);
   assert.equal(STREET_TILE_UPDATE_WHEN_IDLE, false);
+  assert.equal(STREET_TILE_UPDATE_WHEN_ZOOMING, false);
+  assert.equal(STREET_TILE_DETECT_RETINA, true);
 });
 
 test("street tiles load only in the pin tier", () => {
@@ -40,4 +45,17 @@ test("pin dots stay translucent and grow from entry to deep street zoom", () => 
   assert.ok(clusterDotRadius(12, 18) <= PIN_CLUSTER_RADIUS_MAX);
   assert.ok(PIN_DOT_FILL_OPACITY >= 0.68 && PIN_DOT_FILL_OPACITY <= 0.75);
   assert.ok(PIN_DOT_HIT_RADIUS >= 12);
+});
+
+test("streetTilesAroundView pads a ring of tiles around the viewport", () => {
+  const tiles = streetTilesAroundView(
+    { latitude: 35.68, longitude: 139.76, latitudeDelta: 0.02, longitudeDelta: 0.02 },
+    2,
+    15,
+  );
+  assert.ok(tiles.length > 9);
+  assert.ok(tiles.every((tile) => tile.z === 15));
+  const url = streetTileUrlFor(tiles[0]!);
+  assert.match(url, /openstreetmap\.fr\/hot\/15\//);
+  assert.doesNotMatch(url, /\{[sxyz]\}/);
 });

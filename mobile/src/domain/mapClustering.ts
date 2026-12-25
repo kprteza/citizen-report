@@ -11,6 +11,19 @@ export {
   selectedPinDotRadius,
 } from "../../../packages/map/src/basemap";
 
+/** Street-level camera (~z16) centered on a cluster or sparse municipality dot. */
+export const STREET_CLUSTER_LNG_DELTA = 0.008;
+export const STREET_CLUSTER_LAT_DELTA = 0.0055;
+
+export function streetViewAround(latitude: number, longitude: number): MapRegionView {
+  return {
+    latitude,
+    longitude,
+    latitudeDelta: STREET_CLUSTER_LAT_DELTA,
+    longitudeDelta: STREET_CLUSTER_LNG_DELTA,
+  };
+}
+
 export interface MarkerCluster {
   kind: "cluster";
   id: string;

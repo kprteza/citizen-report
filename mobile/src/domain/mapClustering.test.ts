@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clusterDotRadius, clusterMarkers } from "./mapClustering";
+import { clusterDotRadius, clusterMarkers, streetViewAround } from "./mapClustering";
 import type { MapMarker, MapRegionView } from "../components/map/types";
 
 function marker(id: string, latitude: number, longitude: number, color = "#dc2626"): MapMarker {
@@ -82,4 +82,12 @@ test("separates all markers when zoomed into street block scale", () => {
   );
   assert.equal(items.length, 2);
   assert.ok(items.every((i) => i.kind === "pin"));
+});
+
+test("streetViewAround is pin-tier tight around the tapped group", () => {
+  const view = streetViewAround(35.68, 139.76);
+  assert.equal(view.latitude, 35.68);
+  assert.equal(view.longitude, 139.76);
+  assert.ok(view.longitudeDelta <= 0.01);
+  assert.ok(view.latitudeDelta <= 0.008);
 });

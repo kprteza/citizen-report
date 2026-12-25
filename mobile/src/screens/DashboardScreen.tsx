@@ -45,6 +45,7 @@ import {
   PIN_MODE_ON_MAX_SQ_KM,
   viewportAreaSqKm,
 } from "../domain/mapDensity";
+import { streetViewAround } from "../domain/mapClustering";
 import { areaName } from "../components/map/areaLabels";
 import {
   bboxContains,
@@ -222,6 +223,12 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     cells: HeatMapCell[];
   } | null>(null);
   const pinCacheRef = useRef<{ filter: LayerValue; since: string; bbox: Bbox } | null>(null);
+  const pinInflightRef = useRef<{
+    filter: LayerValue;
+    since: string;
+    bbox: Bbox;
+  } | null>(null);
+  const pinFetchSeqRef = useRef(0);
 
   const displayHeatLayer = useMemo(
     () => effectiveHeatLayer(heatLayer, mapView),
@@ -280,14 +287,32 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
   const handleSelectCluster = useCallback(
     (expansionView: MapRegionView) => {
       setSelectedMarker(null);
-      flyToView(expansionView);
+      setPickedCell(null);
+      flyToView(streetViewAround(expansionView.latitude, expansionView.longitude));
     },
     [flyToView],
   );
 
   const handleRecenter = useCallback(() => {
-    flyToView(scopeView.view);
-  }, [flyToView, scopeView.view]);
+    const nextHeat = heatLayerForView(scopeView.view);
+    const nextView = sanitizeMapRegion(clampMapRegion(scopeView.view));
+    pinModeRef.current = false;
+    heatLayerRef.current = nextHeat;
+    lastTierViewRef.current = nextView;
+    mapViewRef.current = nextView;
+    setPinMode(false);
+    setHeatLayer(nextHeat);
+    setMapView(nextView);
+    setSelectedMarker(null);
+    setPickedCell(null);
+    focusSeqRef.current += 1;
+    setFocusTarget({
+      view: nextView,
+      key: focusSeqRef.current,
+      fitCoordinates: scopeView.fitCoordinates,
+      instant: true,
+    });
+  }, [scopeView]);
 
   const handleZoom = useCallback((direction: 1 | -1) => {
     zoomSeq.current += 1;
@@ -538,15 +563,17 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     };
   }, [deviceId, displayHeatLayer, layer, observedSince, scope, scopeReports]);
 
+  const overlayDots = pinMode || displayHeatLayer === "municipality";
+
   useEffect(() => {
-    if (!pinMode) {
+    if (!overlayDots) {
+      pinFetchSeqRef.current += 1;
+      pinInflightRef.current = null;
       setPinReports([]);
-      setSelectedMarker(null);
-      setPickedCell(null);
       pinCacheRef.current = null;
       return;
     }
-    setPickedCell(null);
+    if (pinMode) setPickedCell(null);
 
     const currentBbox = bboxOfView(mapView);
     const cached = pinCacheRef.current;
@@ -561,10 +588,20 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
       return;
     }
 
-    const controller = new AbortController();
-    let cancelled = false;
+    const inflight = pinInflightRef.current;
+    if (
+      inflight &&
+      inflight.filter === layer &&
+      inflight.since === sinceKey &&
+      bboxContains(inflight.bbox, currentBbox)
+    ) {
+      return;
+    }
+
+    const seq = ++pinFetchSeqRef.current;
     const fetchBbox = paddedBboxOfView(mapView, PIN_FETCH_PAD);
     const sameFilter = Boolean(cached && cached.filter === layer && cached.since === sinceKey);
+    pinInflightRef.current = { filter: layer, since: sinceKey, bbox: fetchBbox };
 
     const timer = setTimeout(() => {
       void (async () => {
@@ -578,32 +615,30 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
               observedSince,
             },
             fetch,
-            controller.signal,
           );
-          if (cancelled) return;
+          if (seq !== pinFetchSeqRef.current) return;
           pinCacheRef.current = { filter: layer, since: sinceKey, bbox: fetchBbox };
           setPinReports((prev) => (sameFilter ? mergePinReports(prev, data) : data));
           mapLog("pin reports loaded", { count: data.length });
         } catch (err) {
-          if (cancelled || isAbortError(err)) return;
+          if (seq !== pinFetchSeqRef.current || isAbortError(err)) return;
           reportError(err, {
             area: "dashboard",
             action: "fetchPinReports",
             extra: { scope, layer },
           });
-          setPinReports([]);
+        } finally {
+          if (pinInflightRef.current?.bbox === fetchBbox) pinInflightRef.current = null;
         }
       })();
-    }, 180);
+    }, cached ? 50 : 0);
 
     return () => {
-      cancelled = true;
       clearTimeout(timer);
-      controller.abort();
     };
-  }, [deviceId, layer, mapView, observedSince, pinMode, scope]);
+  }, [deviceId, displayHeatLayer, layer, mapView, observedSince, overlayDots, pinMode, scope]);
 
-  const showPins = pinMode;
+  const showPins = overlayDots;
   const visibleReports = useMemo(
     () => (showPins ? reportsInView(pinReports, mapView) : []),
     [showPins, pinReports, mapView],
@@ -702,7 +737,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     media.addEventListener("change", apply);
     return () => media.removeEventListener("change", apply);
   }, []);
-  const heatMode = showPins ? "pins" : heatOverlay.overlayLayer;
+  const heatMode = pinMode ? "pins" : heatOverlay.overlayLayer;
 
   useEffect(() => {
     const area = viewportAreaSqKm(mapView);
@@ -781,11 +816,22 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
           heatTier={heatOverlay.overlayLayer}
           heatCrossfade={heatOverlay.crossfade}
           showPins={mapShowPins}
+          showStreetTiles={pinMode}
           showHeatLabels={showHeatLabels}
           selectedMarkerId={selectedMarker?.id ?? null}
           onSelectMarker={(marker) => {
+            if (!marker) {
+              setSelectedMarker(null);
+              return;
+            }
+            if (!pinMode) {
+              setSelectedMarker(null);
+              setPickedCell(null);
+              flyToView(streetViewAround(marker.latitude, marker.longitude));
+              return;
+            }
             setSelectedMarker(marker);
-            if (!marker) setPickedCell(null);
+            setPickedCell(null);
           }}
           onSelectCell={handleSelectCell}
           onSelectCluster={handleSelectCluster}
