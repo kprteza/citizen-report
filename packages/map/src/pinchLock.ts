@@ -6,11 +6,12 @@
  * slide the viewport off the painted area.
  */
 
-/** Street tiles are already a dark canvas; do not invert the pane Leaflet transforms. */
+/** Street tiles are a regular light sheet; do not invert the pane Leaflet transforms. */
 export const DARK_TILE_IMAGE_FILTER = "none";
 
 export const LEAFLET_PINCH_CSS =
   ".leaflet-container{background:#0b1220 !important;}" +
+  ".leaflet-container.cr-streets{background:#e8e4dc !important;}" +
   ".leaflet-container:not(.cr-ready){opacity:0 !important;}" +
   ".leaflet-tile-pane{filter:none !important;will-change:transform;}" +
   ".leaflet-tile-pane img.leaflet-tile{filter:none;}" +
@@ -181,8 +182,6 @@ export const PINCH_LOCK_BODY = `
       ctx.setTransform(dpr, 0, 0, dpr, -minX * dpr, -minY * dpr);
       ctx.imageSmoothingEnabled = false;
       ctx.clearRect(minX, minY, w, h);
-      ctx.fillStyle = "#0b1220";
-      ctx.fillRect(minX, minY, w, h);
       hitLayers = [];
       pinHits = [];
       var masks = [];
@@ -190,7 +189,9 @@ export const PINCH_LOCK_BODY = `
       var labels = [];
       var dots = [];
       var clusters = [];
+      var street = false;
       map.eachLayer(function (layer) {
+        if (layer._url) street = true;
         if (layer.getLatLngs) {
           var opt = layer.options || {};
           var mask = String(opt.fillColor || "").toLowerCase() === "#0b1220" && (opt.fillOpacity || 0) >= 0.99;
@@ -204,6 +205,12 @@ export const PINCH_LOCK_BODY = `
         else if (cls.indexOf("cr-cluster") >= 0) clusters.push(layer);
         else if (layer.getRadius) dots.push(layer);
       });
+      if (street) map.getContainer().classList.add("cr-streets");
+      else map.getContainer().classList.remove("cr-streets");
+      if (!street) {
+        ctx.fillStyle = "#0b1220";
+        ctx.fillRect(minX, minY, w, h);
+      }
       var viewLatLng = map.getBounds();
       var south = viewLatLng.getSouth();
       var north = viewLatLng.getNorth();
@@ -218,7 +225,7 @@ export const PINCH_LOCK_BODY = `
           box.maxLng >= west - lngPad && box.minLng <= east + lngPad;
       }
       var punched = 0;
-      if (masks.length) {
+      if (!street && masks.length) {
         ctx.globalCompositeOperation = "destination-out";
         ctx.beginPath();
         for (var m = 0; m < masks.length; m++) {
@@ -233,7 +240,7 @@ export const PINCH_LOCK_BODY = `
         ctx.fill();
         ctx.globalCompositeOperation = "source-over";
       }
-      for (var hi = 0; hi < heats.length; hi++) {
+      for (var hi = 0; !street && hi < heats.length; hi++) {
         var layer = heats[hi];
         var opt = layer.options || {};
         var heatRings = [];
@@ -299,13 +306,15 @@ export const PINCH_LOCK_BODY = `
         ctx.beginPath();
         ctx.arc(snapPx(dAt.x), snapPx(dAt.y), dR, 0, Math.PI * 2);
         ctx.fillStyle = dopt.fillColor || dopt.color || "#38bdf8";
-        ctx.globalAlpha = dopt.fillOpacity == null ? 0.95 : dopt.fillOpacity;
+        ctx.globalAlpha = dopt.fillOpacity == null ? 0.72 : dopt.fillOpacity;
         ctx.fill();
         ctx.globalAlpha = 1;
-        ctx.lineWidth = Math.max((dopt.weight || 1.5) / scale, 1);
-        ctx.strokeStyle = dopt.color || "#ffffff";
-        ctx.stroke();
-        if (dopt.interactive !== false) pinHits.push({ layer: dot, x: dAt.x, y: dAt.y, r: dR + 6 });
+        if (dopt.stroke !== false && dopt.weight) {
+          ctx.lineWidth = Math.max(dopt.weight / scale, 1);
+          ctx.strokeStyle = dopt.color || "#ffffff";
+          ctx.stroke();
+        }
+        if (dopt.interactive !== false) pinHits.push({ layer: dot, x: dAt.x, y: dAt.y, r: Math.max(dR, 14 / scale) });
       }
       for (var ci = 0; ci < clusters.length; ci++) {
         var cl = clusters[ci];
@@ -318,21 +327,20 @@ export const PINCH_LOCK_BODY = `
         var cy = snapPx(cAt.y);
         var n = parseInt(countText, 10);
         if (!(n > 0)) n = 2;
-        var cR = Math.min(12, 8 + Math.min(Math.sqrt(n), 4)) / scale;
+        var cR = Math.min(6, 5 + (n > 6 ? 1 : 0)) / scale;
         ctx.beginPath();
         ctx.arc(cx, cy, cR, 0, Math.PI * 2);
         ctx.fillStyle = bg;
+        ctx.globalAlpha = 0.72;
         ctx.fill();
-        ctx.lineWidth = Math.max(1.5 / scale, 1);
-        ctx.strokeStyle = "#ffffff";
-        ctx.stroke();
-        pinHits.push({ layer: cl, x: cAt.x, y: cAt.y, r: cR + 6 });
+        ctx.globalAlpha = 1;
+        pinHits.push({ layer: cl, x: cAt.x, y: cAt.y, r: Math.max(cR, 14 / scale) });
       }
       level.el.appendChild(canvas);
       drawnZoom = level.zoom;
       drawnEl = level.el;
       cover = { x: minX, y: minY, w: w, h: h };
-      canvas.setAttribute("data-cr-drawn", heats.length || punched || dots.length || clusters.length ? "1" : "0");
+      canvas.setAttribute("data-cr-drawn", street || heats.length || punched || dots.length || clusters.length ? "1" : "0");
       canvas.__crRebuilds = (canvas.__crRebuilds || 0) + 1;
       canvas.__crLastRebuildMs = (typeof performance !== "undefined" ? performance.now() : 0) - t0;
       canvas.__crWidth = canvas.width;

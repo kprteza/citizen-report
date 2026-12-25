@@ -15,13 +15,16 @@ import { JAPAN_NATIONAL } from "../../regions/catalog";
 import { buildHeatPolygonParts } from "./heatMapPolygons";
 import { heatCellFillColor, heatOverlayOpacity } from "./heatFillStyle";
 import { heatCrossfadeWeights } from "./heatCrossfade";
-import { clusterDotRadius, clusterMarkers } from "../../domain/mapClustering";
+import {
+  clusterDotRadius,
+  clusterMarkers,
+  PIN_DOT_FILL_OPACITY,
+  PIN_DOT_RADIUS,
+  PIN_DOT_SELECTED_RADIUS,
+} from "../../domain/mapClustering";
 import {
   clampMapRegion,
-  japanLandMaskLeafletRings,
   mapRegionsEqual,
-  OUTSIDE_MASK_COLOR,
-  OUTSIDE_MASK_FILL_OPACITY,
   sanitizeMapRegion,
 } from "./japanMapLimits";
 import {
@@ -31,7 +34,9 @@ import {
   japanFrameBounds,
   LEAFLET_PINCH_CSS,
   STREET_TILE_ATTRIBUTION,
+  STREET_TILE_MAX_ZOOM,
   STREET_TILE_URL,
+  USER_DOT_RADIUS,
   municipalityPrefecturesNeeded,
   streetTilesEnabled,
 } from "../../../../packages/map/src/index";
@@ -589,12 +594,6 @@ export default function ReportMap({
     : geometryLodForHeatLayer(heatDisplayLayer);
   // Leaflet re-simplifies paths when smoothFactor > 0, so coasts jump on every zoom frame.
   const pathSmoothFactor = 0;
-  const landMask = useMemo(() => {
-    if (!showStreetTiles) return null;
-    return japanLandMaskLeafletRings().map((ring) =>
-      ring.map((point) => [point.latitude, point.longitude] as [number, number]),
-    );
-  }, [showStreetTiles]);
 
   const heatPolygonParts = useMemo(
     () => buildHeatPolygonParts(heatCells, landAndHeatLod),
@@ -644,6 +643,7 @@ export default function ReportMap({
           center={[displayView.latitude, displayView.longitude]}
           zoom={zoom}
           minZoom={2}
+          maxZoom={STREET_TILE_MAX_ZOOM}
           zoomSnap={0}
           bounceAtZoomLimits={false}
           zoomDelta={1}
@@ -665,19 +665,10 @@ export default function ReportMap({
           }}
         >
           {showStreetTiles ? (
-            <TileLayer url={STREET_TILE_URL} attribution={STREET_TILE_ATTRIBUTION} maxZoom={19} />
-          ) : null}
-          {landMask ? (
-            <Polygon
-              positions={landMask}
-              pathOptions={{
-                color: "transparent",
-                fillColor: OUTSIDE_MASK_COLOR,
-                fillOpacity: OUTSIDE_MASK_FILL_OPACITY,
-                fillRule: "evenodd",
-                weight: 0,
-              }}
-              interactive={false}
+            <TileLayer
+              url={STREET_TILE_URL}
+              attribution={STREET_TILE_ATTRIBUTION}
+              maxZoom={STREET_TILE_MAX_ZOOM}
             />
           ) : null}
           <MapDebugBind />
@@ -692,17 +683,17 @@ export default function ReportMap({
           {userLocation ? (
             <CircleMarker
               center={[userLocation.latitude, userLocation.longitude]}
-              radius={8}
+              radius={USER_DOT_RADIUS}
               pathOptions={{
                 color: "#ffffff",
-                weight: 3,
+                weight: 1.5,
                 fillColor: "#0ea5e9",
                 fillOpacity: 1,
               }}
               interactive={false}
             />
           ) : null}
-          {heatFillWeights.outgoing > 0.02 &&
+          {!showPins && heatFillWeights.outgoing > 0.02 &&
             outgoingHeatPolygonParts.flatMap((entry) => {
               const isLit = entry.cell.count > 0;
               const stroke = heatPolygonStroke(entry.cell, view, isLit, heatCrossfade!.fromLayer);
@@ -729,12 +720,11 @@ export default function ReportMap({
                 />
               ));
             })}
-          {heatPolygonParts.flatMap((entry) => {
+          {!showPins && heatPolygonParts.flatMap((entry) => {
               const isLit = entry.cell.count > 0;
               const stroke = heatPolygonStroke(entry.cell, view, isLit, heatDisplayLayer);
               const fill = heatCellFillColor(entry.cell, isLit, heatFillWeights.incoming);
-              const fillOpacity =
-                heatOverlayOpacity(entry.cell.count, heatFillWeights.incoming) * (showPins ? 0.4 : 1);
+              const fillOpacity = heatOverlayOpacity(entry.cell.count, heatFillWeights.incoming);
               return entry.rings.map((ring, ringIndex) => (
                 <Polygon
                   key={`in-${entry.cell.id}-${entry.partId}-${ringIndex}`}
@@ -787,10 +777,10 @@ export default function ReportMap({
                     radius={clusterDotRadius(item.count)}
                     pathOptions={{
                       className: "cr-cluster-dot",
-                      color: "#ffffff",
-                      weight: 1.5,
+                      stroke: false,
+                      weight: 0,
                       fillColor: item.color,
-                      fillOpacity: 0.95,
+                      fillOpacity: PIN_DOT_FILL_OPACITY,
                     }}
                     eventHandlers={
                       onSelectCluster
@@ -811,12 +801,12 @@ export default function ReportMap({
                 <CircleMarker
                   key={m.id}
                   center={[m.latitude, m.longitude]}
-                  radius={selected ? 11 : 8}
+                  radius={selected ? PIN_DOT_SELECTED_RADIUS : PIN_DOT_RADIUS}
                   pathOptions={{
-                    color: "#ffffff",
-                    weight: selected ? 3 : 1.5,
+                    stroke: false,
+                    weight: 0,
                     fillColor: m.color,
-                    fillOpacity: 0.95,
+                    fillOpacity: selected ? 0.9 : PIN_DOT_FILL_OPACITY,
                   }}
                   eventHandlers={
                     onSelectMarker

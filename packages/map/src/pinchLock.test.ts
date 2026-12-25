@@ -71,6 +71,7 @@ test("installing the pinch lock twice does not wrap the transform twice", () => 
 });
 
 test("the tile filter is not on the pane leaflet transforms", () => {
+  assert.match(LEAFLET_PINCH_CSS, /leaflet-container\.cr-streets\{background:#e8e4dc/);
   assert.match(LEAFLET_PINCH_CSS, /leaflet-tile-pane\{filter:none/);
   assert.match(LEAFLET_PINCH_CSS, /img\.leaflet-tile\{filter:none/);
   assert.match(LEAFLET_PINCH_CSS, /transition:none/);
@@ -93,6 +94,8 @@ test("the lock paints onto the tile container and does not steal the pinch", asy
   assert.match(PINCH_LOCK_BODY, /imageSmoothingEnabled = false/);
   assert.match(PINCH_LOCK_BODY, /setTransform\(1, 0, 0, 1, 0, 0\)/);
   assert.doesNotMatch(PINCH_LOCK_BODY, /fillText\(String\(n\)/);
+  assert.match(PINCH_LOCK_BODY, /cr-streets/);
+  assert.match(PINCH_LOCK_BODY, /dopt\.stroke !== false/);
 });
 
 test("the lock does not reproject Japan on every pinch or pan frame", async () => {

@@ -48,9 +48,9 @@ test("cluster fill follows density buckets and stays a small dot", () => {
   assert.ok(cluster && cluster.kind === "cluster");
   assert.equal(cluster.count, 12);
   assert.equal(cluster.color, "#06b6d4");
-  assert.equal(clusterDotRadius(1), 8);
-  assert.equal(clusterDotRadius(12), 10);
-  assert.ok(clusterDotRadius(200) <= 12);
+  assert.equal(clusterDotRadius(2), 5);
+  assert.equal(clusterDotRadius(12), 6);
+  assert.ok(clusterDotRadius(200) <= 6);
 });
 
 test("cluster count matches merged members", () => {

@@ -1,6 +1,6 @@
 /**
  * Heat sits on dark charcoal land. Fills are nearly opaque because street
- * tiles stay off at every zoom — the vector land is the map.
+ * tiles stay off until pin zoom — the vector land is the map until then.
  */
 export const HEAT_FILL_OPACITY = 0.9;
 export const LAND_FILL_OPACITY = 0.94;

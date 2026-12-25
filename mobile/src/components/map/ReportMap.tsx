@@ -12,7 +12,13 @@ import { useTranslation } from "react-i18next";
 import WebView, { type WebViewMessageEvent, type WebViewProps } from "react-native-webview";
 
 const NativeWebView = WebView as unknown as ComponentType<WebViewProps & { ref?: Ref<WebView> }>;
-import { clusterDotRadius, clusterMarkers } from "../../domain/mapClustering";
+import {
+  clusterDotRadius,
+  clusterMarkers,
+  PIN_DOT_FILL_OPACITY,
+  PIN_DOT_RADIUS,
+  PIN_DOT_SELECTED_RADIUS,
+} from "../../domain/mapClustering";
 import {
   loadMunicipalitiesForPrefectures,
   loadPrefectureBoundaries,
@@ -26,7 +32,6 @@ import { buildHeatPolygonParts } from "./heatMapPolygons";
 import {
   clampMapRegion,
   JAPAN_NATIONAL_VIEW,
-  japanLandMaskLeafletRings,
   japanMinZoomLevel,
   mapRegionsEqual,
   OUTSIDE_MASK_COLOR,
@@ -45,7 +50,9 @@ import {
   LEAFLET_PINCH_CSS,
   PINCH_LOCK_BODY,
   STREET_TILE_ATTRIBUTION,
+  STREET_TILE_MAX_ZOOM,
   STREET_TILE_URL,
+  USER_DOT_RADIUS,
   municipalityPrefecturesNeeded,
   streetTilesEnabled,
 } from "../../../../packages/map/src/index";
@@ -159,7 +166,7 @@ ${LEAFLET_CSS}
     center: [${JAPAN_NATIONAL_VIEW.latitude}, ${JAPAN_NATIONAL_VIEW.longitude}],
     zoom: ${zoomForDelta(JAPAN_NATIONAL_VIEW.longitudeDelta)},
     minZoom: ${japanMinZoomLevel()},
-    maxZoom: 17,
+    maxZoom: ${STREET_TILE_MAX_ZOOM},
     zoomSnap: 0,
     zoomDelta: 1,
     zoomControl: false,
@@ -353,11 +360,11 @@ ${LEAFLET_CSS}
             var cm = L.circleMarker([c.lat, c.lng], {
               renderer: renderer,
               className: "cr-cluster-dot",
-              radius: c.radius || 10,
-              color: "#ffffff",
-              weight: 1.5,
+              radius: c.radius || 5,
+              stroke: false,
+              weight: 0,
               fillColor: c.color,
-              fillOpacity: 0.95
+              fillOpacity: ${PIN_DOT_FILL_OPACITY}
             }).addTo(overlayGroup);
             cm.on("click", function(e) {
               L.DomEvent.stopPropagation(e);
@@ -372,11 +379,11 @@ ${LEAFLET_CSS}
           (function(pin) {
             var cm = L.circleMarker([pin.lat, pin.lng], {
               renderer: renderer,
-              radius: pin.selected ? 12 : 9,
-              color: "#ffffff",
-              weight: pin.selected ? 3 : 1.5,
+              radius: pin.selected ? ${PIN_DOT_SELECTED_RADIUS} : ${PIN_DOT_RADIUS},
+              stroke: false,
+              weight: 0,
               fillColor: pin.color,
-              fillOpacity: 0.95
+              fillOpacity: pin.selected ? 0.9 : ${PIN_DOT_FILL_OPACITY}
             }).addTo(overlayGroup);
             cm.on("click", function(e) {
               L.DomEvent.stopPropagation(e);
@@ -421,7 +428,7 @@ ${LEAFLET_CSS}
     setStreetTiles: function(on) {
       if (on && !streetLayer) {
         streetLayer = L.tileLayer(${JSON.stringify(STREET_TILE_URL)}, {
-          maxZoom: 19,
+          maxZoom: ${STREET_TILE_MAX_ZOOM},
           opacity: 1,
           attribution: ${JSON.stringify(STREET_TILE_ATTRIBUTION)}
         });
@@ -438,18 +445,9 @@ ${LEAFLET_CSS}
       if (typeof lat !== "number" || typeof lng !== "number") return;
       L.circleMarker([lat, lng], {
         renderer: renderer,
-        radius: 16,
-        color: "transparent",
-        weight: 0,
-        fillColor: "#38bdf8",
-        fillOpacity: 0.28,
-        interactive: false
-      }).addTo(userGroup);
-      L.circleMarker([lat, lng], {
-        renderer: renderer,
-        radius: 7,
+        radius: ${USER_DOT_RADIUS},
         color: "#ffffff",
-        weight: 3,
+        weight: 1.5,
         fillColor: "#0ea5e9",
         fillOpacity: 1,
         interactive: false
@@ -576,41 +574,7 @@ export default function ReportMap({
   }, [markers]);
 
   const overlayPayload = useMemo(() => {
-    const parts = buildHeatPolygonParts(heatCells, geometryLod);
-    const heatPolys = parts.map((entry) => {
-      const isLit = entry.cell.count > 0;
-      const stroke = heatPolygonStroke(entry.cell, safeView, isLit, heatDisplayLayer);
-      const fill = heatCellFillColor(entry.cell, isLit, 1);
-      return {
-        cellId: entry.cell.id,
-        strokeColor: stroke.color,
-        strokeWidth: stroke.width,
-        fillColor: fill,
-        fillOpacity: heatOverlayOpacity(entry.cell.count, showPins ? 0.4 : 1),
-        rings: bridgeRings(entry.rings, bridgeEpsilon(heatDisplayLayer)),
-      };
-    });
-    const badges = showHeatLabels
-      ? heatCells
-          .filter((c) => c.layer === "macro" && c.count > 0)
-          .map((cell) => {
-            const coord = macroLabelCoordinate(cell.id);
-            return coord
-              ? {
-                  cellId: cell.id,
-                  count: cell.count,
-                  color: cell.color,
-                  lat: coord.latitude,
-                  lng: coord.longitude,
-                }
-              : null;
-          })
-          .filter((x): x is NonNullable<typeof x> => x !== null)
-      : [];
-    if (!showPins) {
-      return { showPins: false, heatPolys, badges, clusters: [], pins: [], smoothFactor: 0 };
-    }
-
+    if (showPins) {
     const items = clusterMarkers(markers, safeView);
     const clusters: {
       count: number;
@@ -647,7 +611,41 @@ export default function ReportMap({
         });
       }
     }
-    return { showPins: true, heatPolys, badges: [], clusters, pins };
+    return { showPins: true, heatPolys: [], badges: [], clusters, pins };
+    }
+
+    const parts = buildHeatPolygonParts(heatCells, geometryLod);
+    const heatPolys = parts.map((entry) => {
+      const isLit = entry.cell.count > 0;
+      const stroke = heatPolygonStroke(entry.cell, safeView, isLit, heatDisplayLayer);
+      const fill = heatCellFillColor(entry.cell, isLit, 1);
+      return {
+        cellId: entry.cell.id,
+        strokeColor: stroke.color,
+        strokeWidth: stroke.width,
+        fillColor: fill,
+        fillOpacity: heatOverlayOpacity(entry.cell.count, 1),
+        rings: bridgeRings(entry.rings, bridgeEpsilon(heatDisplayLayer)),
+      };
+    });
+    const badges = showHeatLabels
+      ? heatCells
+          .filter((c) => c.layer === "macro" && c.count > 0)
+          .map((cell) => {
+            const coord = macroLabelCoordinate(cell.id);
+            return coord
+              ? {
+                  cellId: cell.id,
+                  count: cell.count,
+                  color: cell.color,
+                  lat: coord.latitude,
+                  lng: coord.longitude,
+                }
+              : null;
+          })
+          .filter((x): x is NonNullable<typeof x> => x !== null)
+      : [];
+    return { showPins: false, heatPolys, badges, clusters: [], pins: [], smoothFactor: 0 };
   }, [
     showPins,
     heatCells,
@@ -665,12 +663,7 @@ export default function ReportMap({
   }, []);
 
   const showStreetTiles = streetTilesEnabled(heatDisplayLayer);
-  const landMask = useMemo(() => {
-    if (!showStreetTiles) return null;
-    return japanLandMaskLeafletRings().map((ring) =>
-      ring.map((point) => [point.latitude, point.longitude] as [number, number]),
-    );
-  }, [showStreetTiles]);
+  const landMask = null;
 
   useEffect(() => {
     if (!ready) return;

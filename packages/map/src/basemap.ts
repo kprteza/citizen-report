@@ -1,19 +1,35 @@
 /**
- * Street tiles stay off at every zoom, including pins. National through pin
- * frames are dark sea plus Japan heat polygons, so the map never waits on a
- * tile server and has no raster seams.
+ * Street tiles load only in the pin/dot tier. National, region, prefecture,
+ * and municipality frames stay dark sea plus Japan heat polygons — no raster
+ * wait and no tile seams on first paint.
  *
- * Esri's dark gray canvas is already dark and small. World_Street_Map was a
- * labelled street sheet that had to be inverted, and each tile was ~20 KB at
- * the national zoom.
+ * GSI pale is the official Japan street sheet (roads, stations, neighborhoods)
+ * and needs no API key. CARTO Voyager now watermarks without a key.
  */
 export const STREET_TILE_URL =
-  "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}";
-export const STREET_TILE_ATTRIBUTION = "Tiles © Esri";
+  "https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png";
+export const STREET_TILE_ATTRIBUTION =
+  '<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>';
+export const STREET_TILE_MAX_ZOOM = 18;
 
-/** Street tiles stay off at every zoom — pin dots sit on the vector land. */
+/** Individual report dots: ~8px across, no stroke. */
+export const PIN_DOT_RADIUS = 4;
+export const PIN_DOT_SELECTED_RADIUS = 5;
+/** Converged dots stay in the same language, only slightly larger. */
+export const PIN_CLUSTER_RADIUS_MIN = 5;
+export const PIN_CLUSTER_RADIUS_MAX = 6;
+/** Translucent so street labels stay readable underneath. */
+export const PIN_DOT_FILL_OPACITY = 0.72;
+/** Invisible hit radius in CSS pixels (~28px across). */
+export const PIN_DOT_HIT_RADIUS = 14;
+export const USER_DOT_RADIUS = 5;
+
 export function streetTilesEnabled(
-  _layer: "macro" | "prefecture" | "municipality" | "pins",
+  layer: "macro" | "prefecture" | "municipality" | "pins",
 ): boolean {
-  return false;
+  return layer === "pins";
+}
+
+export function clusterDotRadius(count: number): number {
+  return count <= 6 ? PIN_CLUSTER_RADIUS_MIN : PIN_CLUSTER_RADIUS_MAX;
 }

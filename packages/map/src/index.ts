@@ -56,7 +56,20 @@ export {
 export { areaLabelsForView, areaName, countsByAreaId } from "./areaLabels";
 export type { AreaLabel } from "./areaLabels";
 export type { MapRegionView } from "./mapView";
-export { STREET_TILE_ATTRIBUTION, STREET_TILE_URL, streetTilesEnabled } from "./basemap";
+export {
+  PIN_CLUSTER_RADIUS_MAX,
+  PIN_CLUSTER_RADIUS_MIN,
+  PIN_DOT_FILL_OPACITY,
+  PIN_DOT_HIT_RADIUS,
+  PIN_DOT_RADIUS,
+  PIN_DOT_SELECTED_RADIUS,
+  STREET_TILE_ATTRIBUTION,
+  STREET_TILE_MAX_ZOOM,
+  STREET_TILE_URL,
+  USER_DOT_RADIUS,
+  clusterDotRadius,
+  streetTilesEnabled,
+} from "./basemap";
 export {
   DARK_TILE_IMAGE_FILTER,
   LEAFLET_PINCH_CSS,

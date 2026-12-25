@@ -32,7 +32,7 @@ export const WEB_MAP_BACKGROUND = "#0f172a";
 export const WEB_JAPAN_LAND_FILL = "#1e293b";
 
 /**
- * Street tiles, only at municipality / pin zoom. The national frame is the
+ * Street tiles, only at pin zoom. The national frame is the
  * local dark sea and Japan polygons — no raster wait, no "JAPAN" label.
  */
 export {

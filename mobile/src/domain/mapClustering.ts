@@ -1,6 +1,13 @@
 import { countToColor } from "./mapDensity";
 import type { MapMarker, MapRegionView } from "../components/map/types";
 
+export {
+  clusterDotRadius,
+  PIN_DOT_FILL_OPACITY,
+  PIN_DOT_RADIUS,
+  PIN_DOT_SELECTED_RADIUS,
+} from "../../../packages/map/src/basemap";
+
 export interface MarkerCluster {
   kind: "cluster";
   id: string;
@@ -47,15 +54,6 @@ function expansionViewFor(members: MapMarker[]): MapRegionView {
 
 function clusterColor(count: number): string {
   return countToColor(count);
-}
-
-/** Same language as a single pin: 8–12px, never a numbered bubble. */
-export function clusterDotRadius(count: number): number {
-  if (count <= 2) return 8;
-  if (count <= 6) return 9;
-  if (count <= 15) return 10;
-  if (count <= 40) return 11;
-  return 12;
 }
 
 /**
