@@ -188,6 +188,9 @@ export {
   OPENFREEMAP_TILEJSON_URL,
   OPENFREEMAP_TILES_URL,
   MAPLIBRE_CDN_URL,
+  HEAT_GEOJSON_BUFFER,
+  HEAT_GEOJSON_MAXZOOM,
+  HEAT_GEOJSON_TOLERANCE,
   STREET_LAND_COLOR,
   STREET_PARK_COLOR,
   STREET_WATER_COLOR,
@@ -224,8 +227,8 @@ export {
 } from "./japanLandCompact";
 export { reportDotsFromMarkers } from "./municipalityDots";
 export {
+  HEAT_MESH_COORD_DECIMALS,
   HEAT_MESH_MAX_BYTES,
-  HEAT_MESH_RING_POINTS,
   heatCountApplyPlan,
   heatCountStateMap,
   heatCountsAreReady,

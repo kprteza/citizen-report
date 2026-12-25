@@ -7,10 +7,14 @@ import {
   heatCountsAreReady,
   heatLayerMeshGeoJSON,
 } from "./heatMesh";
+import type { GeoJsonFC } from "./maplibreGeo";
 import { loadAllMunicipalityBoundaries, loadPrefectureBoundaries } from "./regions/boundaries";
 import { MACRO_REGIONS } from "./regions/macroRegions";
 import {
+  buildCitizenMapStyle,
   evaluateHeatCountFill,
+  HEAT_GEOJSON_MAXZOOM,
+  HEAT_GEOJSON_TOLERANCE,
   heatCountFillExpression,
   MAP_LAND_COLOR,
   MAPLIBRE_SOURCE_IDS,
@@ -32,6 +36,56 @@ test("nationwide municipality mesh uploads once under the idle GeoJSON budget", 
   assert.ok(ome);
   assert.equal(ome?.id, "132055");
   assert.equal(ome?.properties.layer, "municipality");
+});
+
+function ringPointCount(feat: GeoJsonFC["features"][number]): number {
+  const geom = feat.geometry;
+  if (geom.type !== "MultiPolygon") return 0;
+  const polys = geom.coordinates as [number, number][][][];
+  let max = 0;
+  for (const poly of polys) {
+    for (const ring of poly) max = Math.max(max, ring.length);
+  }
+  return max;
+}
+
+test("rendered heat rings keep full Geoshape N03 vertices, not a 24-point stride", () => {
+  const muni = heatLayerMeshGeoJSON("municipality");
+  const pref = heatLayerMeshGeoJSON("prefecture");
+  const macro = heatLayerMeshGeoJSON("macro");
+  const ome = muni.features.find((f) => f.properties.code === "132055");
+  assert.ok(ome);
+  assert.ok(ringPointCount(ome!) > 80, `Ōme ring ${ringPointCount(ome!)}`);
+  const shizuoka = pref.features.find((f) => f.properties.code === "shizuoka");
+  assert.ok(shizuoka);
+  assert.ok(ringPointCount(shizuoka!) > 400, `Shizuoka ring ${ringPointCount(shizuoka!)}`);
+  const kanto = macro.features.find((f) => f.properties.code === "kanto");
+  assert.ok(kanto);
+  assert.ok(ringPointCount(kanto!) > 400, `Kanto ring ${ringPointCount(kanto!)}`);
+  let ringsOver24 = 0;
+  for (const feat of muni.features) {
+    if (ringPointCount(feat) > 24) ringsOver24 += 1;
+  }
+  assert.ok(ringsOver24 > 500, `smooth munis ${ringsOver24}`);
+});
+
+test("heat GeoJSON sources disable MapLibre default Douglas-Peucker tolerance", () => {
+  const style = buildCitizenMapStyle();
+  const sources = style.sources as Record<
+    string,
+    { tolerance?: number; maxzoom?: number; promoteId?: string }
+  >;
+  for (const id of [
+    MAPLIBRE_SOURCE_IDS.heat,
+    MAPLIBRE_SOURCE_IDS.heatMacro,
+    MAPLIBRE_SOURCE_IDS.heatPrefecture,
+  ]) {
+    assert.equal(sources[id]?.tolerance, HEAT_GEOJSON_TOLERANCE);
+    assert.equal(sources[id]?.tolerance, 0);
+    assert.equal(sources[id]?.maxzoom, HEAT_GEOJSON_MAXZOOM);
+    assert.equal(sources[id]?.maxzoom, 18);
+    assert.equal(sources[id]?.promoteId, "code");
+  }
 });
 
 test("heat counts are a tiny feature-state map, not a new GeoJSON", () => {

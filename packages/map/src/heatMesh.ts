@@ -11,27 +11,29 @@ import {
 import { macroFillRings } from "./regions/boundaries/prefectureDisplay";
 import type { CompactRing, MapCoordinate } from "./regions/boundaries/types";
 
-/** Coast detail for the static GPU mesh — ~100 m, far under a Binder inject. */
-export const HEAT_MESH_RING_POINTS = 24;
-export const HEAT_MESH_MAX_BYTES = 1_800_000;
+/**
+ * Rendered MapLibre mesh keeps every TopoJSON / Geoshape N03 vertex.
+ * Hit-test `EVALUATE_SHEET_SRC` still strides rings in `liveTierStandalone`.
+ */
+export const HEAT_MESH_COORD_DECIMALS = 5;
+export const HEAT_MESH_MAX_BYTES = 12_000_000;
+
+const COORD_FACTOR = 10 ** HEAT_MESH_COORD_DECIMALS;
 
 function roundCoord(n: number): number {
-  return Math.round(n * 1e3) / 1e3;
+  return Math.round(n * COORD_FACTOR) / COORD_FACTOR;
 }
 
-function strideRing(ring: CompactRing | MapCoordinate[], maxPts: number): [number, number][] {
-  const len = ring.length;
+function ringToLngLat(ring: CompactRing | MapCoordinate[]): [number, number][] {
   const sampled: [number, number][] = [];
-  const at = (i: number): [number, number] => {
+  for (let i = 0; i < ring.length; i++) {
     const pt = ring[i]!;
-    if (Array.isArray(pt)) return [roundCoord(pt[1]), roundCoord(pt[0])];
-    return [roundCoord(pt.longitude), roundCoord(pt.latitude)];
-  };
-  if (len <= maxPts) {
-    for (let i = 0; i < len; i++) sampled.push(at(i));
-  } else {
-    const step = len / maxPts;
-    for (let i = 0; i < maxPts; i++) sampled.push(at(Math.min(len - 1, Math.floor(i * step))));
+    const lngLat: [number, number] = Array.isArray(pt)
+      ? [roundCoord(pt[1]), roundCoord(pt[0])]
+      : [roundCoord(pt.longitude), roundCoord(pt.latitude)];
+    const prev = sampled[sampled.length - 1];
+    if (prev && prev[0] === lngLat[0] && prev[1] === lngLat[1]) continue;
+    sampled.push(lngLat);
   }
   if (!sampled.length) return sampled;
   const first = sampled[0]!;
@@ -43,7 +45,8 @@ function strideRing(ring: CompactRing | MapCoordinate[], maxPts: number): [numbe
 function ringsToMultiPolygon(rings: Array<CompactRing | MapCoordinate[]>): GeoJsonFC["features"][number]["geometry"] | null {
   const coords = rings
     .filter((ring) => ring.length >= 3)
-    .map((ring) => [strideRing(ring, HEAT_MESH_RING_POINTS)]);
+    .map((ring) => [ringToLngLat(ring)])
+    .filter((poly) => poly[0]!.length >= 4);
   if (!coords.length) return null;
   return { type: "MultiPolygon", coordinates: coords };
 }

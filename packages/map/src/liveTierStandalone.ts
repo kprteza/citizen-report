@@ -39,7 +39,7 @@ export interface LiveTierPayload {
   prefsReady: boolean;
 }
 
-/** Mainland ring only — island chains must not explode the WebView inject. */
+/** Hit-test payload only — rendered heat GeoJSON keeps every N03 vertex. */
 const RING_POINTS = 32;
 const MAX_PREF_RINGS = 1;
 const MAX_MACRO_RINGS = 6;

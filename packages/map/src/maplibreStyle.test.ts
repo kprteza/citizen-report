@@ -8,6 +8,8 @@ import {
   japanLngLatMaxBoundsForSize,
   MAP_LAND_COLOR,
   MAP_SEA_COLOR,
+  HEAT_GEOJSON_MAXZOOM,
+  HEAT_GEOJSON_TOLERANCE,
   MAPLIBRE_LAYER_IDS,
   MAPLIBRE_SOURCE_IDS,
   minZoomForSize,
@@ -57,10 +59,16 @@ test("region and prefecture heat live in their own GeoJSON sources", () => {
   assert.equal(macro?.paint?.["fill-opacity"], 1);
   assert.equal(pref?.paint?.["fill-opacity"], 0);
   assert.equal(muni?.paint?.["fill-opacity"], 0);
-  const sourcesFull = style.sources as Record<string, { promoteId?: string }>;
+  const sourcesFull = style.sources as Record<
+    string,
+    { promoteId?: string; tolerance?: number; maxzoom?: number }
+  >;
   assert.equal(sourcesFull[MAPLIBRE_SOURCE_IDS.heat]?.promoteId, "code");
   assert.equal(sourcesFull[MAPLIBRE_SOURCE_IDS.heatMacro]?.promoteId, "code");
   assert.equal(sourcesFull[MAPLIBRE_SOURCE_IDS.heatPrefecture]?.promoteId, "code");
+  assert.equal(sourcesFull[MAPLIBRE_SOURCE_IDS.heat]?.tolerance, HEAT_GEOJSON_TOLERANCE);
+  assert.equal(sourcesFull[MAPLIBRE_SOURCE_IDS.heatMacro]?.tolerance, 0);
+  assert.equal(sourcesFull[MAPLIBRE_SOURCE_IDS.heatPrefecture]?.maxzoom, HEAT_GEOJSON_MAXZOOM);
   assert.equal(MAPLIBRE_SOURCE_IDS.heat, "cr-heat-municipality");
   assert.equal(JSON.stringify(macro?.paint?.["fill-color"]).includes("feature-state"), true);
 });

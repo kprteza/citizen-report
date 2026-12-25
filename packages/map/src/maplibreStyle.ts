@@ -80,6 +80,34 @@ export { STREET_CROSSFADE_MS, JAPAN_MIN_FILL };
 
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 
+/**
+ * MapLibre GeoJSON default `tolerance` is 0.375 (geojson-vt tile units).
+ * That Douglas-Peucker pass draws chords across bays at region zoom.
+ * `maxzoom` 18 keeps municipality tiles at native precision instead of
+ * overzooming a coarse z10/z12 mesh.
+ */
+export const HEAT_GEOJSON_TOLERANCE = 0;
+export const HEAT_GEOJSON_MAXZOOM = 18;
+export const HEAT_GEOJSON_BUFFER = 128;
+
+function heatGeoJsonSource(): {
+  type: "geojson";
+  data: GeoJSON.FeatureCollection;
+  promoteId: "code";
+  tolerance: number;
+  buffer: number;
+  maxzoom: number;
+} {
+  return {
+    type: "geojson",
+    data: EMPTY,
+    promoteId: "code",
+    tolerance: HEAT_GEOJSON_TOLERANCE,
+    buffer: HEAT_GEOJSON_BUFFER,
+    maxzoom: HEAT_GEOJSON_MAXZOOM,
+  };
+}
+
 export const MAPLIBRE_SOURCE_IDS = {
   openmaptiles: "openmaptiles",
   japanLand: "cr-japan-land",
@@ -235,9 +263,9 @@ export function buildCitizenMapStyle(): Record<string, unknown> {
         attribution: "",
       },
       [MAPLIBRE_SOURCE_IDS.japanLand]: { type: "geojson", data: EMPTY },
-      [MAPLIBRE_SOURCE_IDS.heat]: { type: "geojson", data: EMPTY, promoteId: "code" },
-      [MAPLIBRE_SOURCE_IDS.heatMacro]: { type: "geojson", data: EMPTY, promoteId: "code" },
-      [MAPLIBRE_SOURCE_IDS.heatPrefecture]: { type: "geojson", data: EMPTY, promoteId: "code" },
+      [MAPLIBRE_SOURCE_IDS.heat]: heatGeoJsonSource(),
+      [MAPLIBRE_SOURCE_IDS.heatMacro]: heatGeoJsonSource(),
+      [MAPLIBRE_SOURCE_IDS.heatPrefecture]: heatGeoJsonSource(),
       [MAPLIBRE_SOURCE_IDS.labels]: { type: "geojson", data: EMPTY },
       [MAPLIBRE_SOURCE_IDS.dots]: {
         type: "geojson",
