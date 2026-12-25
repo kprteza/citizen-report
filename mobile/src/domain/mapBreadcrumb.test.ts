@@ -1,6 +1,6 @@
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
-import { hasPannedFromScope, mapBreadcrumbParts } from "./mapBreadcrumb";
+import { hasPannedFromScope, mapBreadcrumbParts, pinDetailLocationLabel } from "./mapBreadcrumb";
 import {
   loadMunicipalitiesForPrefectures,
   loadPrefectureBoundaries,
@@ -25,6 +25,13 @@ test("mapBreadcrumbParts adapts to zoom tier in English and Japanese", () => {
 
   assert.deepEqual(mapBreadcrumbParts(OME_VIEW, "macro", "ja"), ["日本"]);
   assert.deepEqual(mapBreadcrumbParts(OME_VIEW, "pins", "ja"), ["東京都", "青梅市"]);
+});
+
+test("pinDetailLocationLabel names the municipality under a pin", () => {
+  const ome = { latitude: OME_VIEW.latitude, longitude: OME_VIEW.longitude };
+  assert.equal(pinDetailLocationLabel(ome, "en"), "Ōme, Tōkyō");
+  assert.equal(pinDetailLocationLabel(ome, "ja"), "青梅市、東京都");
+  assert.equal(pinDetailLocationLabel({ latitude: 0, longitude: 0 }, "en"), "");
 });
 
 test("hasPannedFromScope detects significant pan or zoom drift", () => {

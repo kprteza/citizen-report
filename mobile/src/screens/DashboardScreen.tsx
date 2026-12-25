@@ -46,7 +46,7 @@ import {
 } from "../domain/mapDensity";
 import { areaName } from "../components/map/areaLabels";
 import { bboxContains, bboxOfView, paddedBboxOfView, type Bbox } from "../domain/mapViewportCache";
-import { hasPannedFromScope } from "../domain/mapBreadcrumb";
+import { hasPannedFromScope, pinDetailLocationLabel } from "../domain/mapBreadcrumb";
 import { ReportDetailSheet } from "../components/map/ReportDetailSheet";
 import { MAP_ZOOM_BUTTON_DELTA } from "../components/map/types";
 import { isCoordinateInJapan, viewForUserLocation } from "../components/map/japanMapLimits";
@@ -134,6 +134,7 @@ function formatObservedTime(iso: string | undefined, locale: string): string {
   if (Number.isNaN(d.getTime())) return "";
   try {
     return d.toLocaleString(locale === "ja" ? "ja-JP" : "en-US", {
+      year: "numeric",
       month: "short",
       day: "numeric",
       hour: "2-digit",
@@ -265,6 +266,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
 
   const handleSelectCluster = useCallback(
     (expansionView: MapRegionView) => {
+      setSelectedMarker(null);
       flyToView(expansionView);
     },
     [flyToView],
@@ -308,6 +310,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     (active: boolean) => {
       mapPinchingRef.current = active;
       heatGestureHandlerRef.current(active);
+      if (active) setSelectedMarker(null);
       if (!active && heatTierTimer.current) {
         clearTimeout(heatTierTimer.current);
         heatTierTimer.current = null;
@@ -828,7 +831,6 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
           style={[
             styles.fabStack,
             (showFloatingBottomCard || showMarkerSheet || pickedCell) && styles.fabStackRaised,
-            showMarkerSheet && styles.fabStackSheet,
             { opacity: chromeOpacity },
           ]}
         >
@@ -872,11 +874,14 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
           <ReportDetailSheet
             title={issueTypeLabel(issueTypeDef(selectedMarker.issueType, defs), locale)}
             when={formatObservedTime(selectedMarker.observedAt, locale)}
+            location={
+              pinDetailLocationLabel(selectedMarker, locale) ||
+              t("dashboard.coordinates", {
+                lat: selectedMarker.latitude.toFixed(5),
+                lng: selectedMarker.longitude.toFixed(5),
+              })
+            }
             note={selectedMarker.note}
-            coordinateLabel={t("dashboard.coordinates", {
-              lat: selectedMarker.latitude.toFixed(5),
-              lng: selectedMarker.longitude.toFixed(5),
-            })}
             color={selectedMarker.color}
             icon={selectedMarker.icon}
             closeLabel={t("common.close")}
@@ -1095,9 +1100,6 @@ function createStyles(
     },
     fabStackRaised: {
       bottom: 92,
-    },
-    fabStackSheet: {
-      bottom: 210,
     },
     recenterBtn: {
       width: 44,

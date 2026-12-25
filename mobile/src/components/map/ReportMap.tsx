@@ -263,7 +263,8 @@ ${LEAFLET_CSS}
   applyJapanFill();
   map.on("resize", applyJapanFill);
 
-  map.on("click", function() {
+  map.on("click", function(ev) {
+    if (ev && ev._crPinHit) return;
     post({ type: "clearMarker" });
   });
 

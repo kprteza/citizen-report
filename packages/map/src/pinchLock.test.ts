@@ -96,6 +96,7 @@ test("the lock paints onto the tile container and does not steal the pinch", asy
   assert.doesNotMatch(PINCH_LOCK_BODY, /fillText\(String\(n\)/);
   assert.match(PINCH_LOCK_BODY, /cr-streets/);
   assert.match(PINCH_LOCK_BODY, /dopt\.stroke !== false/);
+  assert.match(PINCH_LOCK_BODY, /_crPinHit/);
 });
 
 test("the lock does not reproject Japan on every pinch or pan frame", async () => {

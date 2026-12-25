@@ -180,7 +180,10 @@ function FocusController({ focusTarget }: { focusTarget?: MapFocusTarget | null 
 
 function MapClickClear({ onClear }: { onClear?: () => void }) {
   useMapEvents({
-    click: () => onClear?.(),
+    click: (event) => {
+      if ((event as { _crPinHit?: boolean })._crPinHit) return;
+      onClear?.();
+    },
   });
   return null;
 }

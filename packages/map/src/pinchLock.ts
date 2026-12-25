@@ -359,8 +359,9 @@ export const PINCH_LOCK_BODY = `
         var dx = at.x - pin.x;
         var dy = at.y - pin.y;
         if (dx * dx + dy * dy <= pin.r * pin.r) {
+          ev._crPinHit = true;
           if (ev.originalEvent) L.DomEvent.stopPropagation(ev.originalEvent);
-          pin.layer.fire("click", { originalEvent: ev.originalEvent, latlng: ev.latlng });
+          pin.layer.fire("click", { originalEvent: ev.originalEvent, latlng: ev.latlng, _crPinHit: true });
           return;
         }
       }
@@ -384,8 +385,9 @@ export const PINCH_LOCK_BODY = `
         }
         if (ctx.isPointInPath(px, py)) {
           ctx.restore();
+          ev._crPinHit = true;
           if (ev.originalEvent) L.DomEvent.stopPropagation(ev.originalEvent);
-          entry.layer.fire("click", { originalEvent: ev.originalEvent, latlng: ev.latlng });
+          entry.layer.fire("click", { originalEvent: ev.originalEvent, latlng: ev.latlng, _crPinHit: true });
           return;
         }
       }
