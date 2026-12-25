@@ -16,6 +16,7 @@ import { buildHeatPolygonParts } from "./heatMapPolygons";
 import { heatCellFillColor, heatOverlayOpacity } from "./heatFillStyle";
 import { heatCrossfadeWeights } from "./heatCrossfade";
 import {
+  CLUSTER_DOT_COLOR,
   clusterDotRadius,
   clusterMarkers,
   leafletZoomFromView,
@@ -181,6 +182,10 @@ function ensureStreetHeatPanes(map: L.Map) {
     const heat = map.createPane("cr-heat");
     heat.style.zIndex = "350";
     heat.style.pointerEvents = "none";
+  }
+  if (!map.getPane("cr-street")) {
+    const street = map.createPane("cr-street");
+    street.style.zIndex = "250";
   }
 }
 
@@ -963,7 +968,7 @@ export default function ReportMap({
                       className: "cr-cluster-dot",
                       stroke: false,
                       weight: 0,
-                      fillColor: item.color,
+                      fillColor: CLUSTER_DOT_COLOR,
                       fillOpacity: PIN_DOT_FILL_OPACITY,
                     }}
                     eventHandlers={

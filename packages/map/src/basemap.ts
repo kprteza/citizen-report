@@ -43,8 +43,8 @@ export const STREET_TILE_UPDATE_INTERVAL = 50;
 export const STREET_TILE_DETECT_RETINA = true;
 /** Extra Image() ring on top of keepBuffer. 0 = Leaflet loads the viewport. */
 export const STREET_TILE_WARM_EXTRA = 0;
-/** Municipality canvas ↔ street raster. Instant Japan reset skips this. */
-export const STREET_CROSSFADE_MS = 300;
+/** Municipality canvas ↔ street raster, whole-pane fade (not per tile). Instant Japan reset skips this. */
+export const STREET_CROSSFADE_MS = 240;
 export const STREET_CROSSFADE_CSS = `opacity ${STREET_CROSSFADE_MS}ms ease`;
 
 /** Individual dots when the pin tier first opens. */
@@ -60,6 +60,8 @@ export const PIN_CLUSTER_RADIUS_MIN = 6.5;
 export const PIN_CLUSTER_RADIUS_MAX = 9.5;
 /** Translucent so street labels stay readable underneath. */
 export const PIN_DOT_FILL_OPACITY = 0.72;
+/** Converged group dots — greyish-purple, not the heatmap ramp. */
+export const CLUSTER_DOT_COLOR = "#7f759c";
 /** Invisible hit radius in CSS pixels (~28px across). */
 export const PIN_DOT_HIT_RADIUS = 14;
 export const USER_DOT_RADIUS = 5;
@@ -67,6 +69,7 @@ export const USER_DOT_RADIUS = 5;
 export const STREET_TILE_LEAFLET_OPTIONS = {
   attribution: STREET_TILE_ATTRIBUTION,
   className: STREET_TILE_CLASS,
+  pane: "cr-street",
   maxNativeZoom: STREET_TILE_MAX_NATIVE_ZOOM,
   maxZoom: STREET_TILE_MAX_ZOOM,
   keepBuffer: STREET_TILE_KEEP_BUFFER,

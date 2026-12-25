@@ -6,6 +6,7 @@ import {
   PIN_DOT_HIT_RADIUS,
   PIN_DOT_RADIUS,
   PIN_DOT_RADIUS_MAX,
+  CLUSTER_DOT_COLOR,
   STREET_CROSSFADE_CSS,
   STREET_CROSSFADE_MS,
   STREET_TILE_DETECT_RETINA,
@@ -14,6 +15,7 @@ import {
   STREET_TILE_UPDATE_WHEN_ZOOMING,
   STREET_TILE_URL,
   STREET_TILE_CLASS,
+  STREET_TILE_LEAFLET_OPTIONS,
   DARK_TILE_URL,
   DARK_TILE_CLASS,
   streetTileUrlFor,
@@ -35,8 +37,10 @@ test("street tiles are ESRI World Street CDN, not GSI clutter or CARTO watermark
   assert.equal(STREET_TILE_UPDATE_WHEN_IDLE, false);
   assert.equal(STREET_TILE_UPDATE_WHEN_ZOOMING, false);
   assert.equal(STREET_TILE_DETECT_RETINA, true);
-  assert.equal(STREET_CROSSFADE_MS, 300);
-  assert.equal(STREET_CROSSFADE_CSS, "opacity 300ms ease");
+  assert.equal(STREET_CROSSFADE_MS, 240);
+  assert.equal(STREET_CROSSFADE_CSS, "opacity 240ms ease");
+  assert.equal(STREET_TILE_LEAFLET_OPTIONS.pane, "cr-street");
+  assert.equal(CLUSTER_DOT_COLOR, "#7f759c");
 });
 
 test("street tiles load only in the pin tier", () => {

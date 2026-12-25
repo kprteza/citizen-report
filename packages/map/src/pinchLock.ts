@@ -14,20 +14,18 @@ export const LEAFLET_PINCH_CSS =
   ".leaflet-container{background:#0b1220 !important;}" +
   ".leaflet-container:not(.cr-ready){opacity:0 !important;}" +
   ".leaflet-tile-pane{filter:none !important;will-change:transform;opacity:1 !important;}" +
-  ".leaflet-tile-pane img.leaflet-tile{filter:none;transition:" +
+  ".leaflet-tile-pane img.leaflet-tile,.leaflet-cr-dark-pane img.leaflet-tile,.leaflet-cr-street-pane img.leaflet-tile{filter:none;transition:none !important;}" +
+  ".leaflet-cr-dark-pane{opacity:1;}" +
+  ".leaflet-cr-street-pane{opacity:0;transition:" +
   STREET_CROSSFADE_CSS +
   ";}" +
-  ".cr-dark-tiles img.leaflet-tile{opacity:1;}" +
-  ".leaflet-container.cr-streets .cr-dark-tiles img.leaflet-tile{opacity:0;}" +
-  ".cr-street-tiles img.leaflet-tile{opacity:0;}" +
-  ".leaflet-container.cr-streets .cr-street-tiles img.leaflet-tile{opacity:1;}" +
+  ".leaflet-container.cr-streets .leaflet-cr-street-pane{opacity:1;}" +
   "[data-cr-lock-wrap]{transition:" +
   STREET_CROSSFADE_CSS +
   ";opacity:1;}" +
   ".leaflet-container.cr-streets [data-cr-lock-wrap]{opacity:0;}" +
   ".leaflet-container.cr-streets-snap [data-cr-lock-wrap]," +
-  ".leaflet-container.cr-streets-snap .cr-dark-tiles img.leaflet-tile," +
-  ".leaflet-container.cr-streets-snap .cr-street-tiles img.leaflet-tile{transition:none !important;}" +
+  ".leaflet-container.cr-streets-snap .leaflet-cr-street-pane{transition:none !important;}" +
   "canvas[data-cr-lock]{opacity:1;}" +
   ".cr-lock-tile{background:transparent;}" +
   ".leaflet-overlay-pane svg,.leaflet-cr-heat-pane svg{visibility:hidden !important;}" +
@@ -58,6 +56,10 @@ export const PINCH_LOCK_BODY = `
     if (!map.getPane("cr-dark")) {
       var darkPane = map.createPane("cr-dark");
       darkPane.style.zIndex = "150";
+    }
+    if (!map.getPane("cr-street")) {
+      var streetPane = map.createPane("cr-street");
+      streetPane.style.zIndex = "250";
     }
     if (L.GridLayer) {
       var LockGrid = L.GridLayer.extend({

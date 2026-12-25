@@ -64,6 +64,7 @@ export type { AreaLabel } from "./areaLabels";
 export type { MapRegionView } from "./mapView";
 export { sameMapZoom } from "./mapView";
 export {
+  CLUSTER_DOT_COLOR,
   PIN_CLUSTER_RADIUS_MAX,
   PIN_CLUSTER_RADIUS_MIN,
   PIN_DOT_FILL_OPACITY,

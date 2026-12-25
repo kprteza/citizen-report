@@ -13,6 +13,7 @@ import WebView, { type WebViewMessageEvent, type WebViewProps } from "react-nati
 
 const NativeWebView = WebView as unknown as ComponentType<WebViewProps & { ref?: Ref<WebView> }>;
 import {
+  CLUSTER_DOT_COLOR,
   clusterDotRadius,
   clusterMarkers,
   leafletZoomFromView,
@@ -427,7 +428,7 @@ ${LEAFLET_CSS}
               radius: c.radius || 5,
               stroke: false,
               weight: 0,
-              fillColor: c.color,
+              fillColor: "${CLUSTER_DOT_COLOR}",
               fillOpacity: ${PIN_DOT_FILL_OPACITY}
             }).addTo(overlayGroup);
             cm.on("click", function(e) {

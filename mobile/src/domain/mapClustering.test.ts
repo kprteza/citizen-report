@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clusterDotRadius, clusterMarkers, streetViewAround } from "./mapClustering";
+import { CLUSTER_DOT_COLOR, clusterDotRadius, clusterMarkers, streetViewAround } from "./mapClustering";
 import type { MapMarker, MapRegionView } from "../components/map/types";
 
 function marker(id: string, latitude: number, longitude: number, color = "#dc2626"): MapMarker {
@@ -28,12 +28,12 @@ test("merges nearby markers into a cluster with expansionView", () => {
   assert.equal(pins.length, 1);
   if (clusters[0]?.kind === "cluster") {
     assert.equal(clusters[0].count, 2);
-    assert.equal(clusters[0].color, "#16a34a");
+    assert.equal(clusters[0].color, CLUSTER_DOT_COLOR);
     assert.ok(clusters[0].expansionView.latitudeDelta < view.latitudeDelta);
   }
 });
 
-test("cluster fill follows density buckets and stays a small dot", () => {
+test("cluster fill is greyish-purple, not a heatmap bucket", () => {
   const view: MapRegionView = {
     latitude: 35.68,
     longitude: 139.76,
@@ -47,7 +47,10 @@ test("cluster fill follows density buckets and stays a small dot", () => {
   const cluster = items.find((i) => i.kind === "cluster");
   assert.ok(cluster && cluster.kind === "cluster");
   assert.equal(cluster.count, 12);
-  assert.equal(cluster.color, "#facc15");
+  assert.equal(cluster.color, CLUSTER_DOT_COLOR);
+  assert.equal(CLUSTER_DOT_COLOR, "#7f759c");
+  assert.notEqual(cluster.color, "#facc15");
+  assert.notEqual(cluster.color, "#16a34a");
   assert.ok(clusterDotRadius(2, 13) >= 6.5);
   assert.ok(clusterDotRadius(12, 18) <= 9.5);
   assert.ok(clusterDotRadius(200, 18) <= 9.5);

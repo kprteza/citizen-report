@@ -1,7 +1,8 @@
-import { countToColor } from "./mapDensity";
 import type { MapMarker, MapRegionView } from "../components/map/types";
+import { CLUSTER_DOT_COLOR } from "../../../packages/map/src/basemap";
 
 export {
+  CLUSTER_DOT_COLOR,
   clusterDotRadius,
   leafletZoomFromView,
   PIN_DOT_FILL_OPACITY,
@@ -68,13 +69,9 @@ function expansionViewFor(members: MapMarker[]): MapRegionView {
   };
 }
 
-function clusterColor(count: number): string {
-  return countToColor(count);
-}
-
 /**
  * Lightweight screen-grid marker clustering. Nearby reports converge into one
- * density-colored dot and split back into exact pins as the camera zooms in.
+ * greyish-purple dot and split back into exact pins as the camera zooms in.
  */
 export function clusterMarkers(
   markers: MapMarker[],
@@ -115,7 +112,7 @@ export function clusterMarkers(
       latitude: latSum / members.length,
       longitude: lngSum / members.length,
       count: members.length,
-      color: clusterColor(members.length),
+      color: CLUSTER_DOT_COLOR,
       expansionView: expansionViewFor(members),
     });
   }
