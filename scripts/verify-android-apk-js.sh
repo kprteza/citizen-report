@@ -56,6 +56,10 @@ present "cr-heat-macro"
 present "cr-heat-prefecture"
 present "cr-heat-municipality"
 present "rgba(15, 23, 42, 0.58)"
+present "#a855f7"
+present "cr-dots-halo"
+present "macro-painted"
+present "heatLayerFillMeshGeoJSON"
 
 # Hermes often splits JSON number arrays, so accept any of these forms.
 DASH_N="$(count "[3.5,4.5]")"
