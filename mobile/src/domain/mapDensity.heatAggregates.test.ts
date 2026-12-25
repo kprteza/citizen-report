@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import {
   heatCellsFromAggregates,
@@ -6,13 +6,16 @@ import {
   heatQueryKey,
   resolveHeatAggregatesForLayer,
 } from "./mapDensity";
+import { loadPrefectureBoundaries } from "../regions/boundaries";
 
-test("resolveHeatAggregatesForLayer avoids macro ids when display is prefecture", () => {
+before(() => loadPrefectureBoundaries());
+
+test("resolveHeatAggregatesForLayer uses nationwide cache, not report PIP", () => {
   const view = {
-    latitude: 35.69,
-    longitude: 139.69,
-    latitudeDelta: 5,
-    longitudeDelta: 5,
+    latitude: 36.026,
+    longitude: 139.75,
+    latitudeDelta: 3.9124,
+    longitudeDelta: 2.4256,
   };
   assert.equal(heatLayerForView(view), "prefecture");
   const macroState = {
@@ -20,26 +23,29 @@ test("resolveHeatAggregatesForLayer avoids macro ids when display is prefecture"
     cells: [{ regionId: "kanto", count: 12 }],
   };
   const reports = [{ latitude: 35.69, longitude: 139.69 }];
+  const cache = new Map([["all:prefecture", [{ regionId: "tokyo", count: 4 }]]]);
   const aggregates = resolveHeatAggregatesForLayer("prefecture", macroState, {
     cacheKey: "all:prefecture",
-    cache: new Map(),
+    cache,
     reports,
     view,
   });
   const cells = heatCellsFromAggregates(aggregates, view, "prefecture");
   const tokyo = cells.find((c) => c.id === "tokyo");
-  assert.equal(tokyo?.count, 1);
-  assert.notEqual(tokyo?.count, 0);
+  assert.equal(tokyo?.count, 4);
 });
 
-test("resolveHeatAggregatesForLayer falls back when server cells are still empty", () => {
+test("resolveHeatAggregatesForLayer does not point-in-polygon on a cache miss", () => {
   const view = {
     latitude: 35.69,
     longitude: 139.69,
     latitudeDelta: 5,
     longitudeDelta: 5,
   };
-  const emptyPrefState = { layer: "prefecture" as const, cells: [] as { regionId: string; count: number }[] };
+  const emptyPrefState = {
+    layer: "prefecture" as const,
+    cells: [] as { regionId: string; count: number }[],
+  };
   const reports = [{ latitude: 35.69, longitude: 139.69 }];
   const aggregates = resolveHeatAggregatesForLayer("prefecture", emptyPrefState, {
     cacheKey: "all:prefecture",
@@ -47,7 +53,7 @@ test("resolveHeatAggregatesForLayer falls back when server cells are still empty
     reports,
     view,
   });
-  assert.ok(aggregates.some((a) => a.regionId === "tokyo" && a.count > 0));
+  assert.deepEqual(aggregates, []);
 });
 
 test("a settled empty heat response is not replaced with another query", () => {
@@ -93,8 +99,5 @@ test("heat cells from a different time range are not reused", () => {
       view,
     },
   );
-  assert.equal(
-    aggregates.find((cell) => cell.regionId === "kanto")?.count ?? 0,
-    0,
-  );
+  assert.equal(aggregates.find((cell) => cell.regionId === "kanto")?.count ?? 0, 0);
 });

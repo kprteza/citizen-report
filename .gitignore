@@ -1,3 +1,6 @@
+# High-res Geoshape rings used only to rebuild japan.topo.generated.json.
+packages/map/src/regions/boundaries/municipalities.generated.json
+packages/map/src/regions/boundaries/municipalities/
 node_modules/
 dist/
 build/
@@ -10,4 +13,7 @@ data/
 .env
 .env.local
 .env.docker
+.tmp/
 releases/android/*.apk
+mobile/scripts/workspace-bundle-inputs.generated.gradle
+packages/map/src/.gradle-workspace-input-probe.ts

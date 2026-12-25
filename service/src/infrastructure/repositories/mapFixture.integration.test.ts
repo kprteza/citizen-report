@@ -118,3 +118,46 @@ test("postgres heat counts match the fixture at several zoom, time, and layer co
     await pool.end();
   }
 });
+
+test("dummy fixture rows are tagged is_seed and clear leaves citizen reports", async (t) => {
+  if (!RUN) {
+    t.skip("set RUN_DB_TESTS=1 to check Postgres seed tagging");
+    return;
+  }
+
+  const pool = new pg.Pool({ connectionString: CONNECTION });
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await ensureSchema(client);
+    await upsertMapFixture(client, NOW);
+    const { rows: tagged } = await client.query<{ n: string }>(
+      `SELECT COUNT(*)::text AS n FROM reports WHERE is_seed = TRUE`,
+    );
+    assert.ok(Number(tagged[0]?.n) > 0, "fixture rows must be tagged is_seed");
+
+    await client.query(
+      `INSERT INTO reports
+         (id, device_id, issue_type, latitude, longitude, note, photo_key, observed_at, created_at, country, is_correlated,
+          macro_region_code, prefecture_code, municipality_lg_code, is_seed)
+       VALUES ('citizen-keep', 'phone-1', 'accident', 35.6812, 139.7671, NULL, NULL, $1, $1, 'JP', FALSE,
+               'kanto', 'tokyo', '131016', FALSE)`,
+      [NOW.toISOString()],
+    );
+
+    const removed = await clearMapFixture(client);
+    assert.ok(removed > 0, "clear must delete dummy rows");
+    const { rows: dummyLeft } = await client.query<{ n: string }>(
+      `SELECT COUNT(*)::text AS n FROM reports WHERE is_seed = TRUE`,
+    );
+    assert.equal(Number(dummyLeft[0]?.n), 0);
+    const { rows: citizen } = await client.query<{ n: string }>(
+      `SELECT COUNT(*)::text AS n FROM reports WHERE id = 'citizen-keep'`,
+    );
+    assert.equal(Number(citizen[0]?.n), 1, "citizen reports must survive seed clear");
+  } finally {
+    await client.query("ROLLBACK");
+    client.release();
+    await pool.end();
+  }
+});

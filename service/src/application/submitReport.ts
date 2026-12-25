@@ -85,7 +85,7 @@ export class SubmitReportUseCase {
         phase: processing.phase,
         matchedReportIds: processing.matchedReportIds,
       });
-    } else if (this.deps.heatCounts) {
+    } else if (this.deps.heatCounts && !this.deps.repository.maintainsHeatRollups) {
       await incrementHeatForReport(this.deps.heatCounts, report);
     }
 

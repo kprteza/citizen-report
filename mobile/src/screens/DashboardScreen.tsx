@@ -1,13 +1,5 @@
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
-  useCallback,
-  useDeferredValue,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import {
-  Animated,
   Linking,
   Platform,
   ScrollView,
@@ -19,9 +11,12 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
 import ReportMap from "../components/map/ReportMap";
+import { HeatLegend } from "../../../packages/map/src/HeatLegend";
+import { configuredMapEngine } from "../../../packages/map/src/mapEngine";
 import { useHeatOverlayTransition } from "../hooks/useHeatOverlayTransition";
 import { mapLog } from "../components/map/mapDebug";
 import type {
+  HeatBank,
   HeatCellView,
   MapFocusTarget,
   MapMarker,
@@ -30,29 +25,46 @@ import type {
 import { LayerSelector, type LayerValue } from "../components/LayerSelector";
 import { AdBanner } from "../components/AdBanner";
 import { useLocale } from "../i18n/LocaleProvider";
-import { fetchHeatMap, fetchReports, type HeatMapCell, type MapReport } from "../api/reportClient";
+import { fetchReports, type HeatMapCell, type MapReport } from "../api/reportClient";
+import {
+  getCachedNationwideHeat,
+  hydrateHeatCountCache,
+  startNationwideHeatFetch,
+} from "../domain/heatCountStore";
 import { clientConfig } from "../config";
 import { reportError } from "../errors/reportError";
 import {
+  DENSITY_BUCKETS,
   effectiveHeatLayer,
   heatAggregatesFromReports,
   heatCellsFromAggregates,
   heatLayerForView,
   heatQueryKey,
+  NATIONWIDE_HEAT_LAYERS,
   resolveHeatAggregatesForLayer,
-  nextHeatLayer,
-  nextPinMode,
+  rollupMunicipalityHeat,
+  createMapTierSession,
+  loadGeometryForView,
+  mapLayerState,
+  sameMapZoom,
   type HeatCellLayer,
   PIN_MODE_ON_MAX_SQ_KM,
   viewportAreaSqKm,
 } from "../domain/mapDensity";
+import { streetViewAround } from "../domain/mapClustering";
+import { areaName } from "../components/map/areaLabels";
 import {
   bboxContains,
+  bboxNearEdge,
+  mergePinReports,
   bboxOfView,
   paddedBboxOfView,
+  PIN_FETCH_LIMIT,
+  PIN_FETCH_PAD,
+  reportsInPaddedView,
   type Bbox,
 } from "../domain/mapViewportCache";
-import { hasPannedFromScope } from "../domain/mapBreadcrumb";
+import { hasPannedFromScope, pinDetailLocationLabel } from "../domain/mapBreadcrumb";
 import { ReportDetailSheet } from "../components/map/ReportDetailSheet";
 import { MAP_ZOOM_BUTTON_DELTA } from "../components/map/types";
 import { isCoordinateInJapan, viewForUserLocation } from "../components/map/japanMapLimits";
@@ -62,11 +74,18 @@ import { formatView } from "../components/map/mapDebug";
 import { useIssueTypes } from "../domain/IssueTypesProvider";
 import { issueTypeDef, issueTypeLabel } from "../domain/issueTypes";
 import { JAPAN_NATIONAL } from "../regions/catalog";
-import { clampMapRegion, mapRegionsEqual, sanitizeMapRegion } from "../components/map/japanMapLimits";
+import {
+  clampMapRegion,
+  JAPAN_GEO_BOUNDS,
+  mapRegionsEqual,
+  sanitizeMapRegion,
+} from "../components/map/japanMapLimits";
 import {
   fitCoordinatesForMunicipality,
   mapViewForHeatCell,
   mapViewForMunicipality,
+  subscribeMunicipalityBoundaries,
+  subscribePrefectureBoundaries,
 } from "../regions/boundaries";
 import type { SavedRegion } from "../regions/types";
 import { useTheme } from "../theme/ThemeProvider";
@@ -102,15 +121,16 @@ function scopeViewForRegion(region: SavedRegion): {
   };
 }
 
-function reportsInView(all: MapReport[], view: MapRegionView): MapReport[] {
-  const [minLng, minLat, maxLng, maxLat] = bboxOfView(view);
-  return all.filter(
-    (r) =>
-      r.latitude >= minLat &&
-      r.latitude <= maxLat &&
-      r.longitude >= minLng &&
-      r.longitude <= maxLng,
-  );
+function seedHeatCache(
+  cache: Map<string, HeatMapCell[]>,
+  issueFilter: string,
+  since: string | undefined,
+  cells: HeatMapCell[],
+): void {
+  const rolled = rollupMunicipalityHeat(cells);
+  for (const heatLayer of NATIONWIDE_HEAT_LAYERS) {
+    cache.set(heatQueryKey(issueFilter, heatLayer, since), rolled[heatLayer]);
+  }
 }
 
 function isAbortError(err: unknown): boolean {
@@ -132,6 +152,7 @@ function formatObservedTime(iso: string | undefined, locale: string): string {
   if (Number.isNaN(d.getTime())) return "";
   try {
     return d.toLocaleString(locale === "ja" ? "ja-JP" : "en-US", {
+      year: "numeric",
       month: "short",
       day: "numeric",
       hour: "2-digit",
@@ -154,8 +175,6 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
   const [focusTarget, setFocusTarget] = useState<MapFocusTarget | null>(null);
   const [selectedMarker, setSelectedMarker] = useState<MapMarker | null>(null);
   const focusSeqRef = useRef(0);
-  const chromeAnim = useRef(new Animated.Value(1)).current;
-  const chromeRestoreTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [scopeReports, setScopeReports] = useState<MapReport[]>([]);
   const [pinReports, setPinReports] = useState<MapReport[]>([]);
   const [loading, setLoading] = useState(true);
@@ -167,12 +186,13 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
   const [locationNote, setLocationNote] = useState<string | null>(null);
   const { permission: locationPermission, coordinate, refresh: refreshLocation } = useLocation();
 
+  const [muniTick, setMuniTick] = useState(0);
   const scopeView = useMemo(() => {
     if (scope === "national") return { view: JAPAN_NATIONAL as MapRegionView };
     const region = regions.find((r) => r.id === scope);
     if (!region) return { view: JAPAN_NATIONAL as MapRegionView };
     return scopeViewForRegion(region);
-  }, [scope, regions]);
+  }, [scope, regions, muniTick]);
 
   /** Camera recenters only when scope/region *data* changes — not when the regions array reloads. */
   const scopeCameraKey = useMemo(() => {
@@ -184,19 +204,34 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
   }, [scope, regions]);
 
   const [mapView, setMapView] = useState<MapRegionView>(scopeView.view);
+  const mapViewRef = useRef(mapView);
+  /** Camera whose zoom last ran `mapLayerState`. Pans do not retier. */
+  const lastTierViewRef = useRef<MapRegionView | null>(scopeView.view);
   const [pinMode, setPinMode] = useState(false);
-  const [heatLayer, setHeatLayer] = useState<HeatCellLayer>(() =>
-    heatLayerForView(scopeView.view),
-  );
+  const pinModeRef = useRef(pinMode);
+  const [heatLayer, setHeatLayer] = useState<HeatCellLayer>(() => heatLayerForView(scopeView.view));
+  const heatLayerRef = useRef(heatLayer);
+  const tierSessionRef = useRef(createMapTierSession());
+  const heatCacheRef = useRef(new Map<string, HeatMapCell[]>());
+  if (heatCacheRef.current.size === 0) {
+    const cachedMuni = getCachedNationwideHeat("all");
+    if (cachedMuni) seedHeatCache(heatCacheRef.current, "all", undefined, cachedMuni);
+  }
   const [heatState, setHeatState] = useState<{
     layer: HeatCellLayer;
     cells: HeatMapCell[];
     key?: string;
     ready?: boolean;
-  }>(() => ({ layer: heatLayerForView(scopeView.view), cells: [], ready: false }));
-
-  /** Nationwide cache keyed by issue filter, tier, and time cutoff. */
-  const heatCacheRef = useRef<Map<string, HeatMapCell[]>>(new Map());
+  }>(() => {
+    const display = heatLayerForView(scopeView.view);
+    const key = heatQueryKey("all", display, undefined);
+    const cached = heatCacheRef.current.get(key);
+    return cached
+      ? { layer: display, cells: cached, key, ready: true }
+      : { layer: display, cells: [], ready: false };
+  });
+  const [heatFillReveal, setHeatFillReveal] = useState(() => (heatState.ready ? 1 : 0));
+  const heatReadyRef = useRef(heatState.ready === true);
   /** Last fetched padded bbox for municipality heat & street pins to skip redundant fetches on small pans. */
   const muniCacheRef = useRef<{
     filter: LayerValue;
@@ -205,22 +240,38 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     cells: HeatMapCell[];
   } | null>(null);
   const pinCacheRef = useRef<{ filter: LayerValue; since: string; bbox: Bbox } | null>(null);
+  const pinInflightRef = useRef<{
+    filter: LayerValue;
+    since: string;
+    bbox: Bbox;
+  } | null>(null);
+  const pinFetchSeqRef = useRef(0);
 
   const displayHeatLayer = useMemo(
     () => effectiveHeatLayer(heatLayer, mapView),
     [heatLayer, mapView],
   );
+  const displayHeatLayerRef = useRef(displayHeatLayer);
+  displayHeatLayerRef.current = displayHeatLayer;
 
   const heatTierTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastScopeCameraKey = useRef<string | null>(null);
+  const loadedScopeKeyRef = useRef<string | null>(null);
+  const [pickedCell, setPickedCell] = useState<HeatCellView | null>(null);
 
   useEffect(() => {
     if (scopeCameraKey.startsWith("pending:")) return;
     if (lastScopeCameraKey.current === scopeCameraKey) return;
     lastScopeCameraKey.current = scopeCameraKey;
-    setPinMode(false);
+    mapViewRef.current = scopeView.view;
+    lastTierViewRef.current = scopeView.view;
+    const sheet = mapLayerState(scopeView.view);
+    pinModeRef.current = sheet.street;
+    heatLayerRef.current = sheet.heat;
+    setPinMode(sheet.street);
     setSelectedMarker(null);
-    setHeatLayer(heatLayerForView(scopeView.view));
+    setPickedCell(null);
+    setHeatLayer(sheet.heat);
     focusSeqRef.current += 1;
     setFocusTarget({
       view: scopeView.view,
@@ -239,6 +290,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
 
   const handleSelectCell = useCallback(
     (cell: HeatCellView) => {
+      setPickedCell(cell);
       const next = mapViewForHeatCell(cell);
       if (!next) return;
       flyToView(next);
@@ -253,14 +305,33 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
 
   const handleSelectCluster = useCallback(
     (expansionView: MapRegionView) => {
-      flyToView(expansionView);
+      setSelectedMarker(null);
+      setPickedCell(null);
+      flyToView(streetViewAround(expansionView.latitude, expansionView.longitude));
     },
     [flyToView],
   );
 
   const handleRecenter = useCallback(() => {
-    flyToView(scopeView.view);
-  }, [flyToView, scopeView.view]);
+    const sheet = mapLayerState(scopeView.view);
+    const nextView = sanitizeMapRegion(clampMapRegion(scopeView.view));
+    pinModeRef.current = sheet.street;
+    heatLayerRef.current = sheet.heat;
+    lastTierViewRef.current = nextView;
+    mapViewRef.current = nextView;
+    setPinMode(sheet.street);
+    setHeatLayer(sheet.heat);
+    setMapView(nextView);
+    setSelectedMarker(null);
+    setPickedCell(null);
+    focusSeqRef.current += 1;
+    setFocusTarget({
+      view: nextView,
+      key: focusSeqRef.current,
+      fitCoordinates: scopeView.fitCoordinates,
+      instant: true,
+    });
+  }, [scopeView]);
 
   const handleZoom = useCallback((direction: 1 | -1) => {
     zoomSeq.current += 1;
@@ -296,70 +367,43 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     (active: boolean) => {
       mapPinchingRef.current = active;
       heatGestureHandlerRef.current(active);
-      if (!active) {
-        if (heatTierTimer.current) clearTimeout(heatTierTimer.current);
+      if (active) setSelectedMarker(null);
+      if (!active && heatTierTimer.current) {
+        clearTimeout(heatTierTimer.current);
         heatTierTimer.current = null;
-        setHeatLayer(nextHeatLayer(heatLayerRef.current, mapViewRef.current));
-        setPinMode((prev) => nextPinMode(prev, mapViewRef.current));
       }
-      if (chromeRestoreTimer.current) {
-        clearTimeout(chromeRestoreTimer.current);
-        chromeRestoreTimer.current = null;
-      }
-      if (active) {
-        Animated.timing(chromeAnim, {
-          toValue: 0,
-          duration: 140,
-          useNativeDriver: true,
-        }).start();
-      } else {
-        chromeRestoreTimer.current = setTimeout(() => {
-          Animated.timing(chromeAnim, {
-            toValue: 1,
-            duration: 220,
-            useNativeDriver: true,
-          }).start();
-        }, 260);
-      }
-    },
-    [chromeAnim],
-  );
-
-  useEffect(
-    () => () => {
-      if (chromeRestoreTimer.current) clearTimeout(chromeRestoreTimer.current);
     },
     [],
   );
 
   const handleMapViewChange = useCallback((next: MapRegionView) => {
     const clamped = sanitizeMapRegion(clampMapRegion(next));
-    setMapView((prev) => (mapRegionsEqual(prev, clamped) ? prev : clamped));
+    // Gesture-end runs in the same turn as this report. The ref has to move
+    // now, or the tier check still sees the camera from before the pinch.
+    mapViewRef.current = clamped;
+    const loading = loadGeometryForView(clamped);
     if (mapPinchingRef.current) return;
-    if (heatTierTimer.current) clearTimeout(heatTierTimer.current);
-    heatTierTimer.current = setTimeout(() => {
-      heatTierTimer.current = null;
-      setPinMode((prev) => {
-        const nextMode = nextPinMode(prev, clamped);
-        if (nextMode !== prev) {
-          mapLog("pin mode toggle", {
-            pinMode: nextMode,
-            areaSqKm: viewportAreaSqKm(clamped).toFixed(1),
-          });
-        }
-        return nextMode;
-      });
-      setHeatLayer((prev) => {
-        const nextLayer = nextHeatLayer(prev, clamped);
-        if (nextLayer !== prev) {
-          mapLog("heat layer toggle", {
-            heatLayer: nextLayer,
-            areaSqKm: viewportAreaSqKm(clamped).toFixed(0),
-          });
-        }
-        return nextLayer;
-      });
-    }, 420);
+    setMapView((prev) => (mapRegionsEqual(prev, clamped) ? prev : clamped));
+    const lastTier = lastTierViewRef.current;
+    if (lastTier && sameMapZoom(lastTier, clamped)) return;
+    lastTierViewRef.current = clamped;
+    const token = tierSessionRef.current.begin();
+    const immediate = mapLayerState(clamped);
+    heatLayerRef.current = immediate.heat;
+    pinModeRef.current = immediate.street;
+    setHeatLayer(immediate.heat);
+    setPinMode(immediate.street);
+    if (immediate.street) setPickedCell(null);
+    void loading.then(() => {
+      if (!tierSessionRef.current.isCurrent(token)) return;
+      const zoomView = lastTierViewRef.current ?? mapViewRef.current;
+      const settled = mapLayerState(zoomView);
+      heatLayerRef.current = settled.heat;
+      pinModeRef.current = settled.street;
+      setHeatLayer(settled.heat);
+      setPinMode(settled.street);
+      if (settled.street) setPickedCell(null);
+    });
   }, []);
 
   const loadSeq = useRef(0);
@@ -370,11 +414,20 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     try {
       const data = await fetchReports(clientConfig(deviceId ?? "dashboard"), {
         issueType: layer === "all" ? undefined : layer,
-        bbox: bboxOfView(scopeView.view),
-        limit: 2000,
+        bbox:
+          scope === "national"
+            ? [
+                JAPAN_GEO_BOUNDS.minLng,
+                JAPAN_GEO_BOUNDS.minLat,
+                JAPAN_GEO_BOUNDS.maxLng,
+                JAPAN_GEO_BOUNDS.maxLat,
+              ]
+            : bboxOfView(scopeView.view),
+        limit: PIN_FETCH_LIMIT,
         observedSince,
       });
       if (seq !== loadSeq.current) return;
+      loadedScopeKeyRef.current = `${layer}:${observedSince ?? "all"}`;
       setScopeReports(data);
       mapLog("scope reports loaded", { count: data.length, scope, layer, timeRange });
     } catch (err) {
@@ -399,136 +452,138 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
   }, [layer]);
 
   useEffect(() => {
-    heatCacheRef.current.clear();
     muniCacheRef.current = null;
     pinCacheRef.current = null;
   }, [timeRange]);
 
   useEffect(() => {
-    if (pinMode) return;
+    if (!heatState.ready) {
+      heatReadyRef.current = false;
+      setHeatFillReveal(0);
+      return;
+    }
+    if (heatReadyRef.current) {
+      setHeatFillReveal(1);
+      return;
+    }
+    heatReadyRef.current = true;
+    let raf = 0;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const t = Math.max(0, Math.min(1, (now - start) / 280));
+      setHeatFillReveal(t);
+      if (t < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [heatState.ready, heatState.key]);
 
-    const issueType = layer === "all" ? undefined : layer;
-    const isNationwideTier = displayHeatLayer === "macro" || displayHeatLayer === "prefecture";
-    const sinceKey = observedSince ?? "all";
-    const cacheKey = heatQueryKey(layer, displayHeatLayer, observedSince);
+  useEffect(() => {
+    const applyDisplay = (): boolean => {
+      const heatLayer = displayHeatLayerRef.current;
+      const key = heatQueryKey(layer, heatLayer, observedSince);
+      const cached = heatCacheRef.current.get(key);
+      if (!cached) return false;
+      setHeatState((prev) =>
+        prev.key === key && prev.layer === heatLayer && prev.cells === cached && prev.ready
+          ? prev
+          : { layer: heatLayer, cells: cached, key, ready: true },
+      );
+      return true;
+    };
 
-    if (isNationwideTier) {
-      const cached = heatCacheRef.current.get(cacheKey);
-      if (cached) {
-        setHeatState((prev) =>
-          prev.key === cacheKey && prev.cells === cached
-            ? prev
-            : { layer: displayHeatLayer, cells: cached, key: cacheKey, ready: true },
-        );
-        return;
-      }
+    const fromMemory = getCachedNationwideHeat(layer, observedSince);
+    if (fromMemory) {
+      seedHeatCache(heatCacheRef.current, layer, observedSince, fromMemory);
+      applyDisplay();
     } else {
-      const currentBbox = bboxOfView(mapView);
-      const muniCached = muniCacheRef.current;
-      if (
-        muniCached &&
-        muniCached.filter === layer &&
-        muniCached.since === sinceKey &&
-        bboxContains(muniCached.bbox, currentBbox)
-      ) {
-        setHeatState((prev) =>
-          prev.key === cacheKey && prev.cells === muniCached.cells
-            ? prev
-            : { layer: "municipality", cells: muniCached.cells, key: cacheKey, ready: true },
-        );
-        return;
-      }
+      setHeatState({
+        layer: displayHeatLayerRef.current,
+        cells: [],
+        ready: false,
+      });
     }
 
-    const controller = new AbortController();
     let cancelled = false;
-    const debounceMs = isNationwideTier ? 0 : 180;
-    const fetchBbox = isNationwideTier ? undefined : paddedBboxOfView(mapView, 1.5);
-    const filteredReports =
-      layer === "all"
-        ? scopeReports
-        : scopeReports.filter((r) => r.issueType === layer);
-
-    const timer = setTimeout(() => {
-      void (async () => {
-        try {
-          const cells = await fetchHeatMap(
-            clientConfig(deviceId ?? "dashboard"),
-            {
-              layer: displayHeatLayer,
-              issueType,
-              bbox: fetchBbox,
-              since: observedSince,
-            },
-            fetch,
-            controller.signal,
+    const started = performance.now();
+    const fetchPromise = startNationwideHeatFetch(layer, observedSince);
+    void fetchPromise.catch(() => {
+      /* handled below */
+    });
+    void (async () => {
+      await hydrateHeatCountCache();
+      if (cancelled) return;
+      const afterDisk = getCachedNationwideHeat(layer, observedSince);
+      if (afterDisk) {
+        seedHeatCache(heatCacheRef.current, layer, observedSince, afterDisk);
+        applyDisplay();
+      }
+      try {
+        const cells = await fetchPromise;
+        if (cancelled) return;
+        seedHeatCache(heatCacheRef.current, layer, observedSince, cells);
+        applyDisplay();
+        mapLog("heat rollup loaded", {
+          layer: "municipality",
+          cells: cells.length,
+          filter: layer,
+          ms: +(performance.now() - started).toFixed(1),
+        });
+      } catch (err) {
+        if (cancelled || isAbortError(err)) return;
+        const status = err instanceof Error && /\(404\)/.test(err.message) ? 404 : 0;
+        if (status === 404) {
+          const heatLayer = displayHeatLayerRef.current;
+          const fallback = heatAggregatesFromReports(
+            layer === "all" ? scopeReports : scopeReports.filter((r) => r.issueType === layer),
+            mapViewRef.current,
+            heatLayer,
           );
-          if (cancelled) return;
-          if (isNationwideTier) {
-            heatCacheRef.current.set(cacheKey, cells);
-          } else if (fetchBbox) {
-            muniCacheRef.current = { filter: layer, since: sinceKey, bbox: fetchBbox, cells };
-          }
-          setHeatState({ layer: displayHeatLayer, cells, key: cacheKey, ready: true });
-          mapLog("heat map loaded", {
-            layer: displayHeatLayer,
-            cells: cells.length,
-            filter: layer,
+          setHeatState({
+            layer: heatLayer,
+            cells: fallback,
+            key: heatQueryKey(layer, heatLayer, observedSince),
+            ready: true,
           });
-
-          // Warm prefecture cache quietly when starting on macro for instant zoom-in.
-          const prefKey = heatQueryKey(layer, "prefecture", observedSince);
-          if (displayHeatLayer === "macro" && !heatCacheRef.current.has(prefKey)) {
-            void fetchHeatMap(
-              clientConfig(deviceId ?? "dashboard"),
-              { layer: "prefecture", issueType, since: observedSince },
-              fetch,
-              controller.signal,
-            )
-              .then((prefCells) => {
-                if (!cancelled) heatCacheRef.current.set(prefKey, prefCells);
-              })
-              .catch(() => {});
-          }
-        } catch (err) {
-          if (cancelled || isAbortError(err)) return;
-          const status = err instanceof Error && /\(404\)/.test(err.message) ? 404 : 0;
-          if (status === 404) {
-            const fallback = heatAggregatesFromReports(
-              filteredReports,
-              mapView,
-              displayHeatLayer,
-            );
-            setHeatState({ layer: displayHeatLayer, cells: fallback, key: cacheKey, ready: true });
-            mapLog("heat map fallback (client)", {
-              layer: displayHeatLayer,
-              cells: fallback.length,
-            });
-            return;
-          }
-          reportError(err, {
-            area: "dashboard",
-            action: "fetchHeatMap",
-            extra: { scope, layer },
-          });
+          mapLog("heat map fallback (client)", { layer: heatLayer, cells: fallback.length });
+          return;
         }
-      })();
-    }, debounceMs);
+        reportError(err, {
+          area: "dashboard",
+          action: "fetchHeatMap",
+          extra: { scope, layer },
+        });
+      }
+    })();
 
     return () => {
       cancelled = true;
-      clearTimeout(timer);
-      controller.abort();
     };
-  }, [deviceId, displayHeatLayer, layer, mapView, observedSince, pinMode, scope, scopeReports]);
+  }, [layer, observedSince]);
 
   useEffect(() => {
-    if (!pinMode) {
+    const key = heatQueryKey(layer, displayHeatLayer, observedSince);
+    const cached = heatCacheRef.current.get(key);
+    if (!cached) return;
+    setHeatState((prev) =>
+      prev.key === key && prev.layer === displayHeatLayer && prev.cells === cached && prev.ready
+        ? prev
+        : { layer: displayHeatLayer, cells: cached, key, ready: true },
+    );
+  }, [displayHeatLayer, layer, observedSince]);
+
+  /** Overlay markers: same as `mapLayerState(view).overlayMarkers`. Pans do not recompute the sheet. */
+  const overlayDots = pinMode || displayHeatLayer === "municipality";
+
+  useEffect(() => {
+    if (!overlayDots) {
+      pinFetchSeqRef.current += 1;
+      pinInflightRef.current = null;
       setPinReports([]);
-      setSelectedMarker(null);
       pinCacheRef.current = null;
       return;
     }
+    if (pinMode) setPickedCell(null);
 
     const currentBbox = bboxOfView(mapView);
     const cached = pinCacheRef.current;
@@ -537,55 +592,68 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
       cached &&
       cached.filter === layer &&
       cached.since === sinceKey &&
-      bboxContains(cached.bbox, currentBbox)
+      bboxContains(cached.bbox, currentBbox) &&
+      !bboxNearEdge(cached.bbox, currentBbox)
     ) {
       return;
     }
 
-    const controller = new AbortController();
-    let cancelled = false;
-    const fetchBbox = paddedBboxOfView(mapView, 1.6);
+    const inflight = pinInflightRef.current;
+    if (
+      inflight &&
+      inflight.filter === layer &&
+      inflight.since === sinceKey &&
+      bboxContains(inflight.bbox, currentBbox)
+    ) {
+      return;
+    }
 
-    const timer = setTimeout(() => {
-      void (async () => {
-        try {
-          const data = await fetchReports(
-            clientConfig(deviceId ?? "dashboard"),
-            {
-              issueType: layer === "all" ? undefined : layer,
-              bbox: fetchBbox,
-              limit: 500,
-              observedSince,
-            },
-            fetch,
-            controller.signal,
-          );
-          if (cancelled) return;
-          pinCacheRef.current = { filter: layer, since: sinceKey, bbox: fetchBbox };
-          setPinReports(data);
-          mapLog("pin reports loaded", { count: data.length });
-        } catch (err) {
-          if (cancelled || isAbortError(err)) return;
-          reportError(err, {
-            area: "dashboard",
-            action: "fetchPinReports",
-            extra: { scope, layer },
-          });
-          setPinReports([]);
-        }
-      })();
-    }, 180);
+    const seq = ++pinFetchSeqRef.current;
+    const fetchBbox = paddedBboxOfView(mapView, PIN_FETCH_PAD);
+    const sameFilter = Boolean(cached && cached.filter === layer && cached.since === sinceKey);
+    pinInflightRef.current = { filter: layer, since: sinceKey, bbox: fetchBbox };
+
+    const timer = setTimeout(
+      () => {
+        void (async () => {
+          try {
+            const data = await fetchReports(
+              clientConfig(deviceId ?? "dashboard"),
+              {
+                issueType: layer === "all" ? undefined : layer,
+                bbox: fetchBbox,
+                limit: PIN_FETCH_LIMIT,
+                observedSince,
+              },
+              fetch,
+            );
+            if (seq !== pinFetchSeqRef.current) return;
+            pinCacheRef.current = { filter: layer, since: sinceKey, bbox: fetchBbox };
+            setPinReports((prev) => (sameFilter ? mergePinReports(prev, data) : data));
+            mapLog("pin reports loaded", { count: data.length });
+          } catch (err) {
+            if (seq !== pinFetchSeqRef.current || isAbortError(err)) return;
+            reportError(err, {
+              area: "dashboard",
+              action: "fetchPinReports",
+              extra: { scope, layer },
+            });
+          } finally {
+            if (pinInflightRef.current?.bbox === fetchBbox) pinInflightRef.current = null;
+          }
+        })();
+      },
+      cached ? 50 : 0,
+    );
 
     return () => {
-      cancelled = true;
       clearTimeout(timer);
-      controller.abort();
     };
-  }, [deviceId, layer, mapView, observedSince, pinMode, scope]);
+  }, [deviceId, displayHeatLayer, layer, mapView, observedSince, overlayDots, pinMode, scope]);
 
-  const showPins = pinMode;
+  const showPins = overlayDots;
   const visibleReports = useMemo(
-    () => (showPins ? reportsInView(pinReports, mapView) : []),
+    () => (showPins ? reportsInPaddedView(pinReports, mapView) : []),
     [showPins, pinReports, mapView],
   );
 
@@ -608,34 +676,117 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
   );
 
   const heatCellsImmediate = useMemo((): HeatCellView[] => {
-    if (showPins) return [];
     const filteredReports =
-      layer === "all"
-        ? scopeReports
-        : scopeReports.filter((r) => r.issueType === layer);
+      layer === "all" ? scopeReports : scopeReports.filter((r) => r.issueType === layer);
+    const scopeStamp = `${layer}:${observedSince ?? "all"}`;
+    const reportsForHeat = loadedScopeKeyRef.current === scopeStamp ? filteredReports : [];
     const cacheKey = heatQueryKey(layer, displayHeatLayer, observedSince);
+    const t0 = performance.now();
+    const countsLoaded = Boolean(
+      heatState.ready && (heatState.key === cacheKey || heatCacheRef.current.has(cacheKey)),
+    );
     const aggregates = resolveHeatAggregatesForLayer(displayHeatLayer, heatState, {
       cacheKey,
       cache: heatCacheRef.current,
-      reports: filteredReports,
+      reports: reportsForHeat,
       view: mapView,
     });
-    return heatCellsFromAggregates(aggregates, mapView, displayHeatLayer);
-  }, [heatState, mapView, observedSince, showPins, displayHeatLayer, layer, scopeReports]);
+    const cells = heatCellsFromAggregates(aggregates, mapView, displayHeatLayer, countsLoaded);
+    const ms = performance.now() - t0;
+    if (ms >= 8) {
+      mapLog("heat cells", { layer: displayHeatLayer, cells: cells.length, ms: +ms.toFixed(1) });
+    }
+    return cells;
+  }, [heatState, mapView, observedSince, displayHeatLayer, layer, scopeReports, muniTick]);
+
+  const heatBank = useMemo((): HeatBank => {
+    const filteredReports =
+      layer === "all" ? scopeReports : scopeReports.filter((r) => r.issueType === layer);
+    const scopeStamp = `${layer}:${observedSince ?? "all"}`;
+    const reportsForHeat = loadedScopeKeyRef.current === scopeStamp ? filteredReports : [];
+    const make = (heatLayer: HeatCellLayer): HeatCellView[] => {
+      const cacheKey = heatQueryKey(layer, heatLayer, observedSince);
+      const countsLoaded = Boolean(
+        heatCacheRef.current.has(cacheKey) ||
+          (heatState.ready && heatState.layer === heatLayer && heatState.key === cacheKey),
+      );
+      const aggregates = resolveHeatAggregatesForLayer(heatLayer, heatState, {
+        cacheKey,
+        cache: heatCacheRef.current,
+        reports: reportsForHeat,
+        view: JAPAN_NATIONAL,
+      });
+      return heatCellsFromAggregates(aggregates, JAPAN_NATIONAL, heatLayer, countsLoaded);
+    };
+    return {
+      macro: make("macro"),
+      prefecture: make("prefecture"),
+      municipality: make("municipality"),
+    };
+  }, [heatState, observedSince, layer, scopeReports, muniTick, heatCellsImmediate]);
 
   const heatOverlay = useHeatOverlayTransition(displayHeatLayer, heatCellsImmediate);
   heatGestureHandlerRef.current = heatOverlay.onMapGestureChange;
-  const mapViewRef = useRef(mapView);
-  mapViewRef.current = mapView;
-  const heatLayerRef = useRef(heatLayer);
-  heatLayerRef.current = heatLayer;
+
+  useEffect(() => {
+    const onGeo = () => {
+      setMuniTick((n) => n + 1);
+      if (mapPinchingRef.current) return;
+      const zoomView = lastTierViewRef.current ?? mapViewRef.current;
+      const settled = mapLayerState(zoomView);
+      heatLayerRef.current = settled.heat;
+      pinModeRef.current = settled.street;
+      setHeatLayer(settled.heat);
+      setPinMode(settled.street);
+      if (settled.street) setPickedCell(null);
+    };
+    const unsubMuni = subscribeMunicipalityBoundaries(onGeo);
+    const unsubPref = subscribePrefectureBoundaries(onGeo);
+    return () => {
+      unsubMuni();
+      unsubPref();
+    };
+  }, []);
+
+  useEffect(() => {
+    void loadGeometryForView(mapView);
+  }, [mapView]);
 
   /** Deferred camera only — heat has its own pinch freeze / tier mute. */
   const mapOverlayView = useDeferredValue(mapView);
   const mapShowPins = useDeferredValue(showPins);
 
-  const showHeatLabels = true;
-  const heatMode = showPins ? "pins" : heatOverlay.overlayLayer;
+  /** Count badges stay off. Area titles are always drawn by the map for the active tier. */
+  const showHeatLabels = false;
+  const [touchUi, setTouchUi] = useState(Platform.OS !== "web");
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof window === "undefined") return;
+    const media = window.matchMedia("(pointer: coarse)");
+    const apply = () =>
+      setTouchUi(media.matches || (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0));
+    apply();
+    media.addEventListener("change", apply);
+    return () => media.removeEventListener("change", apply);
+  }, []);
+  const frozenHeatRef = useRef<{ layer: typeof heatOverlay.overlayLayer; cells: HeatCellView[] }>({
+    layer: heatOverlay.overlayLayer,
+    cells: heatOverlay.overlayCells,
+  });
+  if (!pinMode && heatOverlay.overlayCells.length > 0) {
+    frozenHeatRef.current = {
+      layer: heatOverlay.overlayLayer,
+      cells: heatOverlay.overlayCells,
+    };
+  }
+  const mapHeatCells =
+    pinMode && frozenHeatRef.current.cells.length > 0
+      ? frozenHeatRef.current.cells
+      : heatOverlay.overlayCells;
+  const mapHeatTier =
+    pinMode && frozenHeatRef.current.cells.length > 0
+      ? frozenHeatRef.current.layer
+      : heatOverlay.overlayLayer;
+  const heatMode = pinMode ? "pins" : heatOverlay.overlayLayer;
 
   useEffect(() => {
     const area = viewportAreaSqKm(mapView);
@@ -681,25 +832,19 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     [mapView, scopeView.view],
   );
 
-  const chromeOpacity = chromeAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0.24, 1],
-  });
-  const topChromeTranslateY = chromeAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [-5, 0],
-  });
-
   const litHeatCells = heatOverlay.overlayCells.filter((c) => c.count > 0).length;
   const showMarkerSheet = Boolean(selectedMarker);
   const showFloatingBottomCard = Boolean(
     !showMarkerSheet &&
-      (error ||
-        locationNote ||
-        (!loading && scopeReports.length === 0 && litHeatCells === 0 && !showPins)),
+    (error ||
+      locationNote ||
+      (!loading &&
+        heatState.ready &&
+        scopeReports.length === 0 &&
+        litHeatCells === 0 &&
+        !showPins)),
   );
-  const userLocation =
-    coordinate && isCoordinateInJapan(coordinate) ? coordinate : null;
+  const userLocation = coordinate && isCoordinateInJapan(coordinate) ? coordinate : null;
 
   return (
     <View style={styles.root}>
@@ -711,13 +856,29 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
           fitCoordinates={scopeView.fitCoordinates}
           focusTarget={focusTarget}
           markers={markers}
-          heatCells={heatOverlay.overlayCells}
-          heatTier={heatOverlay.overlayLayer}
+          heatCells={mapHeatCells}
+          heatBank={heatBank}
+          heatFillReveal={heatFillReveal}
+          heatTier={mapHeatTier}
           heatCrossfade={heatOverlay.crossfade}
           showPins={mapShowPins}
+          showStreetTiles={pinMode}
           showHeatLabels={showHeatLabels}
           selectedMarkerId={selectedMarker?.id ?? null}
-          onSelectMarker={setSelectedMarker}
+          onSelectMarker={(marker) => {
+            if (!marker) {
+              setSelectedMarker(null);
+              return;
+            }
+            if (!pinMode) {
+              setSelectedMarker(null);
+              setPickedCell(null);
+              flyToView(streetViewAround(marker.latitude, marker.longitude));
+              return;
+            }
+            setSelectedMarker(marker);
+            setPickedCell(null);
+          }}
           onSelectCell={handleSelectCell}
           onSelectCluster={handleSelectCluster}
           onGestureStateChange={handleGestureStateChange}
@@ -725,18 +886,11 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
           onViewChange={handleMapViewChange}
           zoomCommand={zoomCommand}
           userLocation={userLocation}
+          locale={locale}
+          engine={configuredMapEngine() ?? undefined}
         />
 
-        <Animated.View
-          pointerEvents="box-none"
-          style={[
-            styles.floatingTop,
-            {
-              opacity: chromeOpacity,
-              transform: [{ translateY: topChromeTranslateY }],
-            },
-          ]}
-        >
+        <View pointerEvents="box-none" collapsable={false} style={styles.floatingTop}>
           <View style={styles.topRow} pointerEvents="box-none">
             <TouchableOpacity
               style={styles.filterPill}
@@ -769,29 +923,6 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
             style={styles.scopeRow}
             contentContainerStyle={styles.scopeRowContent}
           >
-            <ScopeTab
-              label={t("dashboard.national")}
-              active={scope === "national"}
-              onPress={() => setScope("national")}
-              styles={styles}
-            />
-            {regions.map((r) => (
-              <ScopeTab
-                key={r.id}
-                label={savedRegionLabel(r, locale)}
-                active={scope === r.id}
-                onPress={() => setScope(r.id)}
-                styles={styles}
-              />
-            ))}
-          </ScrollView>
-
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.scopeRow}
-            contentContainerStyle={styles.scopeRowContent}
-          >
             {TIME_RANGES.map((range) => (
               <ScopeTab
                 key={range}
@@ -802,31 +933,34 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
               />
             ))}
           </ScrollView>
-        </Animated.View>
+        </View>
 
-        <Animated.View
+        <View
           pointerEvents="box-none"
+          collapsable={false}
           style={[
             styles.fabStack,
-            (showFloatingBottomCard || showMarkerSheet) && styles.fabStackRaised,
-            showMarkerSheet && styles.fabStackSheet,
-            { opacity: chromeOpacity },
+            (showFloatingBottomCard || showMarkerSheet || pickedCell) && styles.fabStackRaised,
           ]}
         >
-          <TouchableOpacity
-            style={styles.recenterBtn}
-            accessibilityLabel={t("dashboard.zoomIn")}
-            onPress={() => handleZoom(1)}
-          >
-            <Ionicons name="add" size={22} color={theme.colors.text} />
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.recenterBtn}
-            accessibilityLabel={t("dashboard.zoomOut")}
-            onPress={() => handleZoom(-1)}
-          >
-            <Ionicons name="remove" size={22} color={theme.colors.text} />
-          </TouchableOpacity>
+          {touchUi ? null : (
+            <>
+              <TouchableOpacity
+                style={styles.recenterBtn}
+                accessibilityLabel={t("dashboard.zoomIn")}
+                onPress={() => handleZoom(1)}
+              >
+                <Ionicons name="add" size={22} color={theme.colors.text} />
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.recenterBtn}
+                accessibilityLabel={t("dashboard.zoomOut")}
+                onPress={() => handleZoom(-1)}
+              >
+                <Ionicons name="remove" size={22} color={theme.colors.text} />
+              </TouchableOpacity>
+            </>
+          )}
           <TouchableOpacity
             style={styles.recenterBtn}
             accessibilityLabel={t("dashboard.myLocation")}
@@ -843,17 +977,20 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
               <Ionicons name="scan" size={20} color={theme.colors.text} />
             </TouchableOpacity>
           ) : null}
-        </Animated.View>
+        </View>
 
         {showMarkerSheet && selectedMarker ? (
           <ReportDetailSheet
             title={issueTypeLabel(issueTypeDef(selectedMarker.issueType, defs), locale)}
             when={formatObservedTime(selectedMarker.observedAt, locale)}
+            location={
+              pinDetailLocationLabel(selectedMarker, locale) ||
+              t("dashboard.coordinates", {
+                lat: selectedMarker.latitude.toFixed(5),
+                lng: selectedMarker.longitude.toFixed(5),
+              })
+            }
             note={selectedMarker.note}
-            coordinateLabel={t("dashboard.coordinates", {
-              lat: selectedMarker.latitude.toFixed(5),
-              lng: selectedMarker.longitude.toFixed(5),
-            })}
             color={selectedMarker.color}
             icon={selectedMarker.icon}
             closeLabel={t("common.close")}
@@ -861,7 +998,45 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
           />
         ) : null}
 
-        {showFloatingBottomCard ? (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.legend,
+            (showFloatingBottomCard || showMarkerSheet || pickedCell) && styles.legendRaised,
+          ]}
+        >
+          <HeatLegend
+            textColor={theme.colors.text}
+            backgroundColor={
+              mode === "dark" ? "rgba(15, 23, 42, 0.86)" : "rgba(255, 255, 255, 0.92)"
+            }
+            borderColor={mode === "dark" ? "rgba(148, 163, 184, 0.22)" : "rgba(15, 23, 42, 0.12)"}
+          />
+        </View>
+
+        {pickedCell && !showMarkerSheet ? (
+          <View style={styles.floatingCard}>
+            <View style={styles.markerPreview}>
+              <View style={[styles.markerBadge, { backgroundColor: pickedCell.color }]} />
+              <View style={styles.markerMeta}>
+                <Text style={styles.markerTitle}>
+                  {areaName(pickedCell.layer, pickedCell.id, locale)}
+                </Text>
+                <Text style={styles.markerSub}>
+                  {t("dashboard.reportCount", { count: pickedCell.count })}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setPickedCell(null)}
+                accessibilityLabel={t("common.close")}
+              >
+                <Ionicons name="close" size={20} color={theme.colors.textMuted} />
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : null}
+
+        {showFloatingBottomCard && !pickedCell ? (
           <View style={styles.floatingCard}>
             {error ? (
               <Text style={styles.infoError}>{error}</Text>
@@ -1035,9 +1210,6 @@ function createStyles(
     fabStackRaised: {
       bottom: 92,
     },
-    fabStackSheet: {
-      bottom: 210,
-    },
     recenterBtn: {
       width: 44,
       height: 44,
@@ -1064,6 +1236,46 @@ function createStyles(
       shadowRadius: 6,
       elevation: 4,
     },
+    okinawaInset: {
+      position: "absolute",
+      left: 10,
+      bottom: 40,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      backgroundColor: glassBg,
+      borderRadius: 999,
+      paddingVertical: 3,
+      paddingHorizontal: 8,
+      borderWidth: 1,
+      borderColor: glassBorder,
+      zIndex: 1100,
+    },
+    okinawaRaised: { bottom: 122 },
+    legend: {
+      position: "absolute",
+      left: 10,
+      bottom: 8,
+      flexDirection: "row",
+      flexWrap: "nowrap",
+      gap: 6,
+      zIndex: 1100,
+      maxWidth: "72%",
+    },
+    legendRaised: { bottom: 92 },
+    legendItem: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      backgroundColor: glassBg,
+      borderRadius: 999,
+      paddingVertical: 3,
+      paddingHorizontal: 6,
+      borderWidth: 1,
+      borderColor: glassBorder,
+    },
+    legendSwatch: { width: 10, height: 10, borderRadius: 2 },
+    legendText: { color: theme.colors.text, fontSize: 10, fontWeight: "700" },
     floatingCard: {
       position: "absolute",
       left: 14,

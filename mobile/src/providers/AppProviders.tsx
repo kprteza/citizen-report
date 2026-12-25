@@ -7,6 +7,9 @@ import { AppErrorBoundary } from "../errors/AppErrorBoundary";
 import { LocaleProvider } from "../i18n/LocaleProvider";
 import { LocationProvider } from "../location/LocationProvider";
 import { SupportProvider } from "../support/SupportProvider";
+import { prefetchDefaultNationwideHeat } from "../domain/heatCountStore";
+
+prefetchDefaultNationwideHeat();
 
 export function AppProviders({ children }: { children: ReactNode }) {
   return (

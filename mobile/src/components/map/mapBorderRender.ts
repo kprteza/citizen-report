@@ -6,6 +6,19 @@ import {
 import type { MapCoordinate } from "./japanMapLimits";
 import type { HeatCellView, MapRegionView } from "./types";
 import type { PrefectureDisplayLod } from "../../regions/boundaries/prefectureDisplay";
+import {
+  ADMIN_BORDER_COLOR,
+  ADMIN_BORDER_MACRO_COLOR,
+  ADMIN_BORDER_MACRO_WIDTH_NATIONAL,
+  ADMIN_BORDER_MUNICIPALITY_COLOR,
+  ADMIN_BORDER_MUNICIPALITY_LEAFLET_DASH,
+  ADMIN_BORDER_MUNICIPALITY_WIDTH,
+  ADMIN_BORDER_PREFECTURE_WIDTH,
+  adminBorderKind,
+  adminMacroLineOpacity,
+  adminMunicipalityLineOpacity,
+  adminPrefectureLineOpacity,
+} from "../../../../packages/map/src/adminBorders";
 import { PREFECTURE_BORDER_COLOR } from "./prefectureBorders";
 
 export type HeatDisplayLayer = HeatCellView["layer"] | "pins";
@@ -22,15 +35,11 @@ export function geometryLodForHeatLayer(
   layer: HeatCellView["layer"] | "pins",
 ): PrefectureDisplayLod {
   if (layer === "macro") return "national";
-  if (layer === "prefecture") return "regional";
+  // A prefecture that fills the screen needs the full coastline, not the zoomed-out simplification.
   return "detail";
 }
 
-function perpDistance(
-  p: MapCoordinate,
-  a: MapCoordinate,
-  b: MapCoordinate,
-): number {
+function perpDistance(p: MapCoordinate, a: MapCoordinate, b: MapCoordinate): number {
   const x = p.longitude;
   const y = p.latitude;
   const x1 = a.longitude;
@@ -74,7 +83,6 @@ export function simplifyEpsilonForView(view: MapRegionView): number {
   const area = viewportAreaSqKm(view);
   if (area >= MACRO_HEAT_MIN_AREA_SQ_KM) return 0.11;
   if (area >= PREFECTURE_HEAT_MIN_AREA_SQ_KM) return 0.035;
-  if (area >= 120) return 0.012;
   return 0;
 }
 
@@ -102,11 +110,10 @@ export function prefectureBorderDisplay(
   const lod =
     heatLayer === "pins" ? prefectureDisplayLodForView(view) : geometryLodForHeatLayer(heatLayer);
   const subtle = heatLayer === "municipality" || heatLayer === "pins";
-  const area = viewportAreaSqKm(view);
-  const strokeWidth = subtle ? 0.75 : area >= MACRO_HEAT_MIN_AREA_SQ_KM ? 0.85 : 1;
+  const strokeWidth = heatLayer === "macro" ? 1.5 : heatLayer === "prefecture" ? 1.15 : 0.8;
   return {
     lod,
-    showLines: true,
+    showLines: adminPrefectureLineOpacity(heatLayer, heatLayer === "pins") > 0,
     strokeWidth,
     strokeColor: subtle ? "rgba(148, 163, 184, 0.28)" : PREFECTURE_BORDER_COLOR,
   };
@@ -129,29 +136,36 @@ export function resolveHeatDisplayLayer(
   return heatCells[0]?.layer ?? "macro";
 }
 
-const LIT_HEAT_STROKE: Record<HeatCellView["layer"], number> = {
-  macro: 1.25,
-  prefecture: 1,
-  municipality: 1,
-};
-
 export function heatPolygonStroke(
   cell: HeatCellView,
-  view: MapRegionView,
-  isLit: boolean,
+  _view: MapRegionView,
+  _isLit: boolean,
   heatLayer?: HeatDisplayLayer,
-): { color: string; width: number } {
-  // Region and prefecture outlines come from the packaged border lines.
-  // Stroking each prefecture piece of a macro region drew the inner borders.
-  if (heatLayer === "macro" || heatLayer === "prefecture") {
-    return { color: "transparent", width: 0 };
+): { color: string; width: number; dashArray?: string } {
+  const kind = adminBorderKind(
+    cell.layer,
+    heatLayer === "macro" || heatLayer === "prefecture" ? heatLayer : "municipality",
+  );
+  const sheet = heatLayer ?? "municipality";
+  const street = sheet === "pins";
+  if (kind === "macro") {
+    const visible = adminMacroLineOpacity(sheet, street) > 0;
+    return {
+      color: visible ? ADMIN_BORDER_MACRO_COLOR : "rgba(255, 255, 255, 0)",
+      width: ADMIN_BORDER_MACRO_WIDTH_NATIONAL,
+    };
   }
-  if (!isLit) {
-    const area = viewportAreaSqKm(view);
-    if (area >= PREFECTURE_HEAT_MIN_AREA_SQ_KM) {
-      return { color: "transparent", width: 0 };
-    }
-    return { color: "rgba(148, 163, 184, 0.22)", width: 0.55 };
+  if (kind === "prefecture") {
+    const visible = adminPrefectureLineOpacity(sheet, street) > 0;
+    return {
+      color: visible ? ADMIN_BORDER_COLOR : "rgba(196, 206, 218, 0)",
+      width: ADMIN_BORDER_PREFECTURE_WIDTH,
+    };
   }
-  return { color: cell.color, width: LIT_HEAT_STROKE[cell.layer] };
+  const visible = adminMunicipalityLineOpacity(sheet, street) > 0;
+  return {
+    color: visible ? ADMIN_BORDER_MUNICIPALITY_COLOR : "rgba(15, 23, 42, 0)",
+    width: ADMIN_BORDER_MUNICIPALITY_WIDTH,
+    dashArray: ADMIN_BORDER_MUNICIPALITY_LEAFLET_DASH,
+  };
 }

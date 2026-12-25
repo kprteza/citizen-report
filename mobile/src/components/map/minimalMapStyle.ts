@@ -27,6 +27,15 @@ export const DETAIL_MAP_STYLE = [
   { featureType: "road", elementType: "labels.text", stylers: [{ visibility: "on" }] },
 ];
 
-/** Web map uses a flat background color — no raster basemap / satellite. */
-export const WEB_MAP_BACKGROUND = "#1e293b";
-export const WEB_JAPAN_LAND_FILL = "#475569";
+/** Shown until the raster tiles arrive. Matches the old dark sea. */
+export const WEB_MAP_BACKGROUND = "#0c121f";
+export const WEB_JAPAN_LAND_FILL = "#1e293b";
+
+/**
+ * Street tiles, only at pin zoom. The national frame is the
+ * local dark sea and Japan polygons — no raster wait, no "JAPAN" label.
+ */
+export {
+  STREET_TILE_URL as BASEMAP_TILE_URL,
+  STREET_TILE_ATTRIBUTION as BASEMAP_ATTRIBUTION,
+} from "../../../../packages/map/src/basemap";

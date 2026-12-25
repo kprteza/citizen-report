@@ -6,6 +6,7 @@ web-build
 coverage
 package-lock.json
 mobile/package-lock.json
+**/*.generated.json
 *.db
 terraform/.terraform
 terraform/**/.terraform

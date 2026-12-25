@@ -9,9 +9,10 @@
     "ios": "expo start --ios --port 8090",
     "web": "expo start --web --port 8090",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test \"src/**/*.test.ts\"",
+    "test": "node --import tsx --test \"src/**/*.test.ts\" \"../packages/map/src/**/*.test.ts\"",
     "build:municipalities": "node scripts/build-municipalities.mjs",
     "build:boundaries": "node scripts/build-boundaries.mjs",
+    "build:topojson": "node ../packages/map/scripts/build-topojson.mjs",
     "build:prefecture-display": "node scripts/build-prefecture-display.mjs",
     "build:prefectures-only": "node scripts/build-prefectures-only.mjs",
     "eas": "npx --yes eas-cli",
@@ -41,6 +42,7 @@
     "expo-updates": "~58.0.23",
     "i18next": "^26.4.0",
     "leaflet": "^1.9.4",
+    "maplibre-gl": "^5.24.2",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-i18next": "^17.0.12",
@@ -52,8 +54,12 @@
     "react-native-webview": "14.0.1"
   },
   "devDependencies": {
-    "@types/leaflet": "^1.9.22",
+    "@types/leaflet": "^1.9.23",
     "@types/react": "~19.3.0",
+    "polygon-clipping": "^0.15.7",
+    "topojson-client": "^3.1.0",
+    "topojson-server": "^3.0.1",
+    "topojson-simplify": "^3.0.3",
     "tsx": "^4.19.2",
     "typescript": "~6.0.3",
     "wanakana": "^5.3.1"

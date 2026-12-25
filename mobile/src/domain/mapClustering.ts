@@ -1,4 +1,45 @@
 import type { MapMarker, MapRegionView } from "../components/map/types";
+import {
+  CLUSTER_DOT_COLOR,
+  PIN_DOT_FILL_OPACITY,
+  STREET_CLUSTER_LAT_DELTA,
+  STREET_CLUSTER_LNG_DELTA,
+} from "../../../packages/map/src/basemap";
+
+export {
+  CLUSTER_DOT_COLOR,
+  clusterDotRadius,
+  leafletZoomFromView,
+  PIN_DOT_FILL_OPACITY,
+  PIN_DOT_RADIUS,
+  PIN_DOT_SELECTED_RADIUS,
+  pinDotRadiusForZoom,
+  selectedPinDotRadius,
+  STREET_CLUSTER_LAT_DELTA,
+  STREET_CLUSTER_LNG_DELTA,
+} from "../../../packages/map/src/basemap";
+
+/**
+ * Overlay dots (clusters and lone reports) at municipality zoom share one fill.
+ * Street-level category icons keep the issue color.
+ */
+export function overlayDotFillColor(streetIcons: boolean, markerColor: string): string {
+  return streetIcons ? markerColor : CLUSTER_DOT_COLOR;
+}
+
+export function overlayDotFillOpacity(streetIcons: boolean, selected: boolean): number {
+  if (streetIcons) return selected ? 0.9 : PIN_DOT_FILL_OPACITY;
+  return PIN_DOT_FILL_OPACITY;
+}
+
+export function streetViewAround(latitude: number, longitude: number): MapRegionView {
+  return {
+    latitude,
+    longitude,
+    latitudeDelta: STREET_CLUSTER_LAT_DELTA,
+    longitudeDelta: STREET_CLUSTER_LNG_DELTA,
+  };
+}
 
 export interface MarkerCluster {
   kind: "cluster";
@@ -17,11 +58,11 @@ export interface SinglePinItem {
 
 export type ClusteredMapItem = MarkerCluster | SinglePinItem;
 
-/** Below this latitude span (~450m), skip clustering so individual street pins separate. */
-const MIN_CLUSTER_LAT_DELTA = 0.004;
+/** At or below street-block span, never cluster — All-time extras must not swallow nearby icons. */
+const MIN_CLUSTER_LAT_DELTA = 0.006;
 
-/** Grid cell size as a fraction of the current viewport span (~11% ≈ 38–44px). */
-const GRID_FRACTION = 0.11;
+/** Grid cell size as a fraction of the current viewport span (~9% ≈ 32–40px). */
+const GRID_FRACTION = 0.09;
 
 function expansionViewFor(members: MapMarker[]): MapRegionView {
   let minLat = Infinity;
@@ -44,32 +85,20 @@ function expansionViewFor(members: MapMarker[]): MapRegionView {
   };
 }
 
-function clusterColor(members: MapMarker[]): string {
-  const counts = new Map<string, number>();
-  for (const m of members) {
-    counts.set(m.color, (counts.get(m.color) ?? 0) + 1);
-  }
-  if (counts.size === 1) return members[0]!.color;
-  let topColor = "#2563eb";
-  let topCount = 0;
-  for (const [color, count] of counts) {
-    if (count > topCount) {
-      topCount = count;
-      topColor = color;
-    }
-  }
-  return topColor;
-}
-
 /**
- * Lightweight screen-grid marker clustering. Merges nearby markers at street/city
- * zoom and separates them smoothly as the user zooms in or taps a cluster bubble.
+ * Lightweight screen-grid marker clustering. Nearby reports converge into one
+ * greyish-purple dot and split back into exact pins as the camera zooms in.
  */
 export function clusterMarkers(
   markers: MapMarker[],
   view: MapRegionView,
+  options?: { cluster?: boolean },
 ): ClusteredMapItem[] {
-  if (markers.length <= 1 || view.latitudeDelta <= MIN_CLUSTER_LAT_DELTA) {
+  if (
+    options?.cluster === false ||
+    markers.length <= 1 ||
+    view.latitudeDelta <= MIN_CLUSTER_LAT_DELTA
+  ) {
     return markers.map((marker) => ({ kind: "pin", marker }));
   }
 
@@ -104,7 +133,7 @@ export function clusterMarkers(
       latitude: latSum / members.length,
       longitude: lngSum / members.length,
       count: members.length,
-      color: clusterColor(members),
+      color: CLUSTER_DOT_COLOR,
       expansionView: expansionViewFor(members),
     });
   }

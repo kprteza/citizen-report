@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Pool, PoolClient } from "pg";
 import type { IssueType } from "../../domain/issueType.js";
 import type {
@@ -12,6 +15,12 @@ import {
   resolveRegion,
 } from "../regions/resolveRegion.js";
 import { MACRO_REGIONS } from "../regions/macroRegions.js";
+import {
+  bumpAreaRollup,
+  listAllTimeRollups,
+  listSinceRollups,
+  rebuildAreaRollups,
+} from "./areaRollups.js";
 
 function bboxIntersects(
   a: [number, number, number, number],
@@ -46,16 +55,16 @@ export class PostgresHeatCountRepository implements HeatCountRepository {
     regionId: string,
     issueType: IssueType,
     delta = 1,
+    observedAt?: Date | string,
   ): Promise<number> {
-    const { rows } = await this.pool.query<{ count: number }>(
-      `INSERT INTO report_heat_counts (layer, region_id, issue_type, count)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT (layer, region_id, issue_type)
-       DO UPDATE SET count = report_heat_counts.count + EXCLUDED.count
-       RETURNING count`,
-      [layer, regionId, issueType, delta],
+    return bumpAreaRollup(
+      this.pool,
+      layer,
+      regionId,
+      issueType,
+      delta,
+      observedAt ?? new Date(),
     );
-    return rows[0]?.count ?? delta;
   }
 
   async decrement(
@@ -63,77 +72,29 @@ export class PostgresHeatCountRepository implements HeatCountRepository {
     regionId: string,
     issueType: IssueType,
     delta = 1,
+    observedAt?: Date | string,
   ): Promise<number> {
-    const { rows } = await this.pool.query<{ count: number }>(
-      `UPDATE report_heat_counts
-       SET count = GREATEST(0, count - $4)
-       WHERE layer = $1 AND region_id = $2 AND issue_type = $3
-       RETURNING count`,
-      [layer, regionId, issueType, delta],
+    return bumpAreaRollup(
+      this.pool,
+      layer,
+      regionId,
+      issueType,
+      -Math.abs(delta),
+      observedAt ?? new Date(),
     );
-    return rows[0]?.count ?? 0;
   }
 
   async list(query: HeatCountQuery): Promise<HeatCountCell[]> {
-    if (query.since) {
-      const column = {
-        macro: "macro_region_code",
-        prefecture: "prefecture_code",
-        municipality: "municipality_lg_code",
-      }[query.layer];
-      const params: unknown[] = [query.since.toISOString()];
-      let sql = `SELECT ${column} AS region_id, COUNT(*)::int AS count
-                 FROM reports
-                 WHERE is_correlated = FALSE
-                   AND ${column} IS NOT NULL
-                   AND observed_at >= $1`;
-      if (query.issueType) {
-        params.push(query.issueType);
-        sql += ` AND issue_type = $${params.length}`;
-      }
-      sql += ` GROUP BY ${column}`;
-      const { rows } = await this.pool.query<{ region_id: string; count: number }>(sql, params);
-      return rows
-        .filter((row) => regionInView(query.layer, row.region_id, query.bbox))
-        .map((row) => ({ regionId: row.region_id, count: row.count }));
-    }
-
-    const params: unknown[] = [query.layer];
-    let sql = `SELECT region_id, SUM(count)::int AS count
-               FROM report_heat_counts
-               WHERE layer = $1`;
-    if (query.issueType) {
-      params.push(query.issueType);
-      sql += ` AND issue_type = $${params.length}`;
-    }
-    sql += ` GROUP BY region_id`;
-
-    const { rows } = await this.pool.query<{ region_id: string; count: number }>(sql, params);
+    const rows = query.since
+      ? await listSinceRollups(this.pool, query.layer, query.since, query.issueType)
+      : await listAllTimeRollups(this.pool, query.layer, query.issueType);
     return rows
       .filter((row) => regionInView(query.layer, row.region_id, query.bbox))
       .map((row) => ({ regionId: row.region_id, count: row.count }));
   }
 
   async rebuildFromReports(): Promise<number> {
-    await this.pool.query("TRUNCATE report_heat_counts");
-    const layers: { layer: HeatLayer; column: string }[] = [
-      { layer: "macro", column: "macro_region_code" },
-      { layer: "prefecture", column: "prefecture_code" },
-      { layer: "municipality", column: "municipality_lg_code" },
-    ];
-    let total = 0;
-    for (const { layer, column } of layers) {
-      const { rowCount } = await this.pool.query(
-        `INSERT INTO report_heat_counts (layer, region_id, issue_type, count)
-         SELECT $1, ${column}, issue_type, COUNT(*)::int
-         FROM reports
-         WHERE is_correlated = FALSE AND ${column} IS NOT NULL
-         GROUP BY ${column}, issue_type`,
-        [layer],
-      );
-      total += rowCount ?? 0;
-    }
-    return total;
+    return rebuildAreaRollups(this.pool);
   }
 }
 
@@ -155,12 +116,25 @@ export async function backfillReportRegions(pool: Pool): Promise<number> {
 }
 
 /** Ensures heat-count table and report region columns exist on older databases. */
-export async function ensureHeatSchema(pool: Pool): Promise<void> {
+export async function ensureHeatSchema(pool: Pool | PoolClient): Promise<void> {
   await pool.query(`
     ALTER TABLE reports ADD COLUMN IF NOT EXISTS macro_region_code TEXT;
     ALTER TABLE reports ADD COLUMN IF NOT EXISTS prefecture_code TEXT;
     ALTER TABLE reports ADD COLUMN IF NOT EXISTS municipality_lg_code TEXT;
+    ALTER TABLE reports ADD COLUMN IF NOT EXISTS is_seed BOOLEAN NOT NULL DEFAULT FALSE;
   `);
+}
+
+export async function applyAreaRollupMigration(pool: Pool | PoolClient): Promise<void> {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const migrationsDir = join(here, "../../../db/migrations");
+  const files = readdirSync(migrationsDir)
+    .filter((name) => name.endsWith(".sql"))
+    .sort();
+  for (const name of files) {
+    const sql = readFileSync(join(migrationsDir, name), "utf8");
+    await pool.query(sql);
+  }
 }
 
 export function macroRegionBboxes(): Record<string, [number, number, number, number]> {

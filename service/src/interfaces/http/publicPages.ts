@@ -1,7 +1,12 @@
 import type { Request, Response } from "express";
 import { readApkReleaseManifest } from "./appReleases.js";
 import { HEAT_LEGEND } from "../../domain/heatLegend.js";
-import { LANDING_MAP_VIEWBOX, LANDING_PREFECTURES } from "./landingMapGeometry.js";
+import {
+  LANDING_MAP_HEIGHT,
+  LANDING_MAP_VIEWBOX,
+  LANDING_MAP_WIDTH,
+  LANDING_REGIONS,
+} from "./landingRegionGeometry.js";
 
 type SiteLang = "ja" | "en";
 
@@ -241,7 +246,7 @@ const PAGE_STYLES = `
   }
   .hero-grid .hero { margin-bottom: 0; }
   .map-preview {
-    background: #0f172a;
+    background: #0c121f;
     border: 1px solid var(--border);
     border-radius: 18px;
     padding: 0.75rem 0.75rem 0.9rem;
@@ -250,8 +255,22 @@ const PAGE_STYLES = `
     gap: 0.65rem;
   }
   .map-preview a { display: block; }
-  .map-preview svg { width: 100%; height: auto; display: block; }
-  .map-preview path { stroke: rgba(15, 23, 42, 0.55); stroke-width: 0.35; }
+  .map-preview svg { width: 100%; height: auto; aspect-ratio: ${LANDING_MAP_WIDTH} / ${LANDING_MAP_HEIGHT}; display: block; background: #0c121f; border-radius: 12px; }
+  .map-preview path { stroke-linejoin: round; stroke-linecap: round; }
+  .map-preview text.region-label {
+    fill: #e8eef7;
+    stroke: rgba(11, 18, 32, 0.92);
+    stroke-width: 2.6px;
+    paint-order: stroke;
+    font-size: 11px;
+    font-weight: 700;
+    text-anchor: middle;
+    dominant-baseline: central;
+    pointer-events: none;
+    user-select: none;
+  }
+  html[lang="ja"] .map-preview text.region-label.i18n-ja,
+  html[lang="en"] .map-preview text.region-label.i18n-en { display: block !important; }
   .map-ranges { display: flex; flex-wrap: wrap; gap: 0.35rem; }
   .map-ranges button {
     border: 1px solid var(--border);
@@ -266,6 +285,12 @@ const PAGE_STYLES = `
   }
   .map-ranges button.active { background: var(--primary); border-color: var(--primary); color: #fff; }
   .map-caption { color: var(--muted); font-size: 0.82rem; font-weight: 700; }
+  .heat-legend { display: flex; flex-wrap: nowrap; gap: 0.35rem 0.55rem; overflow: hidden; }
+  .heat-legend span {
+    display: inline-flex; align-items: center; gap: 0.28rem;
+    color: #e2e8f0; font-size: 0.72rem; font-weight: 700;
+  }
+  .heat-legend i { width: 0.7rem; height: 0.7rem; border-radius: 2px; display: inline-block; }
   @media (max-width: 800px) {
     .hero-grid { grid-template-columns: 1fr; }
   }
@@ -480,18 +505,52 @@ const LANDING_MAP_SCRIPT = `<script>
       color: bucket.color,
     })),
   )};
-  var shapes = ${JSON.stringify(LANDING_PREFECTURES).replace(/</g, "\\u003c")};
+  var shapes = ${JSON.stringify(LANDING_REGIONS).replace(/</g, "\\u003c")};
   var svg = document.getElementById("landing-heat");
   var countEl = document.getElementById("landing-heat-count");
   if (!svg) return;
   var ns = "http://www.w3.org/2000/svg";
+  var landGroup = document.createElementNS(ns, "g");
+  var heatGroup = document.createElementNS(ns, "g");
+  var borderGroup = document.createElementNS(ns, "g");
+  var labelGroup = document.createElementNS(ns, "g");
+  svg.appendChild(landGroup);
+  svg.appendChild(heatGroup);
+  svg.appendChild(borderGroup);
+  svg.appendChild(labelGroup);
   var paths = [];
   shapes.forEach(function (shape) {
+    var land = document.createElementNS(ns, "path");
+    land.setAttribute("d", shape.d);
+    land.setAttribute("fill", "#232227");
+    land.setAttribute("fill-rule", "evenodd");
+    land.setAttribute("stroke", "none");
+    landGroup.appendChild(land);
     var el = document.createElementNS(ns, "path");
     el.setAttribute("d", shape.d);
-    el.setAttribute("data-macro", shape.macro);
-    svg.appendChild(el);
+    el.setAttribute("data-macro", shape.code);
+    el.setAttribute("fill", "transparent");
+    el.setAttribute("fill-rule", "evenodd");
+    el.setAttribute("stroke", "none");
+    el.style.fillOpacity = "0";
+    heatGroup.appendChild(el);
     paths.push(el);
+    if (shape.strokeD) {
+      var border = document.createElementNS(ns, "path");
+      border.setAttribute("d", shape.strokeD);
+      border.setAttribute("fill", "none");
+      border.setAttribute("stroke", "rgba(255, 255, 255, 0.65)");
+      border.setAttribute("stroke-width", "1.05");
+      borderGroup.appendChild(border);
+    }
+    [["ja", shape.nameJa], ["en", shape.nameEn]].forEach(function (pair) {
+      var label = document.createElementNS(ns, "text");
+      label.setAttribute("x", String(shape.labelX));
+      label.setAttribute("y", String(shape.labelY));
+      label.setAttribute("class", "region-label i18n-" + pair[0]);
+      label.textContent = pair[1];
+      labelGroup.appendChild(label);
+    });
   });
   function colorFor(count) {
     for (var i = 0; i < legend.length; i++) {
@@ -519,7 +578,9 @@ const LANDING_MAP_SCRIPT = `<script>
           total += count;
         });
         paths.forEach(function (el) {
-          el.style.fill = colorFor(counts[el.getAttribute("data-macro")] || 0);
+          var count = counts[el.getAttribute("data-macro")] || 0;
+          el.style.fill = colorFor(count);
+          el.style.fillOpacity = count > 0 ? "0.42" : "0.38";
         });
         if (countEl) countEl.textContent = String(total);
       })
@@ -555,7 +616,7 @@ export function homePage(req: Request, res: Response): void {
 </section>
 <aside class="map-preview">
   <a href="/dashboard/">
-    <svg id="landing-heat" viewBox="${LANDING_MAP_VIEWBOX}" role="img" aria-label="Japan heat map"></svg>
+    <svg id="landing-heat" viewBox="${LANDING_MAP_VIEWBOX}" width="${LANDING_MAP_WIDTH}" height="${LANDING_MAP_HEIGHT}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Japan heat map"></svg>
   </a>
   <div class="map-ranges" role="group" aria-label="Time range">
     <button type="button" data-range="24h"><span class="i18n-en">24 hours</span><span class="i18n-ja">24時間</span></button>
@@ -563,6 +624,11 @@ export function homePage(req: Request, res: Response): void {
     <button type="button" data-range="30d"><span class="i18n-en">30 days</span><span class="i18n-ja">30日間</span></button>
     <button type="button" data-range="all" class="active"><span class="i18n-en">All time</span><span class="i18n-ja">全期間</span></button>
   </div>
+  <div class="heat-legend" aria-label="Count ranges">${HEAT_LEGEND.map((bucket, index) => {
+    const label = ["0", "1–10", "11–100", "101–1k", "1k–10k", "10k+"][index] ?? "";
+    const max = Number.isFinite(bucket.max) ? bucket.max : "";
+    return `<span data-max="${max}"><i style="background:${bucket.color}"></i>${label}</span>`;
+  }).join("")}</div>
   <div class="map-caption"><span id="landing-heat-count">–</span> <span class="i18n-en">reports</span><span class="i18n-ja">件</span></div>
 </aside>
 </div>

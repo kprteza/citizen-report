@@ -79,11 +79,12 @@ service startup, and it exits immediately when `NODE_ENV`, `APP_ENV`, or
 
 ```bash
 npm run db:seed -w service
-npm run db:seed -w service -- --clear
+npm run db:seed:clear -w service
 ```
 
-`--clear` removes `seed-map-*` rows and the older `seed-device-*` sample, then
-rebuilds heat counts. Reports created from the app are kept. `SEED_IF_EMPTY`
+Dummy rows are tagged `is_seed = TRUE` (ids `seed-map-*`, device `seed-map` /
+`seed-device-*`). `--clear` / `db:seed:clear` deletes only those rows, then
+rebuilds area rollups. Reports created from the app are kept. `SEED_IF_EMPTY`
 on startup still inserts only the small sample, and only outside production.
 
 ### Configuration

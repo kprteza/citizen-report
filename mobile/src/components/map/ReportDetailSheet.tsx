@@ -1,75 +1,48 @@
-import { useMemo, useRef } from "react";
-import {
-  Animated,
-  PanResponder,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useTheme } from "../../theme/ThemeProvider";
 
 interface Props {
   title: string;
   when: string;
+  location: string;
   note?: string | null;
-  coordinateLabel: string;
   color: string;
   icon: string;
   closeLabel: string;
   onClose: () => void;
 }
 
-/** Phone-sized report detail. Drag the handle down to dismiss. */
+/** Compact dark-glass pin card. Dismisses from the map on the next gesture. */
 export function ReportDetailSheet({
   title,
   when,
+  location,
   note,
-  coordinateLabel,
   color,
   icon,
   closeLabel,
   onClose,
 }: Props) {
-  const { theme, mode } = useTheme();
-  const styles = useMemo(() => createStyles(theme, mode), [theme, mode]);
-  const translateY = useRef(new Animated.Value(0)).current;
-
-  const pan = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_evt, gesture) =>
-        gesture.dy > 6 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
-      onPanResponderMove: (_evt, gesture) => {
-        translateY.setValue(Math.max(0, gesture.dy));
-      },
-      onPanResponderRelease: (_evt, gesture) => {
-        if (gesture.dy > 72 || gesture.vy > 0.8) {
-          onClose();
-          translateY.setValue(0);
-          return;
-        }
-        Animated.spring(translateY, {
-          toValue: 0,
-          useNativeDriver: true,
-          bounciness: 0,
-        }).start();
-      },
-    }),
-  ).current;
-
   return (
-    <Animated.View style={[styles.sheet, { transform: [{ translateY }] }]}>
-      <View style={styles.handleHit} {...pan.panHandlers}>
-        <View style={styles.handle} />
-      </View>
+    <View style={styles.card} testID="pin-detail-card">
       <View style={styles.row}>
         <View style={[styles.badge, { backgroundColor: color }]}>
-          <Ionicons name={icon as never} size={22} color="#fff" />
+          <Ionicons name={icon as never} size={16} color="#fff" />
         </View>
         <View style={styles.meta}>
-          <Text style={styles.title}>{title}</Text>
-          {when ? <Text style={styles.when}>{when}</Text> : null}
+          <Text style={styles.title} numberOfLines={1}>
+            {title}
+          </Text>
+          {when ? (
+            <Text style={styles.sub} numberOfLines={1}>
+              {when}
+            </Text>
+          ) : null}
+          {location ? (
+            <Text style={styles.sub} numberOfLines={1}>
+              {location}
+            </Text>
+          ) : null}
         </View>
         <TouchableOpacity
           onPress={onClose}
@@ -77,71 +50,55 @@ export function ReportDetailSheet({
           hitSlop={12}
           style={styles.close}
         >
-          <Ionicons name="close" size={22} color={theme.colors.textMuted} />
+          <Ionicons name="close" size={18} color="rgba(226, 232, 240, 0.78)" />
         </TouchableOpacity>
       </View>
-      {note ? <Text style={styles.note}>{note}</Text> : null}
-      <Text style={styles.coord}>{coordinateLabel}</Text>
-    </Animated.View>
+      {note ? (
+        <Text style={styles.note} numberOfLines={4}>
+          {note}
+        </Text>
+      ) : null}
+    </View>
   );
 }
 
-function createStyles(
-  theme: { colors: Record<string, string> },
-  mode: "dark" | "light",
-) {
-  const glassBg = mode === "dark" ? "rgba(15, 23, 42, 0.96)" : "rgba(255, 255, 255, 0.98)";
-  const glassBorder = mode === "dark" ? "rgba(148, 163, 184, 0.28)" : "rgba(15, 23, 42, 0.12)";
-  return StyleSheet.create({
-    sheet: {
-      position: "absolute",
-      left: 0,
-      right: 0,
-      bottom: 0,
-      zIndex: 1300,
-      backgroundColor: glassBg,
-      borderTopLeftRadius: 20,
-      borderTopRightRadius: 20,
-      borderWidth: 1,
-      borderColor: glassBorder,
-      paddingHorizontal: 16,
-      paddingBottom: 18,
-      shadowColor: "#000",
-      shadowOpacity: 0.3,
-      shadowRadius: 12,
-      elevation: 8,
-    },
-    handleHit: { alignItems: "center", paddingTop: 10, paddingBottom: 8 },
-    handle: {
-      width: 40,
-      height: 4,
-      borderRadius: 2,
-      backgroundColor: theme.colors.textMuted,
-      opacity: 0.7,
-    },
-    row: { flexDirection: "row", alignItems: "center", gap: 12 },
-    badge: {
-      width: 44,
-      height: 44,
-      borderRadius: 22,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    meta: { flex: 1 },
-    title: { color: theme.colors.text, fontSize: 17, fontWeight: "800" },
-    when: { color: theme.colors.textMuted, fontSize: 13, marginTop: 2, fontWeight: "600" },
-    close: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
-    note: {
-      color: theme.colors.text,
-      fontSize: 15,
-      lineHeight: 21,
-      marginTop: 12,
-    },
-    coord: {
-      color: theme.colors.textMuted,
-      fontSize: 13,
-      fontWeight: "700",
-      marginTop: 10,
-    },
-  });
-}
+const styles = StyleSheet.create({
+  card: {
+    position: "absolute",
+    left: 14,
+    right: 14,
+    bottom: 16,
+    maxWidth: 360,
+    alignSelf: "center",
+    zIndex: 1300,
+    backgroundColor: "rgba(15, 23, 42, 0.9)",
+    borderColor: "rgba(148, 163, 184, 0.28)",
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    shadowColor: "#000",
+    shadowOpacity: 0.32,
+    shadowRadius: 12,
+    elevation: 8,
+    ...(Platform.OS === "web" ? ({ backdropFilter: "blur(10px)" } as object) : null),
+  },
+  row: { flexDirection: "row", alignItems: "center", gap: 10 },
+  badge: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  meta: { flex: 1, minWidth: 0 },
+  title: { color: "#f8fafc", fontSize: 14, fontWeight: "800" },
+  sub: { color: "rgba(226, 232, 240, 0.78)", fontSize: 12, marginTop: 1, fontWeight: "600" },
+  close: { width: 32, height: 32, alignItems: "center", justifyContent: "center" },
+  note: {
+    color: "#e2e8f0",
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: 8,
+  },
+});

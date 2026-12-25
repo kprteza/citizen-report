@@ -9,10 +9,7 @@ export function dashboardDistConfigured(): boolean {
   return fs.existsSync(path.join(path.resolve(dir), "index.html"));
 }
 
-function sendDashboardIndex(
-  res: Response,
-  indexFile: string,
-): void {
+function sendDashboardIndex(res: Response, indexFile: string): void {
   res.setHeader("Cache-Control", "no-cache");
   res.sendFile(indexFile);
 }
@@ -44,6 +41,14 @@ export function mountDashboardWeb(app: Express): boolean {
       return;
     }
     next();
+  });
+
+  app.get("/dashboard/japan.topo.json", (_req, res, next) => {
+    const file = path.join(root, "japan.topo.json");
+    if (!fs.existsSync(file)) return next();
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.type("application/json");
+    res.sendFile(file);
   });
 
   for (const sub of ["_expo", "assets"] as const) {

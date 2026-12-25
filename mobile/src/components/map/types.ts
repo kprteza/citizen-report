@@ -1,3 +1,4 @@
+import type { MapEngine } from "../../../../packages/map/src/mapEngine";
 import type { IssueType } from "../../domain/issueTypes";
 import type { HeatTierCrossfade } from "./heatCrossfade";
 
@@ -28,12 +29,21 @@ export interface HeatCellView {
   color: string;
 }
 
+/** Nationwide heat polygons for every zoom tier, kept in the MapLibre GPU. */
+export interface HeatBank {
+  macro: HeatCellView[];
+  prefecture: HeatCellView[];
+  municipality: HeatCellView[];
+}
+
 export interface MapFocusTarget {
   view: MapRegionView;
   /** Monotonic key so repeated taps on the same target still animate. */
   key: number;
   /** Optional boundary fit (e.g. municipality scope tab). */
   fitCoordinates?: { latitude: number; longitude: number }[];
+  /** Jump with setView (no fly) and drop street tiles before the first paint. */
+  instant?: boolean;
 }
 
 export interface ReportMapProps {
@@ -48,11 +58,17 @@ export interface ReportMapProps {
   focusTarget?: MapFocusTarget | null;
   markers: MapMarker[];
   heatCells?: HeatCellView[];
+  /** Cached region + prefecture + municipality fills. MapLibre fades these on zoom. */
+  heatBank?: HeatBank;
+  /** 0–1 fade of heat fills after nationwide counts arrive. 1 if cached. */
+  heatFillReveal?: number;
   /** When set, drives heat geometry/strokes instead of inferring from {@link heatCells}. */
   heatTier?: HeatCellView["layer"];
   /** Outgoing heat layer while crossfading after a tier change. */
   heatCrossfade?: HeatTierCrossfade | null;
   showPins: boolean;
+  /** Raster street layer. Independent of {@link showPins} so municipality heat can keep overlay dots. */
+  showStreetTiles?: boolean;
   showHeatLabels?: boolean;
   /** Enables street, station, and neighborhood labels when zoomed into city/pin levels. */
   selectedMarkerId?: string | null;
@@ -70,6 +86,13 @@ export interface ReportMapProps {
   zoomCommand?: { key: number; delta: number } | null;
   /** Device location to draw as a dot. Null hides it. The map does not follow it. */
   userLocation?: { latitude: number; longitude: number } | null;
+  /** `ja` shows Japanese area names. Anything else uses English. */
+  locale?: string;
+  /**
+   * Renderer strategy. Default is MapLibre; `"leaflet"` forces the raster
+   * engine. MapLibre also falls back to Leaflet when WebGL is unavailable.
+   */
+  engine?: MapEngine;
 }
 
 /** Button zoom moves exactly one Leaflet level. Pinch stays continuous. */
@@ -78,5 +101,5 @@ export const MAP_ZOOM_BUTTON_DELTA = 1;
 /** Leaflet zoom for a longitude span (fractional — smoother than integer steps). */
 export function zoomForDelta(longitudeDelta: number): number {
   const delta = Math.max(longitudeDelta, 0.0008);
-  return Math.max(3, Math.min(16, Math.log2(360 / delta)));
+  return Math.max(3, Math.min(18, Math.log2(360 / delta)));
 }

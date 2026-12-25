@@ -141,7 +141,7 @@ async function backfillHeatIfNeeded(
   }
   const { rows } = await pool.query<{ heat: string; reports: string }>(
     `SELECT
-       (SELECT COUNT(*)::text FROM report_heat_counts) AS heat,
+       (SELECT COUNT(*)::text FROM report_area_rollups) AS heat,
        (SELECT COUNT(*)::text FROM reports WHERE is_correlated = FALSE) AS reports`,
   );
   const heat = Number(rows[0]?.heat ?? 0);

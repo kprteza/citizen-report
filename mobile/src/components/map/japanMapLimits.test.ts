@@ -1,6 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  freezeHeatSheetOnPan,
+  liveHeatSheet,
+} from "../../../../packages/map/src/liveTierStandalone";
+import { loadPrefectureBoundaries } from "../../../../packages/map/src/regions/boundaries";
+import {
   clampMapRegion,
   JAPAN_MAX_ZOOM_OUT,
   JAPAN_NATIONAL_CENTER,
@@ -11,6 +16,8 @@ import {
   japanNativeMinZoomLevel,
   outsideJapanMaskLeafletRings,
   outsideJapanMaskRings,
+  USER_LOCATION_DELTA,
+  viewForUserLocation,
 } from "./japanMapLimits";
 
 test("national max zoom uses landmass padding", () => {
@@ -20,17 +27,17 @@ test("national max zoom uses landmass padding", () => {
   assert.ok(Math.abs(JAPAN_MAX_ZOOM_OUT.longitudeDelta - landLngSpan * JAPAN_VIEW_PADDING) < 0.01);
 });
 
-test("clampMapRegion limits maximum zoom out", () => {
+test("clampMapRegion keeps the camera span so tier coverage matches the screen", () => {
   const clamped = clampMapRegion({
     latitude: 37.5,
     longitude: 137,
     latitudeDelta: 40,
     longitudeDelta: 50,
   });
-  assert.equal(clamped.latitudeDelta, JAPAN_MAX_ZOOM_OUT.latitudeDelta);
-  assert.equal(clamped.longitudeDelta, JAPAN_MAX_ZOOM_OUT.longitudeDelta);
-  assert.equal(clamped.latitude, JAPAN_NATIONAL_CENTER.latitude);
-  assert.equal(clamped.longitude, JAPAN_NATIONAL_CENTER.longitude);
+  assert.equal(clamped.latitudeDelta, 40);
+  assert.equal(clamped.longitudeDelta, 50);
+  assert.equal(clamped.latitude, 37.5);
+  assert.equal(clamped.longitude, 137);
 });
 
 test("clampMapRegion keeps center near Japan when panned far away", () => {
@@ -88,7 +95,7 @@ test("mapRegionNeedsSnap ignores the extra span a tall screen adds on one axis",
   assert.equal(mapRegionNeedsSnap(raw, clamped), false);
 });
 
-test("mapRegionNeedsSnap triggers on zoom-out past limit", () => {
+test("mapRegionNeedsSnap does not fly back when the screen is larger than Japan", () => {
   const raw = {
     latitude: 35.1,
     longitude: 138.25,
@@ -96,7 +103,7 @@ test("mapRegionNeedsSnap triggers on zoom-out past limit", () => {
     longitudeDelta: 45,
   };
   const clamped = clampMapRegion(raw);
-  assert.equal(mapRegionNeedsSnap(raw, clamped), true);
+  assert.equal(mapRegionNeedsSnap(raw, clamped), false);
 });
 
 test("regionExceedsJapanZoomLimit detects world-scale zoom", () => {
@@ -128,4 +135,17 @@ test("outsideJapanMaskLeafletRings is outer world plus rectangular hole", () => 
   assert.equal(rings.length, 2);
   assert.equal(rings[0]?.length, 4);
   assert.equal(rings[1]?.length, 4);
+});
+
+test("GPS location lands in municipality and panning at that zoom stays there", async () => {
+  await loadPrefectureBoundaries();
+  assert.equal(USER_LOCATION_DELTA, 0.08);
+  const ome = viewForUserLocation({ latitude: 35.788, longitude: 139.275 });
+  const tokyo = viewForUserLocation({ latitude: 35.68, longitude: 139.76 });
+  assert.equal(liveHeatSheet(ome).heat, "municipality");
+  assert.equal(liveHeatSheet(tokyo).heat, "municipality");
+  assert.notEqual(liveHeatSheet(ome).heat, "prefecture");
+  const pan = viewForUserLocation({ latitude: 35.861, longitude: 139.645 });
+  const held = freezeHeatSheetOnPan(ome, pan, liveHeatSheet(ome));
+  assert.equal(held.heat, "municipality");
 });

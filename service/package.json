@@ -12,8 +12,9 @@
     "lint": "eslint \"src/**/*.ts\"",
     "test": "node --import tsx --test \"src/**/*.test.ts\"",
     "pretest": "node scripts/build-region-index.mjs",
-    "test:integration": "RUN_DB_TESTS=1 node --import tsx --test \"src/**/*.integration.test.ts\"",
+    "test:integration": "RUN_DB_TESTS=1 node --import tsx --test --test-concurrency=1 \"src/**/*.integration.test.ts\"",
     "db:seed": "tsx scripts/seed-db.ts",
+    "db:seed:clear": "tsx scripts/seed-db.ts --clear",
     "build:regions": "node scripts/build-region-index.mjs",
     "x:oauth": "node scripts/x-oauth-setup.mjs",
     "x:test-post": "tsx scripts/x-test-post.ts"

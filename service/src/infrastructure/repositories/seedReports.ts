@@ -98,7 +98,8 @@ export async function seedReports(
 ): Promise<number> {
   if (options.force) {
     await pool.query("TRUNCATE TABLE reports");
-    await pool.query("TRUNCATE TABLE report_heat_counts");
+    await pool.query("TRUNCATE TABLE report_area_rollups");
+    await pool.query("TRUNCATE TABLE report_area_daily_rollups");
   } else if ((await countReports(pool)) > 0) {
     return 0;
   }
@@ -108,8 +109,8 @@ export async function seedReports(
     await pool.query(
       `INSERT INTO reports
          (id, device_id, issue_type, latitude, longitude, note, photo_key, observed_at, created_at, country, is_correlated,
-          macro_region_code, prefecture_code, municipality_lg_code)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+          macro_region_code, prefecture_code, municipality_lg_code, is_seed)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, TRUE)
        ON CONFLICT (id) DO NOTHING`,
       [
         report.id,

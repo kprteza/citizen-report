@@ -2,8 +2,11 @@
  * Downloads Japan administrative boundaries and writes compact JSON bundled in the app.
  * Shapes are static assets — the app does NOT fetch boundaries at runtime.
  *
- * Municipalities: JapanCityGeoJson (MLIT N03, full resolution per city)
- * Prefectures: smartnews-smri/japan-topography (MLIT N03, 1% simplified)
+ * Municipalities: Geoshape N03 (MLIT). JapanCityGeoJson per-city files drop
+ * MultiPolygon parts, collapsing coastal cities to 2–3 points and leaving
+ * pitch-black municipality-shaped holes. Geoshape keeps every island ring.
+ * Prefectures: dataofjapan/land (shared vertices). Macro regions are the
+ * union of those same rings, so neighboring borders stay one line.
  *
  * Run: npm run build:boundaries
  */
@@ -12,14 +15,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const OUT_DIR = join(ROOT, "src/regions/boundaries");
-const MUNI_DIR = join(OUT_DIR, "municipalities");
+const OUT_DIR = join(ROOT, "../packages/map/src/regions/boundaries");
 
-/** s0001 ≈ 0.1% simplify — sharper coastlines than s0010 for national map borders. */
-const PREF_GEOJSON =
-  "https://raw.githubusercontent.com/smartnews-smri/japan-topography/main/data/municipality/geojson/s0001/prefectures.json";
-const NIIYZ_BASE =
-  "https://raw.githubusercontent.com/niiyz/JapanCityGeoJson/master/geojson";
+/** Higher-resolution prefectures with shared border vertices (not the 4km s0001 set). */
+const PREF_GEOJSON = "https://raw.githubusercontent.com/dataofjapan/land/master/japan.geojson";
+const GEOSHAPE_BASE = "https://geoshape.ex.nii.ac.jp/city/geojson/latest";
+const NIIYZ_BASE = "https://raw.githubusercontent.com/niiyz/JapanCityGeoJson/master/geojson";
 
 const PREFECTURES = [
   { num: "01", code: "hokkaido", nameJa: "北海道" },
@@ -71,11 +72,15 @@ const PREFECTURES = [
   { num: "47", code: "okinawa", nameJa: "沖縄県" },
 ];
 
-/** Municipality rings — capped for bundle size. */
-const MUNI_MAX_RING_POINTS = 120;
-/** Prefecture rings — higher cap; used for border linework at all zoom levels. */
-const PREF_MAX_RING_POINTS = 480;
-const PREF_RING_EPSILON = 0.0008;
+/**
+ * Municipality rings. Douglas–Peucker at ~30m keeps bays and ward corners.
+ * The old 120-point uniform decimation turned those corners into long chords.
+ */
+const MUNI_MAX_RING_POINTS = 1600;
+const MUNI_RING_EPSILON = 0.00018;
+/** Prefecture rings — keep the source resolution. Do not decimate. */
+const PREF_MAX_RING_POINTS = 0;
+const PREF_RING_EPSILON = 0;
 const FETCH_CONCURRENCY = 24;
 
 function round(n) {
@@ -155,26 +160,84 @@ function mergeBboxes(boxes) {
   return [round(minLat), round(minLng), round(maxLat), round(maxLng)];
 }
 
-function compactRing(lngLatRing, maxPoints = MUNI_MAX_RING_POINTS, epsilon = 0) {
-  let ring = lngLatRing.map(([lng, lat]) => [round(lat), round(lng)]);
-  if (epsilon > 0) ring = simplifyRing(ring, epsilon);
-  return decimateRing(ring, maxPoints);
+function uniquePointCount(ring) {
+  const seen = new Set();
+  for (const [lat, lng] of ring) seen.add(`${lat},${lng}`);
+  return seen.size;
 }
 
-function ringsFromGeometry(geometry, maxPoints = MUNI_MAX_RING_POINTS, epsilon = 0) {
+function compactRing(lngLatRing, maxPoints = MUNI_MAX_RING_POINTS, epsilon = 0) {
+  const original = lngLatRing.map(([lng, lat]) => [round(lat), round(lng)]);
+  if (uniquePointCount(original) < 4) return null;
+  let ring = original;
+  if (epsilon > 0) ring = simplifyRing(ring, epsilon);
+  ring = decimateRing(ring, maxPoints);
+  if (uniquePointCount(ring) < 6 && uniquePointCount(original) >= 6) {
+    ring = decimateRing(original, maxPoints);
+  }
+  return uniquePointCount(ring) >= 4 ? ring : null;
+}
+
+function ringsFromGeometry(
+  geometry,
+  maxPoints = MUNI_MAX_RING_POINTS,
+  epsilon = MUNI_RING_EPSILON,
+) {
   const rings = [];
+  if (!geometry) return rings;
   if (geometry.type === "Polygon") {
-    rings.push(compactRing(geometry.coordinates[0], maxPoints, epsilon));
+    const ring = compactRing(geometry.coordinates[0], maxPoints, epsilon);
+    if (ring) rings.push(ring);
   } else if (geometry.type === "MultiPolygon") {
     for (const poly of geometry.coordinates) {
-      rings.push(compactRing(poly[0], maxPoints, epsilon));
+      const ring = compactRing(poly[0], maxPoints, epsilon);
+      if (ring) rings.push(ring);
+    }
+  } else if (geometry.type === "GeometryCollection") {
+    for (const child of geometry.geometries ?? []) {
+      rings.push(...ringsFromGeometry(child, maxPoints, epsilon));
     }
   }
   return rings;
 }
 
+function ringsFromGeoJson(geo) {
+  if (!geo) return [];
+  const features =
+    geo.type === "FeatureCollection"
+      ? geo.features ?? []
+      : geo.type === "Feature" || geo.geometry
+        ? [geo]
+        : [];
+  const rings = [];
+  for (const feature of features) {
+    rings.push(...ringsFromGeometry(feature.geometry ?? feature));
+  }
+  return rings;
+}
+
+function ringArea(ring) {
+  let area = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    area += ring[j][1] * ring[i][0] - ring[i][1] * ring[j][0];
+  }
+  return Math.abs(area) / 2;
+}
+
+/** Drop islet specks that blow up snap intersections; keep every real land ring. */
+function pruneTinyIslands(rings) {
+  if (rings.length <= 1) return rings;
+  const minArea = 1e-9;
+  const kept = rings.filter((ring) => ringArea(ring) >= minArea);
+  if (kept.length) return kept;
+  return [
+    rings.reduce((best, ring) => (ringArea(ring) > ringArea(best) ? ring : best)),
+  ];
+}
+
 function shapeFromRings(rings) {
-  const main = rings[0] ?? [];
+  const usable = pruneTinyIslands(rings.filter((ring) => ring && uniquePointCount(ring) >= 4));
+  const main = usable[0] ?? [];
   let lat = 0;
   let lng = 0;
   for (const [la, ln] of main) {
@@ -182,8 +245,8 @@ function shapeFromRings(rings) {
     lng += ln;
   }
   const label = main.length ? [round(lat / main.length), round(lng / main.length)] : [0, 0];
-  const bbox = mergeBboxes(rings.map(bboxFromRing));
-  return { rings, label, bbox };
+  const bbox = usable.length ? mergeBboxes(usable.map(bboxFromRing)) : [0, 0, 0, 0];
+  return { rings: usable, label, bbox };
 }
 
 async function fetchJson(url) {
@@ -206,22 +269,27 @@ async function mapPool(items, concurrency, worker) {
 }
 
 const catalog = JSON.parse(
-  readFileSync(join(ROOT, "src/regions/municipalities.generated.json"), "utf8"),
+  readFileSync(join(ROOT, "../packages/map/src/regions/municipalities.generated.json"), "utf8"),
 );
 
-mkdirSync(MUNI_DIR, { recursive: true });
+mkdirSync(OUT_DIR, { recursive: true });
 
 console.log("Prefecture boundaries…");
 const prefCollection = await fetchJson(PREF_GEOJSON);
 const prefectureOut = {};
 for (const feature of prefCollection.features) {
-  const pref = PREFECTURES.find((p) => p.nameJa === feature.properties?.N03_001);
+  const nameJa = feature.properties?.nam_ja ?? feature.properties?.N03_001;
+  const pref = PREFECTURES.find((p) => p.nameJa === nameJa);
   if (!pref) continue;
   prefectureOut[pref.code] = shapeFromRings(
     ringsFromGeometry(feature.geometry, PREF_MAX_RING_POINTS, PREF_RING_EPSILON),
   );
 }
 writeFileSync(join(OUT_DIR, "prefectures.generated.json"), JSON.stringify(prefectureOut));
+const prefBboxes = Object.fromEntries(
+  Object.entries(prefectureOut).map(([code, shape]) => [code, shape.bbox]),
+);
+writeFileSync(join(OUT_DIR, "prefectureBboxes.generated.json"), JSON.stringify(prefBboxes));
 console.log(`  ${Object.keys(prefectureOut).length} prefectures`);
 
 console.log("Prefecture display LOD + border linework…");
@@ -234,8 +302,8 @@ if (process.env.CITIZEN_BUILD_PREF_ONLY === "1") {
 
 /** Designated cities (政令市) — GeoJSON is ward-level; merge wards into one shape. */
 const MULTI_WARD_PREFIXES = {
-  "141003": ["1410", "1411"],
-  "271004": ["2710", "2711", "2712"],
+  141003: ["1410", "1411"],
+  271004: ["2710", "2711", "2712"],
 };
 
 function wardPrefixesFor(entry) {
@@ -251,47 +319,86 @@ function n03CandidatesForPrefix(prefix4) {
   return codes;
 }
 
-async function fetchMunicipalityShape(entry) {
-  const prefNum = entry.lgCode.slice(0, 2);
-  const n03 = entry.lgCode.slice(0, 5);
-  const directUrl = `${NIIYZ_BASE}/${prefNum}/${n03}.json`;
-  try {
-    const geo = await fetchJson(directUrl);
-    const feature = geo.features?.[0];
-    if (!feature?.geometry) throw new Error("no geometry");
-    return shapeFromRings(ringsFromGeometry(feature.geometry));
-  } catch {
-    const allRings = [];
-    const seen = new Set();
-    for (const prefix4 of wardPrefixesFor(entry)) {
-      for (const candidate of n03CandidatesForPrefix(prefix4)) {
-        if (seen.has(candidate)) continue;
-        seen.add(candidate);
-        try {
-          const geo = await fetchJson(`${NIIYZ_BASE}/${prefNum}/${candidate}.json`);
-          const feature = geo.features?.[0];
-          if (!feature?.geometry) continue;
-          allRings.push(...ringsFromGeometry(feature.geometry));
-        } catch {
-          /* ward file not present */
-        }
+function geoshapeUrl(n03) {
+  return `${GEOSHAPE_BASE}/${n03}.geojson`;
+}
+
+function catalogHasChildWards(entry) {
+  if (!entry.nameJa?.endsWith("市")) return false;
+  const city = entry.nameJa;
+  return catalog.some(
+    (other) =>
+      other.lgCode !== entry.lgCode &&
+      other.nameJa.startsWith(city) &&
+      other.nameJa.includes("区"),
+  );
+}
+
+async function fetchMergedWards(entry) {
+  const allRings = [];
+  const seen = new Set();
+  for (const prefix4 of wardPrefixesFor(entry)) {
+    for (const candidate of n03CandidatesForPrefix(prefix4)) {
+      if (seen.has(candidate)) continue;
+      seen.add(candidate);
+      try {
+        const geo = await fetchJson(geoshapeUrl(candidate));
+        allRings.push(...ringsFromGeoJson(geo));
+      } catch {
+        /* ward file not present */
       }
     }
-    if (!allRings.length) throw new Error(`no boundary for ${entry.lgCode}`);
-    return shapeFromRings(allRings);
+  }
+  if (!allRings.length) throw new Error(`no boundary for ${entry.lgCode}`);
+  return shapeFromRings(allRings);
+}
+
+async function fetchMunicipalityShape(entry) {
+  const n03 = entry.lgCode.slice(0, 5);
+  try {
+    const geo = await fetchJson(geoshapeUrl(n03));
+    const rings = ringsFromGeoJson(geo);
+    if (!rings.length) throw new Error("no geometry");
+    return shapeFromRings(rings);
+  } catch {
+    if (catalogHasChildWards(entry)) return null;
+    return fetchMergedWards(entry);
   }
 }
 
-console.log("Municipality boundaries (JapanCityGeoJson)…");
+async function fetchUndecidedLand(municipalityOut, byPrefecture) {
+  const added = [];
+  await mapPool(PREFECTURES, FETCH_CONCURRENCY, async (pref) => {
+    try {
+      const geo = await fetchJson(`${NIIYZ_BASE}/${pref.num}/UNDECIDED_LAND.json`);
+      const rings = ringsFromGeoJson(geo);
+      if (!rings.length) return;
+      const id = `u:${pref.code}`;
+      municipalityOut[id] = shapeFromRings(rings);
+      byPrefecture[pref.code].push(id);
+      added.push(id);
+    } catch {
+      /* most prefectures have no 所属未定地 file */
+    }
+  });
+  return added;
+}
+
+console.log("Municipality boundaries (Geoshape N03)…");
 const byPrefecture = Object.fromEntries(PREFECTURES.map((p) => [p.code, []]));
 const municipalityOut = {};
 let fetched = 0;
 let missing = 0;
+let skippedParents = 0;
 const missingCodes = [];
 
 await mapPool(catalog, FETCH_CONCURRENCY, async (entry) => {
   try {
     const shape = await fetchMunicipalityShape(entry);
+    if (!shape) {
+      skippedParents++;
+      return;
+    }
     municipalityOut[entry.lgCode] = shape;
     byPrefecture[entry.prefectureCode].push(entry.lgCode);
     fetched++;
@@ -301,25 +408,24 @@ await mapPool(catalog, FETCH_CONCURRENCY, async (entry) => {
   }
 });
 
-for (const pref of PREFECTURES) {
-  const codes = byPrefecture[pref.code];
-  const subset = {};
-  for (const code of codes) {
-    if (municipalityOut[code]) subset[code] = municipalityOut[code];
-  }
-  writeFileSync(join(MUNI_DIR, `${pref.code}.generated.json`), JSON.stringify(subset));
-}
+const undecided = await fetchUndecidedLand(municipalityOut, byPrefecture);
+console.log(`  ${undecided.length} 所属未定地 prefecture files`);
 
 writeFileSync(join(OUT_DIR, "municipalities.generated.json"), JSON.stringify(municipalityOut));
-writeFileSync(join(OUT_DIR, "municipalities-by-prefecture.generated.json"), JSON.stringify(byPrefecture));
+writeFileSync(
+  join(OUT_DIR, "municipalities-by-prefecture.generated.json"),
+  JSON.stringify(byPrefecture),
+);
 
 const manifest = {
   bundledInApp: true,
-  municipalitySource: "niiyz/JapanCityGeoJson (MLIT N03)",
-  prefectureSource: "smartnews-smri/japan-topography s0010 (MLIT N03)",
+  municipalitySource: "geoshape.ex.nii.ac.jp city geojson/latest (MLIT N03)",
+  prefectureSource: "dataofjapan/land japan.geojson (shared prefecture borders)",
   municipalityCount: fetched,
   missingMunicipalities: missing,
   missingCodes,
+  skippedDesignatedCityParents: skippedParents,
+  undecidedLand: undecided,
   muniMaxRingPoints: MUNI_MAX_RING_POINTS,
   prefMaxRingPoints: PREF_MAX_RING_POINTS,
   prefectureGeojson: "s0001",

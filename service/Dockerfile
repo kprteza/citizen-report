@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1
-
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
 RUN apt-get update \
@@ -29,7 +27,7 @@ COPY --from=build --chown=citizen:citizen /app/package.json /app/package-lock.js
 COPY --from=build --chown=citizen:citizen /app/service/package.json service/package.json
 COPY --from=build --chown=citizen:citizen /app/node_modules node_modules
 COPY --from=build --chown=citizen:citizen /app/service/dist service/dist
-COPY --chown=citizen:citizen service/db/schema.sql service/db/schema.sql
+COPY --chown=citizen:citizen service/db service/db
 COPY --chown=citizen:citizen service/config service/config
 COPY --chown=citizen:citizen service/data service/data
 

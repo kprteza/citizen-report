@@ -178,6 +178,6 @@ export class DynamoReportRepository implements ReportRepository {
       );
     }
     items.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-    return items.slice(0, query.limit ?? 1000);
+    return items.slice(0, query.limit ?? 5000);
   }
 }

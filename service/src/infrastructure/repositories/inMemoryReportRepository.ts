@@ -77,7 +77,7 @@ export class InMemoryReportRepository implements ReportRepository {
         );
       })
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-      .slice(0, query.limit ?? 1000)
+      .slice(0, query.limit ?? 5000)
       .map((r) => ({ ...r }));
   }
 

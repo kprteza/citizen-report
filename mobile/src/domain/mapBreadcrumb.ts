@@ -60,6 +60,22 @@ export function mapBreadcrumbParts(
   return [japan];
 }
 
+/** Municipality (and prefecture) under a pin, or empty when geometry is not loaded. */
+export function pinDetailLocationLabel(
+  point: { latitude: number; longitude: number },
+  locale: string,
+): string {
+  const isJa = locale === "ja";
+  const prefCode = prefectureCodeForPoint(point);
+  const pref = prefCode ? JAPAN_PREFECTURES.find((p) => p.code === prefCode) : undefined;
+  const cityCode = municipalityCodeForPoint(point);
+  const city = cityCode ? getCity(cityCode) : undefined;
+  const cityName = city ? (isJa ? city.nameJa : city.name) : undefined;
+  const prefName = pref ? (isJa ? pref.nameJa : pref.name) : undefined;
+  if (cityName && prefName) return isJa ? `${cityName}、${prefName}` : `${cityName}, ${prefName}`;
+  return cityName ?? prefName ?? "";
+}
+
 /** True when the user has panned or zoomed noticeably away from their scope anchor. */
 export function hasPannedFromScope(current: MapRegionView, anchor: MapRegionView): boolean {
   const latDiff = Math.abs(current.latitude - anchor.latitude);

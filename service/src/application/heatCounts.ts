@@ -23,12 +23,14 @@ export interface HeatCountRepository {
     regionId: string,
     issueType: IssueType,
     delta?: number,
+    observedAt?: Date | string,
   ): Promise<number>;
   decrement(
     layer: HeatLayer,
     regionId: string,
     issueType: IssueType,
     delta?: number,
+    observedAt?: Date | string,
   ): Promise<number>;
   list(query: HeatCountQuery): Promise<HeatCountCell[]>;
   rebuildFromReports(): Promise<number>;
