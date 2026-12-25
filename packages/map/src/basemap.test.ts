@@ -9,6 +9,7 @@ import {
   CLUSTER_DOT_COLOR,
   STREET_CROSSFADE_CSS,
   STREET_CROSSFADE_MS,
+  TILE_BLEED_PX,
   STREET_TILE_DETECT_RETINA,
   STREET_TILE_KEEP_BUFFER,
   STREET_TILE_UPDATE_WHEN_IDLE,
@@ -28,9 +29,13 @@ import {
 test("street tiles are ESRI World Street CDN, not GSI clutter or CARTO watermarks", () => {
   assert.match(STREET_TILE_URL, /arcgisonline\.com\/ArcGIS\/rest\/services\/World_Street_Map/);
   assert.match(STREET_TILE_URL, /\{z\}\/\{y\}\/\{x\}/);
-  assert.doesNotMatch(STREET_TILE_URL, /cyberjapandata|gsi\.go\.jp|cartocdn|apikey|pale|std|light_all|Light_Gray|openstreetmap\.fr\/hot/i);
+  assert.doesNotMatch(
+    STREET_TILE_URL,
+    /cyberjapandata|gsi\.go\.jp|cartocdn|apikey|pale|std|light_all|Light_Gray|openstreetmap\.fr\/hot/i,
+  );
   assert.match(DARK_TILE_URL, /World_Dark_Gray_Base/);
-  assert.doesNotMatch(DARK_TILE_URL, /cartocdn|dark_all|dark_nolabels|apikey/i);
+  assert.doesNotMatch(DARK_TILE_URL, /Dark_Gray_Reference|cartocdn|dark_all|dark_nolabels|apikey/i);
+  assert.equal(TILE_BLEED_PX, 1);
   assert.equal(DARK_TILE_CLASS, "cr-dark-tiles");
   assert.equal(STREET_TILE_CLASS, "cr-street-tiles");
   assert.equal(STREET_TILE_KEEP_BUFFER, 3);

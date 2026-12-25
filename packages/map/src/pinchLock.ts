@@ -5,16 +5,21 @@
  * redrawn when the tile zoom changes, or when a pan or pinch would otherwise
  * slide the viewport off the painted area.
  */
-import { STREET_CROSSFADE_CSS } from "./basemap";
+import { STREET_CROSSFADE_CSS, TILE_BLEED_PX } from "./basemap";
 
 /** Street tiles are a regular light sheet; do not invert the pane Leaflet transforms. */
 export const DARK_TILE_IMAGE_FILTER = "none";
+/**
+ * Leaflet CSS sets `mix-blend-mode: plus-lighter` on tiles (Chromium #600120).
+ * Combined with 1px bleed that additive blend paints a bright grid at every
+ * tile edge; `normal` plus the bleed closes gaps without lighting the overlap.
+ */
 
 export const LEAFLET_PINCH_CSS =
   ".leaflet-container{background:#0b1220 !important;}" +
   ".leaflet-container:not(.cr-ready){opacity:0 !important;}" +
   ".leaflet-tile-pane{filter:none !important;will-change:transform;opacity:1 !important;}" +
-  ".leaflet-tile-pane img.leaflet-tile,.leaflet-cr-dark-pane img.leaflet-tile,.leaflet-cr-street-pane img.leaflet-tile{filter:none;transition:none !important;}" +
+  ".leaflet-container img.leaflet-tile,.leaflet-tile-pane img.leaflet-tile,.leaflet-cr-dark-pane img.leaflet-tile,.leaflet-cr-street-pane img.leaflet-tile{filter:none;transition:none !important;mix-blend-mode:normal !important;}" +
   ".leaflet-cr-dark-pane{opacity:1;}" +
   ".leaflet-cr-street-pane{opacity:0;transition:" +
   STREET_CROSSFADE_CSS +
@@ -48,6 +53,16 @@ export const PINCH_LOCK_BODY = `
       if (!isSvg) return origTransform.call(this, el, offset, scale);
       var pos = offset || { x: 0, y: 0 };
       el.style.transform = "translate(" + pos.x + "px," + pos.y + "px)" + (scale ? " scale(" + scale + ")" : "");
+    };
+  }
+  if (L.GridLayer && L.GridLayer.prototype && !L.GridLayer.prototype.__crTileBleed) {
+    L.GridLayer.prototype.__crTileBleed = true;
+    var origInitTile = L.GridLayer.prototype._initTile;
+    L.GridLayer.prototype._initTile = function (tile) {
+      origInitTile.call(this, tile);
+      var size = this.getTileSize();
+      tile.style.width = (size.x + ${TILE_BLEED_PX}) + "px";
+      tile.style.height = (size.y + ${TILE_BLEED_PX}) + "px";
     };
   }
   if (!L.Map || !L.Map.addInitHook) return;

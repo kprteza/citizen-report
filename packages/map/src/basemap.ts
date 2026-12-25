@@ -19,11 +19,12 @@ export const STREET_TILE_URL =
  * Dark basemap under the translucent heat overlay. CARTO Dark Matter
  * (`dark_all`) returns a 2 KB "API key required" watermark from Japan.
  * ESRI Dark Gray Canvas is the same CDN as the street sheet (~60ms, no key).
+ * Country-name "JAPAN" is baked into World_Dark_Gray_Base; World_Dark_Gray_Reference
+ * is a separate city-label sheet we do not load.
  */
 export const DARK_TILE_URL =
   "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}";
-export const DARK_TILE_ATTRIBUTION =
-  "Tiles © Esri — Esri, HERE, Garmin, FAO, NOAA, USGS";
+export const DARK_TILE_ATTRIBUTION = "Tiles © Esri — Esri, HERE, Garmin, FAO, NOAA, USGS";
 export const DARK_TILE_CLASS = "cr-dark-tiles";
 export const STREET_TILE_CLASS = "cr-street-tiles";
 /** Labels ship in the street tiles — no second reference layer. */
@@ -46,6 +47,11 @@ export const STREET_TILE_WARM_EXTRA = 0;
 /** Municipality canvas ↔ street raster, whole-pane fade (not per tile). Instant Japan reset skips this. */
 export const STREET_CROSSFADE_MS = 240;
 export const STREET_CROSSFADE_CSS = `opacity ${STREET_CROSSFADE_MS}ms ease`;
+/**
+ * Extra CSS pixels on each raster tile so adjacent 256×256 images overlap.
+ * Closes the classic Leaflet 1px gap at fractional zoom / non-integer DPR.
+ */
+export const TILE_BLEED_PX = 1;
 
 /** Individual dots when the pin tier first opens. */
 export const PIN_DOT_RADIUS = 5.5;

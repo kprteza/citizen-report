@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { installLeafletPinchLock, LEAFLET_PINCH_CSS } from "./pinchLock.js";
+import { installLeafletPinchLock, LEAFLET_PINCH_CSS, PINCH_LOCK_BODY } from "./pinchLock.js";
 
 test("desktop chrome keeps leaflet's 3d svg transform", () => {
   const el = { tagName: "svg", style: { transform: "" } };
@@ -75,6 +75,8 @@ test("the tile filter is not on the pane leaflet transforms", () => {
   assert.doesNotMatch(LEAFLET_PINCH_CSS, /cr-streets\{background:#f4f4f2/);
   assert.match(LEAFLET_PINCH_CSS, /leaflet-tile-pane\{filter:none/);
   assert.match(LEAFLET_PINCH_CSS, /img\.leaflet-tile\{filter:none;transition:none/);
+  assert.match(LEAFLET_PINCH_CSS, /mix-blend-mode:normal/);
+  assert.doesNotMatch(LEAFLET_PINCH_CSS, /plus-lighter/);
   assert.doesNotMatch(LEAFLET_PINCH_CSS, /img\.leaflet-tile\{[^}]*opacity/);
   assert.match(LEAFLET_PINCH_CSS, /leaflet-cr-dark-pane\{opacity:1/);
   assert.doesNotMatch(LEAFLET_PINCH_CSS, /cr-streets \.leaflet-cr-dark-pane\{opacity:0/);
@@ -87,8 +89,43 @@ test("the tile filter is not on the pane leaflet transforms", () => {
   assert.match(LEAFLET_PINCH_CSS, /cr-ready/);
 });
 
-test("the lock paints onto the tile container and does not steal the pinch", async () => {
-  const { PINCH_LOCK_BODY } = await import("./pinchLock.js");
+test("grid tiles bleed 1px so fractional zoom / high DPR seams close", () => {
+  const tile256 = { style: { width: "", height: "" } };
+  const tile128 = { style: { width: "", height: "" } };
+  const proto: {
+    __crTileBleed?: boolean;
+    _initTile: (
+      this: { getTileSize: () => { x: number; y: number } },
+      tile: { style: { width: string; height: string } },
+    ) => void;
+  } = {
+    _initTile(tile) {
+      const size = this.getTileSize();
+      tile.style.width = size.x + "px";
+      tile.style.height = size.y + "px";
+    },
+  };
+  const L = {
+    DomUtil: {},
+    GridLayer: { prototype: proto },
+    Map: { addInitHook() {} },
+  };
+  installLeafletPinchLock(L);
+  assert.equal(proto.__crTileBleed, true);
+  const layer256 = { getTileSize: () => ({ x: 256, y: 256 }), _initTile: proto._initTile };
+  layer256._initTile(tile256);
+  assert.equal(tile256.style.width, "257px");
+  assert.equal(tile256.style.height, "257px");
+  const layer128 = { getTileSize: () => ({ x: 128, y: 128 }), _initTile: proto._initTile };
+  layer128._initTile(tile128);
+  assert.equal(tile128.style.width, "129px");
+  assert.equal(tile128.style.height, "129px");
+});
+
+test("the lock paints onto the tile container and does not steal the pinch", () => {
+  assert.match(PINCH_LOCK_BODY, /__crTileBleed/);
+  assert.match(PINCH_LOCK_BODY, /size\.x \+ 1/);
+  assert.match(PINCH_LOCK_BODY, /size\.y \+ 1/);
   assert.match(PINCH_LOCK_BODY, /level\.el\.appendChild\(wrap\)/);
   assert.match(PINCH_LOCK_BODY, /data-cr-lock-wrap/);
   assert.match(PINCH_LOCK_BODY, /className === "cr-lock-grid"/);
@@ -113,8 +150,7 @@ test("the lock paints onto the tile container and does not steal the pinch", asy
   assert.match(PINCH_LOCK_BODY, /_crPinHit/);
 });
 
-test("the lock does not reproject Japan on every pinch or pan frame", async () => {
-  const { PINCH_LOCK_BODY } = await import("./pinchLock.js");
+test("the lock does not reproject Japan on every pinch or pan frame", () => {
   assert.match(PINCH_LOCK_BODY, /map\.on\("zoomend"/);
   assert.match(PINCH_LOCK_BODY, /map\.on\("moveend"/);
   assert.match(PINCH_LOCK_BODY, /cr-heat-style/);
