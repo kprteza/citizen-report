@@ -35,6 +35,7 @@ import {
   japanLngLatMaxBounds,
   labelsToGeoJSON,
   liveHeatSheet,
+  sameMapLibreZoom,
   loadPrefectureBoundaries,
   minZoomForSize,
   nationalCamera,
@@ -94,6 +95,7 @@ function geoSource(map: MapLibreMap, id: string): GeoJSONSource | null {
 }
 
 const lastSheetKey = new WeakMap<MapLibreMap, string>();
+const lastLiveZoom = new WeakMap<MapLibreMap, number>();
 
 function applySheetPaint(
   map: MapLibreMap,
@@ -128,12 +130,16 @@ function applySheetPaint(
 function applyLiveSheet(map: MapLibreMap, instant: boolean) {
   const view = currentRegion(map);
   if (!view) return;
+  const zoom = map.getZoom();
+  const prevZoom = lastLiveZoom.get(map);
+  if (!instant && prevZoom != null && sameMapLibreZoom(zoom, prevZoom)) return;
   const sheet = liveHeatSheet(view);
   const heat =
     sheet.heat === "municipality" && !(map as HeatHostMap).__crMuniReady
       ? "prefecture"
       : sheet.heat;
   const key = `${heat}:${sheet.street ? 1 : 0}`;
+  lastLiveZoom.set(map, zoom);
   if (!instant && lastSheetKey.get(map) === key) return;
   applySheetPaint(map, heat, sheet.street, instant);
 }
@@ -559,7 +565,6 @@ export default function MapLibreReportMap({
       });
     };
     map.on("zoom", onZoomLive);
-    map.on("move", onZoomLive);
 
     let lastMinZoom = minZoomForSize(width, height);
     const onResize = () => {

@@ -212,13 +212,16 @@ export function isCoordinateInJapan(point: { latitude: number; longitude: number
   );
 }
 
+/** City-scale GPS frame — municipality zoom, not prefecture. */
+export const USER_LOCATION_DELTA = 0.08;
+
 /** City-scale frame centered on the device, clamped to the Japan map. */
 export function viewForUserLocation(point: { latitude: number; longitude: number }): MapRegionView {
   return sanitizeMapRegion({
     latitude: point.latitude,
     longitude: point.longitude,
-    latitudeDelta: 0.08,
-    longitudeDelta: 0.08,
+    latitudeDelta: USER_LOCATION_DELTA,
+    longitudeDelta: USER_LOCATION_DELTA,
   });
 }
 

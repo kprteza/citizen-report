@@ -1,5 +1,5 @@
 import type { HeatCellLayer } from "./mapDensity";
-import type { MapRegionView } from "./mapView";
+import { sameMapZoom, type MapRegionView } from "./mapView";
 import { mapLayerState } from "./mapLayerState";
 import { JAPAN_PREFECTURES } from "./regions/catalog";
 import {
@@ -324,4 +324,17 @@ export function liveMuniBoxesFromCodes(codes: string[]): LiveMuni[] {
 export function liveHeatSheet(view: MapRegionView): { heat: HeatCellLayer; street: boolean } {
   const state = mapLayerState(view);
   return { heat: state.heat, street: state.street };
+}
+
+/**
+ * Panning at the same zoom never changes the heat/street sheet.
+ * Zoom-in / zoom-out past the coverage threshold still retier.
+ */
+export function freezeHeatSheetOnPan(
+  prevView: MapRegionView | null | undefined,
+  nextView: MapRegionView,
+  prevSheet: { heat: HeatCellLayer; street: boolean } | null | undefined,
+): { heat: HeatCellLayer; street: boolean } {
+  if (prevView && prevSheet && sameMapZoom(prevView, nextView)) return prevSheet;
+  return liveHeatSheet(nextView);
 }

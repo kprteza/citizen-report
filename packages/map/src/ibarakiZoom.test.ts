@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 import { areaLabelsForView } from "./areaLabels";
 import { alignedHeatOverlay, heatCellsFromAggregates, overlayCellsForDisplay } from "./mapDensity";
 import { resolveMapTier, type MapTierState } from "./mapTier";
-import { sameMapZoom, type MapRegionView } from "./mapView";
+import { freezeHeatSheetOnPan, liveHeatSheet } from "./liveTierStandalone";
+import { sameMapLibreZoom, sameMapZoom, type MapRegionView } from "./mapView";
 import { samplePrefectureCoverage } from "./viewportCoverage";
 import { mercatorX, mercatorY } from "./lock";
 import {
@@ -216,8 +217,10 @@ test("panning from Ibaraki municipalities to Tokyo at the same zoom keeps the ti
   const entered = resolveMapTier(MACRO, ibaraki);
   assert.equal(entered.heat, "municipality");
   assert.equal(sameMapZoom(ibaraki, tokyo), true);
-  const afterPan = sameMapZoom(ibaraki, tokyo) ? entered : resolveMapTier(entered, tokyo);
+  const started = liveHeatSheet(ibaraki);
+  assert.equal(started.heat, "municipality");
+  const afterPan = freezeHeatSheetOnPan(ibaraki, tokyo, started);
   assert.equal(afterPan.heat, "municipality");
-  const ifRetiered = resolveMapTier(entered, tokyo);
-  assert.equal(ifRetiered.heat, "municipality");
+  assert.equal(sameMapLibreZoom(10, 10), true);
+  assert.equal(sameMapLibreZoom(10, 10.002), false);
 });

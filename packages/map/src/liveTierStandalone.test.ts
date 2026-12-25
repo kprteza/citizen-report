@@ -4,8 +4,10 @@ import {
   LIVE_TIER_PAYLOAD_MAX_BYTES,
   buildLiveTierPayload,
   evaluateSheetFromPayload,
+  freezeHeatSheetOnPan,
   liveHeatSheet,
 } from "./liveTierStandalone";
+import { sameMapLibreZoom, sameMapZoom } from "./mapView";
 import { EVALUATE_SHEET_SRC } from "./liveTierEvaluatorSrc";
 import { resolveMapTier } from "./mapTier";
 import { loadMunicipalitiesForPrefectures, loadPrefectureBoundaries } from "./regions/boundaries";
@@ -68,6 +70,36 @@ test("liveHeatSheet matches the deterministic camera → tier rule", () => {
   assert.equal(liveHeatSheet(tokyoMuniView).heat, "municipality");
   assert.equal(liveHeatSheet(omeView).heat, "municipality");
   assert.equal(liveHeatSheet(streetView).street, true);
+});
+
+test("panning at municipality zoom never drops to prefecture until the user zooms out", () => {
+  const gpsOme: MapRegionView = {
+    latitude: 35.788,
+    longitude: 139.275,
+    latitudeDelta: 0.08,
+    longitudeDelta: 0.08,
+  };
+  const started = liveHeatSheet(gpsOme);
+  assert.equal(started.heat, "municipality");
+  const pans: MapRegionView[] = [
+    { ...gpsOme, latitude: 35.861, longitude: 139.645 },
+    { ...gpsOme, latitude: 35.664, longitude: 138.568 },
+    { ...gpsOme, latitude: 35.447, longitude: 139.642 },
+    { ...gpsOme, latitude: 35.5, longitude: 139.9 },
+  ];
+  let sheet = started;
+  let prev = gpsOme;
+  for (const next of pans) {
+    assert.equal(sameMapZoom(prev, next), true);
+    sheet = freezeHeatSheetOnPan(prev, next, sheet);
+    assert.equal(sheet.heat, "municipality", `${next.latitude},${next.longitude}`);
+    prev = next;
+  }
+  const zoomedOut = freezeHeatSheetOnPan(prev, kantoView, sheet);
+  assert.equal(sameMapZoom(prev, kantoView), false);
+  assert.equal(zoomedOut.heat, "prefecture");
+  assert.equal(sameMapLibreZoom(11.822, 11.8224), true);
+  assert.equal(sameMapLibreZoom(11.822, 11.82), false);
 });
 
 test("zooming out from Ōme to Kanto collapses municipalities at the same point both ways", () => {

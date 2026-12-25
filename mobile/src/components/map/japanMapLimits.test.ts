@@ -1,6 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  freezeHeatSheetOnPan,
+  liveHeatSheet,
+} from "../../../../packages/map/src/liveTierStandalone";
+import { loadPrefectureBoundaries } from "../../../../packages/map/src/regions/boundaries";
+import {
   clampMapRegion,
   JAPAN_MAX_ZOOM_OUT,
   JAPAN_NATIONAL_CENTER,
@@ -11,6 +16,8 @@ import {
   japanNativeMinZoomLevel,
   outsideJapanMaskLeafletRings,
   outsideJapanMaskRings,
+  USER_LOCATION_DELTA,
+  viewForUserLocation,
 } from "./japanMapLimits";
 
 test("national max zoom uses landmass padding", () => {
@@ -128,4 +135,17 @@ test("outsideJapanMaskLeafletRings is outer world plus rectangular hole", () => 
   assert.equal(rings.length, 2);
   assert.equal(rings[0]?.length, 4);
   assert.equal(rings[1]?.length, 4);
+});
+
+test("GPS location lands in municipality and panning at that zoom stays there", async () => {
+  await loadPrefectureBoundaries();
+  assert.equal(USER_LOCATION_DELTA, 0.08);
+  const ome = viewForUserLocation({ latitude: 35.788, longitude: 139.275 });
+  const tokyo = viewForUserLocation({ latitude: 35.68, longitude: 139.76 });
+  assert.equal(liveHeatSheet(ome).heat, "municipality");
+  assert.equal(liveHeatSheet(tokyo).heat, "municipality");
+  assert.notEqual(liveHeatSheet(ome).heat, "prefecture");
+  const pan = viewForUserLocation({ latitude: 35.861, longitude: 139.645 });
+  const held = freezeHeatSheetOnPan(ome, pan, liveHeatSheet(ome));
+  assert.equal(held.heat, "municipality");
 });

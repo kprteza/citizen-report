@@ -352,16 +352,23 @@ html, body, #map {
       }
       streetWanted = !!street;
     }
+    var lastLiveZoom = NaN;
     function applyLiveSheet(instant) {
       var payload = window.__CR_LIVE_PAYLOAD;
       if (!payload || typeof __CR_EVAL_SHEET !== "function") {
         if (instant) applySheet("macro", false, true);
         return;
       }
+      var zoom = map.getZoom();
+      if (!instant && isFinite(lastLiveZoom) && Math.abs(zoom - lastLiveZoom) < 1e-3) return;
       var sheet = __CR_EVAL_SHEET(currentView(), payload);
       var heat = sheet.heat === "municipality" && !muniReady ? "prefecture" : sheet.heat;
       var key = heat + ":" + (sheet.street ? "1" : "0");
-      if (!instant && key === lastSheetKey) return;
+      if (!instant && key === lastSheetKey) {
+        lastLiveZoom = zoom;
+        return;
+      }
+      lastLiveZoom = zoom;
       applySheet(heat, sheet.street, instant);
     }
     function currentView() {
@@ -521,13 +528,6 @@ html, body, #map {
     });
     var liveRaf = 0;
     map.on("zoom", function() {
-      if (liveRaf) return;
-      liveRaf = requestAnimationFrame(function() {
-        liveRaf = 0;
-        applyLiveSheet(false);
-      });
-    });
-    map.on("move", function() {
       if (liveRaf) return;
       liveRaf = requestAnimationFrame(function() {
         liveRaf = 0;

@@ -75,7 +75,7 @@ export {
 export { areaLabelsForView, areaName, countsByAreaId } from "./areaLabels";
 export type { AreaLabel } from "./areaLabels";
 export type { MapRegionView } from "./mapView";
-export { sameMapZoom } from "./mapView";
+export { SAME_MAPLIBRE_ZOOM_EPS, sameMapLibreZoom, sameMapZoom } from "./mapView";
 export {
   CLUSTER_DOT_COLOR,
   PIN_CLUSTER_RADIUS_MAX,
@@ -240,6 +240,7 @@ export type { HeatCountApplyPlan } from "./heatMesh";
 export {
   buildLiveTierPayload,
   evaluateSheetFromPayload,
+  freezeHeatSheetOnPan,
   liveHeatSheet,
   LIVE_TIER_PAYLOAD_MAX_BYTES,
 } from "./liveTierStandalone";
