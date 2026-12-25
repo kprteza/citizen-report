@@ -70,12 +70,29 @@ export ANDROID_SDK_ROOT="$ANDROID_HOME"
 # Preview/release runtime env defaults
 export EXPO_PUBLIC_API_BASE_URL="${EXPO_PUBLIC_API_BASE_URL:-https://citizen-report-japan.com}"
 export EXPO_PUBLIC_ENABLE_EXTERNAL_DONATIONS="${EXPO_PUBLIC_ENABLE_EXTERNAL_DONATIONS:-true}"
-export EXPO_PUBLIC_UPDATES_ENABLED="${EXPO_PUBLIC_UPDATES_ENABLED:-true}"
+# Sideload Gradle APKs must run the JS we just bundled. A leftover expo-updates
+# cache from an older versionCode (same runtimeVersion / appVersion) can overlay
+# stale JS — that is what made c5 look like c4 on device even though the APK
+# bundle was new. Opt in with EXPO_PUBLIC_UPDATES_ENABLED=true if needed.
+export EXPO_PUBLIC_UPDATES_ENABLED="${EXPO_PUBLIC_UPDATES_ENABLED:-false}"
 export EXPO_PUBLIC_UPDATES_URL="${EXPO_PUBLIC_UPDATES_URL:-https://updates.citizen-report-japan.com/api/manifest}"
 export EXPO_PUBLIC_APK_VERSION_URL="${EXPO_PUBLIC_APK_VERSION_URL:-https://citizen-report-japan.com/downloads/android/version.json}"
 export ANDROID_VERSION_CODE="${ANDROID_VERSION_CODE:-1}"
 
 cd "$MOBILE"
+
+# packages/map has no dist/ build — Metro compiles ../packages/map/src via
+# metro.config.js watchFolders. Still wipe Metro/Expo caches so a previous
+# transform of those files cannot be treated as UP-TO-DATE.
+echo "==> Clearing Metro / Expo / Gradle JS caches…"
+rm -rf \
+  "$MOBILE/node_modules/.cache" \
+  "$MOBILE/.expo" \
+  "${TMPDIR:-/tmp}/metro-cache" \
+  "${TMPDIR:-/tmp}/haste-map"* \
+  "$MOBILE/android/app/build/generated/assets" \
+  "$MOBILE/android/app/build/generated/res/react" \
+  "$MOBILE/android/app/build/intermediates/sourcemaps/react"
 
 echo "==> Running expo prebuild (android)…"
 CI=1 npx expo prebuild --platform android --clean
@@ -122,9 +139,40 @@ else
   echo "==> No ANDROID_KEYSTORE_PATH set; building with debug signing (fine for local testing)"
 fi
 
-echo "==> Running Gradle :app:assembleRelease…"
+# Force Metro --reset-cache on every release bundle. packages/map lives outside
+# mobile/, so Gradle's createBundleReleaseJsAndAssets inputs otherwise miss it.
+node -e '
+  const fs = require("fs");
+  const p = process.argv[1];
+  let s = fs.readFileSync(p, "utf8");
+  if (s.includes("extraPackagerArgs = [\"--reset-cache\"]")) process.exit(0);
+  if (!s.includes("extraPackagerArgs")) {
+    console.error("Error: extraPackagerArgs not found in", p);
+    process.exit(1);
+  }
+  s = s.replace(
+    /\/\/\s*extraPackagerArgs = \[\]/,
+    "extraPackagerArgs = [\"--reset-cache\"]",
+  );
+  if (!s.includes("extraPackagerArgs = [\"--reset-cache\"]")) {
+    s = s.replace(
+      /extraPackagerArgs\s*=\s*\[[^\]]*\]/,
+      "extraPackagerArgs = [\"--reset-cache\"]",
+    );
+  }
+  if (!s.includes("extraPackagerArgs = [\"--reset-cache\"]")) {
+    console.error("Error: failed to set extraPackagerArgs --reset-cache in", p);
+    process.exit(1);
+  }
+  fs.writeFileSync(p, s);
+' "$MOBILE/android/app/build.gradle"
+echo "==> extraPackagerArgs --reset-cache"
+
+echo "==> Running Gradle :app:clean :app:assembleRelease…"
 cd "$MOBILE/android"
-./gradlew :app:assembleRelease --no-daemon
+rm -rf "$MOBILE/android/app/build/generated/assets" \
+  "$MOBILE/android/app/build/generated/res/react"
+./gradlew :app:clean :app:assembleRelease --no-daemon --rerun-tasks
 
 APK_OUT="$MOBILE/android/app/build/outputs/apk/release/app-release.apk"
 if [[ ! -f "$APK_OUT" ]]; then
@@ -136,6 +184,9 @@ VERSION="$(node -p "require('$MOBILE/app.json').expo.version")"
 NAMED_APK="$MOBILE/android/app/build/outputs/apk/release/citizen-report-v${VERSION}-c${ANDROID_VERSION_CODE}.apk"
 cp "$APK_OUT" "$NAMED_APK"
 echo "==> Built APK: $NAMED_APK"
+
+echo "==> Verifying packaged JS is current (not a stale Metro cache)…"
+bash "$ROOT/scripts/verify-android-apk-js.sh" "$NAMED_APK"
 
 if [[ "$PUBLISH" == "true" ]]; then
   node "$ROOT/scripts/publish-android-apk.mjs" "$NAMED_APK" \

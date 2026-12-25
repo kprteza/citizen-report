@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "versionCode": 5,
-  "apkUrl": "https://citizen-report-japan.com/downloads/android/citizen-report-v1.0.0-c5.apk",
-  "releaseNotes": "MapLibre Japan map: clean full-Japan region view, 4-tier admin borders, pan-freeze lock, location-clustered dots, full N03 coasts, same-origin API."
+  "versionCode": 6,
+  "apkUrl": "https://citizen-report-japan.com/downloads/android/citizen-report-v1.0.0-c6.apk",
+  "releaseNotes": "MapLibre Japan map from a clean Gradle/Metro rebuild (versionCode 6): no SVG boot preview, 4-tier borders, dark municipal dashes, clustered dots, full N03 coasts. Sideload APKs disable Expo OTA so leftover updates cannot overlay old JS."
 }
