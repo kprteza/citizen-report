@@ -24,6 +24,13 @@ export const STREET_TILE_URL =
  */
 export const DARK_TILE_URL =
   "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}";
+/**
+ * World_Dark_Gray_Base Honshu land at municipality tile zoom (z11 inland Aichi).
+ * Low-zoom sheets sample lighter (~#3f3f41) and some adjacent z11 tiles are a
+ * washed urban gray (~#48484a); compositing uses this rural land RGB so an
+ * unloaded tile, a loaded tile, and the heat overlay share one luminance.
+ */
+export const DARK_TILE_LAND_COLOR = "#232227";
 export const DARK_TILE_ATTRIBUTION = "Tiles © Esri — Esri, HERE, Garmin, FAO, NOAA, USGS";
 export const DARK_TILE_CLASS = "cr-dark-tiles";
 export const STREET_TILE_CLASS = "cr-street-tiles";
@@ -36,6 +43,8 @@ export const STREET_TILE_MAX_NATIVE_ZOOM = 19;
 export const STREET_TILE_MAX_ZOOM = 18;
 /** Enough to pan without a hole; not enough to flood the CDN. */
 export const STREET_TILE_KEEP_BUFFER = 3;
+/** Extra parent tiles so zoom-out still has a cached lower-zoom sheet. */
+export const DARK_TILE_KEEP_BUFFER = 4;
 /** Load tiles during pan (async) so keepBuffer gaps fill without waiting for gesture end. */
 export const STREET_TILE_UPDATE_WHEN_IDLE = false;
 export const STREET_TILE_UPDATE_WHEN_ZOOMING = false;
@@ -91,7 +100,7 @@ export const DARK_TILE_LEAFLET_OPTIONS = {
   pane: "cr-dark",
   maxNativeZoom: STREET_TILE_MAX_NATIVE_ZOOM,
   maxZoom: STREET_TILE_MAX_ZOOM,
-  keepBuffer: STREET_TILE_KEEP_BUFFER,
+  keepBuffer: DARK_TILE_KEEP_BUFFER,
   updateWhenIdle: STREET_TILE_UPDATE_WHEN_IDLE,
   updateWhenZooming: STREET_TILE_UPDATE_WHEN_ZOOMING,
   updateInterval: STREET_TILE_UPDATE_INTERVAL,

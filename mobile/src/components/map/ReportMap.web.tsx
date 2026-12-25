@@ -40,8 +40,11 @@ import {
   STREET_TILE_MAX_ZOOM,
   STREET_TILE_URL,
   STREET_TILE_WARM_EXTRA,
+  DARK_TILE_LAND_COLOR,
   DARK_TILE_LEAFLET_OPTIONS,
   DARK_TILE_URL,
+  JAPAN_LAND_BOX,
+  japanLandFillRings,
   USER_DOT_RADIUS,
   issueIconHtml,
   streetTileUrlFor,
@@ -79,6 +82,9 @@ import {
 } from "./mapBorderRender";
 
 installLeafletPinchLock(L);
+if (typeof window !== "undefined") {
+  (window as Window & { __CR_JAPAN_LAND?: unknown }).__CR_JAPAN_LAND = japanLandFillRings();
+}
 
 const FLY_EASE = 0.18;
 
@@ -175,7 +181,52 @@ function warmStreetTiles(map: L.Map) {
   }
 }
 
+function publishJapanLandRings() {
+  if (typeof window === "undefined") return;
+  (window as Window & { __CR_JAPAN_LAND?: unknown }).__CR_JAPAN_LAND = japanLandFillRings();
+}
+
+function JapanLandFill() {
+  const map = useMap();
+  useLayoutEffect(() => {
+    if (!map.getPane("cr-land")) {
+      const pane = map.createPane("cr-land");
+      pane.style.zIndex = "140";
+    }
+    publishJapanLandRings();
+  }, [map]);
+  const positions = useMemo(
+    () => [
+      [
+        [JAPAN_LAND_BOX.minLat, JAPAN_LAND_BOX.minLng],
+        [JAPAN_LAND_BOX.minLat, JAPAN_LAND_BOX.maxLng],
+        [JAPAN_LAND_BOX.maxLat, JAPAN_LAND_BOX.maxLng],
+        [JAPAN_LAND_BOX.maxLat, JAPAN_LAND_BOX.minLng],
+      ] as [number, number][],
+    ],
+    [],
+  );
+  return (
+    <Polygon
+      pane="cr-land"
+      positions={positions}
+      pathOptions={{
+        className: "cr-japan-land-fill",
+        color: "transparent",
+        fillColor: DARK_TILE_LAND_COLOR,
+        fillOpacity: 1,
+        weight: 0,
+      }}
+      interactive={false}
+    />
+  );
+}
+
 function ensureStreetHeatPanes(map: L.Map) {
+  if (!map.getPane("cr-land")) {
+    const land = map.createPane("cr-land");
+    land.style.zIndex = "140";
+  }
   if (!map.getPane("cr-heat")) {
     const heat = map.createPane("cr-heat");
     heat.style.zIndex = "350";
@@ -832,6 +883,7 @@ export default function ReportMap({
             instantKey={focusTarget?.key}
             onMountStreet={setMountStreet}
           />
+          <JapanLandFill />
           <TileLayer url={DARK_TILE_URL} {...DARK_TILE_LEAFLET_OPTIONS} />
           {mountStreet ? (
             <TileLayer url={STREET_TILE_URL} {...STREET_TILE_LEAFLET_OPTIONS} />

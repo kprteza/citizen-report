@@ -5,7 +5,7 @@
  * redrawn when the tile zoom changes, or when a pan or pinch would otherwise
  * slide the viewport off the painted area.
  */
-import { STREET_CROSSFADE_CSS, TILE_BLEED_PX } from "./basemap";
+import { DARK_TILE_LAND_COLOR, STREET_CROSSFADE_CSS, TILE_BLEED_PX } from "./basemap";
 
 /** Street tiles are a regular light sheet; do not invert the pane Leaflet transforms. */
 export const DARK_TILE_IMAGE_FILTER = "none";
@@ -20,6 +20,10 @@ export const LEAFLET_PINCH_CSS =
   ".leaflet-container:not(.cr-ready){opacity:0 !important;}" +
   ".leaflet-tile-pane{filter:none !important;will-change:transform;opacity:1 !important;}" +
   ".leaflet-container img.leaflet-tile,.leaflet-tile-pane img.leaflet-tile,.leaflet-cr-dark-pane img.leaflet-tile,.leaflet-cr-street-pane img.leaflet-tile{filter:none;transition:none !important;mix-blend-mode:normal !important;}" +
+  ".leaflet-cr-dark-pane img.leaflet-tile{background:" +
+  DARK_TILE_LAND_COLOR +
+  ";visibility:inherit!important;}" +
+  ".leaflet-cr-land-pane{z-index:140;}" +
   ".leaflet-cr-dark-pane{opacity:1;}" +
   ".leaflet-cr-street-pane{opacity:0;transition:" +
   STREET_CROSSFADE_CSS +
@@ -65,9 +69,32 @@ export const PINCH_LOCK_BODY = `
       tile.style.height = (size.y + ${TILE_BLEED_PX}) + "px";
     };
   }
+  if (L.GridLayer && L.GridLayer.prototype && L.GridLayer.prototype._updateLevels && !L.GridLayer.prototype.__crSingleLevel) {
+    L.GridLayer.prototype.__crSingleLevel = true;
+    var origUpdateLevels = L.GridLayer.prototype._updateLevels;
+    L.GridLayer.prototype._updateLevels = function () {
+      var level = origUpdateLevels.apply(this, arguments);
+      if (this.options && this.options.className === "cr-lock-grid") return level;
+      var levels = this._levels;
+      if (!levels) return level;
+      var current = this._tileZoom;
+      for (var z in levels) {
+        var el = levels[z] && levels[z].el;
+        if (!el) continue;
+        var on = Number(z) === current;
+        el.style.opacity = on ? "1" : "0";
+        el.style.visibility = on ? "visible" : "hidden";
+      }
+      return level;
+    };
+  }
   if (!L.Map || !L.Map.addInitHook) return;
   L.Map.addInitHook(function () {
     var map = this;
+    if (!map.getPane("cr-land")) {
+      var landPane = map.createPane("cr-land");
+      landPane.style.zIndex = "140";
+    }
     if (!map.getPane("cr-dark")) {
       var darkPane = map.createPane("cr-dark");
       darkPane.style.zIndex = "150";
@@ -84,9 +111,9 @@ export const PINCH_LOCK_BODY = `
         pane: "tilePane",
         opacity: 1,
         className: "cr-lock-grid",
-        updateWhenIdle: true,
+        updateWhenIdle: false,
         updateWhenZooming: false,
-        keepBuffer: 2
+        keepBuffer: 4
       }));
     }
     var wrap = document.createElement("div");
@@ -207,15 +234,18 @@ export const PINCH_LOCK_BODY = `
       if (!(view.w > 1) || !(view.h > 1)) return;
       var t0 = typeof performance !== "undefined" ? performance.now() : 0;
       var dpr = Math.min(window.devicePixelRatio || 1, 2);
-      var padFrac = 0.85;
-      var maxPx = 4096;
+      var padFrac = 1.6;
+      var maxPx = /iP(hone|ad|od)/.test(ua) ? 4096 : 8192;
       var padX = view.w * padFrac, padY = view.h * padFrac;
       var w = view.w + padX * 2, h = view.h + padY * 2;
-      while (padX > view.w * 0.04 && w * dpr > maxPx) {
+      if ((w * dpr > maxPx || h * dpr > maxPx) && dpr > 1) dpr = 1;
+      w = view.w + padX * 2;
+      h = view.h + padY * 2;
+      while (padX > view.w * 0.5 && w * dpr > maxPx) {
         padX *= 0.7;
         w = view.w + padX * 2;
       }
-      while (padY > view.h * 0.04 && h * dpr > maxPx) {
+      while (padY > view.h * 0.5 && h * dpr > maxPx) {
         padY *= 0.7;
         h = view.h + padY * 2;
       }
@@ -242,6 +272,7 @@ export const PINCH_LOCK_BODY = `
       map.eachLayer(function (layer) {
         if (layer.getLatLngs) {
           var opt = layer.options || {};
+          if (opt.pane === "cr-land" || (opt.className && String(opt.className).indexOf("cr-japan-land-fill") >= 0)) return;
           var mask = String(opt.fillColor || "").toLowerCase() === "#0b1220" && (opt.fillOpacity || 0) >= 0.99;
           (mask ? masks : heats).push(layer);
           return;
@@ -260,17 +291,37 @@ export const PINCH_LOCK_BODY = `
       var north = viewLatLng.getNorth();
       var west = viewLatLng.getWest();
       var east = viewLatLng.getEast();
-      var latPad = (north - south) * 0.8;
-      var lngPad = (east - west) * 0.8;
+      var latPad = (north - south) * 1.6;
+      var lngPad = (east - west) * 1.6;
       function ringOnScreen(ring) {
         var box = ringBox(ring);
         if (box.maxLng - box.minLng > 40 || box.maxLat - box.minLat > 40) return false;
         return box.maxLat >= south - latPad && box.minLat <= north + latPad &&
           box.maxLng >= west - lngPad && box.minLng <= east + lngPad;
       }
+      function asLatLng(pt) {
+        if (!pt) return null;
+        if (typeof pt.lat === "number") return pt;
+        if (typeof pt.latitude === "number") return { lat: pt.latitude, lng: pt.longitude };
+        if (pt.length >= 2) return { lat: pt[0], lng: pt[1] };
+        return null;
+      }
       var punched = 0;
       ctx.globalCompositeOperation = "destination-out";
       ctx.beginPath();
+      var landRings = (typeof window !== "undefined" && window.__CR_JAPAN_LAND) || [];
+      for (var li = 0; li < landRings.length; li++) {
+        var raw = landRings[li];
+        if (!raw || raw.length < 3) continue;
+        var landRing = [];
+        for (var lp = 0; lp < raw.length; lp++) {
+          var ll = asLatLng(raw[lp]);
+          if (ll) landRing.push(ll);
+        }
+        if (landRing.length < 3 || !ringOnScreen(landRing)) continue;
+        traceRing(landRing, level);
+        punched += 1;
+      }
       for (var m = 0; m < heats.length; m++) {
         var punchRings = [];
         flattenRings(heats[m].getLatLngs(), punchRings);
@@ -281,6 +332,9 @@ export const PINCH_LOCK_BODY = `
         }
       }
       ctx.fill();
+      ctx.globalCompositeOperation = "destination-over";
+      ctx.fillStyle = "${DARK_TILE_LAND_COLOR}";
+      ctx.fillRect(minX, minY, w, h);
       ctx.globalCompositeOperation = "source-over";
       for (var hi = 0; hi < heats.length; hi++) {
         var layer = heats[hi];

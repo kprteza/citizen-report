@@ -19,6 +19,9 @@ import {
   STREET_TILE_LEAFLET_OPTIONS,
   DARK_TILE_URL,
   DARK_TILE_CLASS,
+  DARK_TILE_KEEP_BUFFER,
+  DARK_TILE_LAND_COLOR,
+  DARK_TILE_LEAFLET_OPTIONS,
   streetTileUrlFor,
   streetTilesAroundView,
   clusterDotRadius,
@@ -37,6 +40,10 @@ test("street tiles are ESRI World Street CDN, not GSI clutter or CARTO watermark
   assert.doesNotMatch(DARK_TILE_URL, /Dark_Gray_Reference|cartocdn|dark_all|dark_nolabels|apikey/i);
   assert.equal(TILE_BLEED_PX, 1);
   assert.equal(DARK_TILE_CLASS, "cr-dark-tiles");
+  assert.equal(DARK_TILE_LAND_COLOR, "#232227");
+  assert.equal(DARK_TILE_KEEP_BUFFER, 4);
+  assert.equal(DARK_TILE_LEAFLET_OPTIONS.keepBuffer, DARK_TILE_KEEP_BUFFER);
+  assert.equal(DARK_TILE_LEAFLET_OPTIONS.pane, "cr-dark");
   assert.equal(STREET_TILE_CLASS, "cr-street-tiles");
   assert.equal(STREET_TILE_KEEP_BUFFER, 3);
   assert.equal(STREET_TILE_UPDATE_WHEN_IDLE, false);

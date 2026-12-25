@@ -61,8 +61,11 @@ import {
   STREET_TILE_MAX_ZOOM,
   STREET_TILE_URL,
   STREET_TILE_WARM_EXTRA,
+  DARK_TILE_LAND_COLOR,
   DARK_TILE_LEAFLET_OPTIONS,
   DARK_TILE_URL,
+  JAPAN_LAND_BOX,
+  japanLandFillRings,
   USER_DOT_RADIUS,
   municipalityPrefecturesNeeded,
 } from "../../../../packages/map/src/index";
@@ -163,6 +166,9 @@ ${LEAFLET_CSS}
   }
 
   ${japanFillZoomSource()}
+  window.__CR_JAPAN_LAND = ${JSON.stringify(
+    japanLandFillRings().map((ring) => ring.map((pt) => [pt.latitude, pt.longitude])),
+  )};
   var ISSUE_GLYPHS = ${JSON.stringify(ISSUE_ICON_GLYPHS)};
   function issueIconHtml(type, color, selected) {
     var size = selected ? ${ISSUE_ICON_SIZE_SELECTED} : ${ISSUE_ICON_SIZE};
@@ -230,6 +236,20 @@ ${LEAFLET_CSS}
   var heatPane = map.createPane("cr-heat");
   heatPane.style.zIndex = 350;
   heatPane.style.pointerEvents = "none";
+  L.polygon([
+    [${JAPAN_LAND_BOX.minLat}, ${JAPAN_LAND_BOX.minLng}],
+    [${JAPAN_LAND_BOX.minLat}, ${JAPAN_LAND_BOX.maxLng}],
+    [${JAPAN_LAND_BOX.maxLat}, ${JAPAN_LAND_BOX.maxLng}],
+    [${JAPAN_LAND_BOX.maxLat}, ${JAPAN_LAND_BOX.minLng}]
+  ], {
+    pane: "cr-land",
+    className: "cr-japan-land-fill",
+    color: "transparent",
+    fillColor: "${DARK_TILE_LAND_COLOR}",
+    fillOpacity: 1,
+    weight: 0,
+    interactive: false
+  }).addTo(map);
   L.tileLayer(${JSON.stringify(DARK_TILE_URL)}, Object.assign({ opacity: 1 }, ${JSON.stringify({ ...DARK_TILE_LEAFLET_OPTIONS })})).addTo(map);
   var streetWanted = false;
   var streetFadeTimer = null;

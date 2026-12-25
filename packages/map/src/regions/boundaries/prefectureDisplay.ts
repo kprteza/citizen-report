@@ -71,6 +71,12 @@ export function macroBorderLineRings(): MapCoordinate[][] {
   return Object.values(fills).flatMap((rings) => toMapRings(rings));
 }
 
+/** Bundled national land rings for dest-out punch — independent of heat LOD. */
+export function japanLandFillRings(): MapCoordinate[][] {
+  const fills = bundle.lod.macro?.fills ?? {};
+  return Object.values(fills).flatMap((rings) => toMapRings(rings));
+}
+
 /** Dissolved region polygon (islands included). Same coordinates as the region border. */
 export function macroFillRings(macroCode: string): MapCoordinate[][] {
   const loaded = getLoadedRegionBoundary(macroCode);

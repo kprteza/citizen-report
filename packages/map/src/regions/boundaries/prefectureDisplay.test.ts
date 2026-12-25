@@ -1,7 +1,11 @@
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import { loadPrefectureBoundaries } from "./prefectureLoad";
-import { prefectureBorderLineRings, prefectureFillEntries } from "./prefectureDisplay";
+import {
+  japanLandFillRings,
+  prefectureBorderLineRings,
+  prefectureFillEntries,
+} from "./prefectureDisplay";
 
 before(() => loadPrefectureBoundaries());
 
@@ -17,6 +21,17 @@ test("prefecture display bundle has fill and line LODs", () => {
   assert.ok(detailVerts > 200);
   const first = lines[0];
   assert.ok(first && first.length >= 2);
+});
+
+test("bundled Japan land rings cover the islands without waiting on heat LOD", () => {
+  const rings = japanLandFillRings();
+  assert.ok(rings.length >= 9);
+  let pts = 0;
+  for (const ring of rings) {
+    assert.ok(ring.length >= 3);
+    pts += ring.length;
+  }
+  assert.ok(pts > 1000);
 });
 
 test("detail tier reuses full prefecture rings and has border lines", () => {

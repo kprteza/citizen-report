@@ -85,6 +85,8 @@ export {
   STREET_TILE_SUBDOMAINS,
   DARK_TILE_ATTRIBUTION,
   DARK_TILE_CLASS,
+  DARK_TILE_KEEP_BUFFER,
+  DARK_TILE_LAND_COLOR,
   DARK_TILE_LEAFLET_OPTIONS,
   DARK_TILE_URL,
   STREET_TILE_UPDATE_INTERVAL,
@@ -126,3 +128,4 @@ export {
   loadPrefectureBoundaries,
   subscribePrefectureBoundaries,
 } from "./regions/boundaries";
+export { japanLandFillRings } from "./regions/boundaries/prefectureDisplay";

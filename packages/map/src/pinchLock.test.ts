@@ -78,6 +78,9 @@ test("the tile filter is not on the pane leaflet transforms", () => {
   assert.match(LEAFLET_PINCH_CSS, /mix-blend-mode:normal/);
   assert.doesNotMatch(LEAFLET_PINCH_CSS, /plus-lighter/);
   assert.doesNotMatch(LEAFLET_PINCH_CSS, /img\.leaflet-tile\{[^}]*opacity/);
+  assert.match(LEAFLET_PINCH_CSS, /leaflet-cr-dark-pane img\.leaflet-tile\{background:#232227/);
+  assert.match(LEAFLET_PINCH_CSS, /visibility:inherit!important/);
+  assert.match(LEAFLET_PINCH_CSS, /leaflet-cr-land-pane\{z-index:140/);
   assert.match(LEAFLET_PINCH_CSS, /leaflet-cr-dark-pane\{opacity:1/);
   assert.doesNotMatch(LEAFLET_PINCH_CSS, /cr-streets \.leaflet-cr-dark-pane\{opacity:0/);
   assert.match(LEAFLET_PINCH_CSS, /leaflet-cr-street-pane\{opacity:0;transition:/);
@@ -133,21 +136,62 @@ test("the lock paints onto the tile container and does not steal the pinch", () 
   assert.match(PINCH_LOCK_BODY, /padY \*= 0\.7/);
   assert.match(PINCH_LOCK_BODY, /pointerEvents = "none"/);
   assert.match(PINCH_LOCK_BODY, /destination-out/);
+  assert.match(PINCH_LOCK_BODY, /destination-over/);
+  assert.match(PINCH_LOCK_BODY, /fillStyle = "#232227"/);
   assert.match(PINCH_LOCK_BODY, /coversViewport/);
   assert.match(PINCH_LOCK_BODY, /cr-lock-grid/);
+  assert.match(PINCH_LOCK_BODY, /createPane\("cr-land"\)/);
   assert.match(PINCH_LOCK_BODY, /createPane\("cr-dark"\)/);
   assert.match(PINCH_LOCK_BODY, /createPane\("cr-street"\)/);
   assert.match(PINCH_LOCK_BODY, /opacity: 1/);
   assert.doesNotMatch(PINCH_LOCK_BODY, /naturalWidth > 0/);
   assert.match(PINCH_LOCK_BODY, /fill\("nonzero"\)/);
   assert.match(PINCH_LOCK_BODY, /devicePixelRatio \|\| 1, 2/);
-  assert.match(PINCH_LOCK_BODY, /padFrac = 0\.85/);
+  assert.match(PINCH_LOCK_BODY, /padFrac = 1\.6/);
+  assert.match(PINCH_LOCK_BODY, /__CR_JAPAN_LAND/);
+  assert.match(PINCH_LOCK_BODY, /__crSingleLevel/);
+  assert.match(PINCH_LOCK_BODY, /updateWhenIdle: false/);
+  assert.match(PINCH_LOCK_BODY, /cr-japan-land-fill/);
   assert.match(PINCH_LOCK_BODY, /pinHits/);
   assert.match(PINCH_LOCK_BODY, /imageSmoothingEnabled = false/);
   assert.match(PINCH_LOCK_BODY, /setTransform\(1, 0, 0, 1, 0, 0\)/);
   assert.doesNotMatch(PINCH_LOCK_BODY, /fillText\(String\(n\)/);
   assert.match(PINCH_LOCK_BODY, /dopt\.stroke !== false/);
   assert.match(PINCH_LOCK_BODY, /_crPinHit/);
+});
+
+test("inactive dark-tile zoom levels are hidden so stacked zooms cannot mismatch luminance", () => {
+  const levels: Record<string, { el: { style: { opacity: string; visibility: string } } }> = {
+    "10": { el: { style: { opacity: "1", visibility: "visible" } } },
+    "11": { el: { style: { opacity: "1", visibility: "visible" } } },
+  };
+  const proto: {
+    __crSingleLevel?: boolean;
+    _tileZoom: number;
+    _levels: typeof levels;
+    options: { className: string };
+    _updateLevels: (this: typeof proto) => { zoom: number };
+  } = {
+    _tileZoom: 11,
+    _levels: levels,
+    options: { className: "cr-dark-tiles" },
+    _updateLevels() {
+      return { zoom: this._tileZoom };
+    },
+  };
+  const L = {
+    DomUtil: {},
+    GridLayer: { prototype: proto },
+    Map: { addInitHook() {} },
+  };
+  installLeafletPinchLock(L);
+  assert.equal(proto.__crSingleLevel, true);
+  const level = proto._updateLevels();
+  assert.equal(level.zoom, 11);
+  assert.equal(levels["11"]!.el.style.opacity, "1");
+  assert.equal(levels["11"]!.el.style.visibility, "visible");
+  assert.equal(levels["10"]!.el.style.opacity, "0");
+  assert.equal(levels["10"]!.el.style.visibility, "hidden");
 });
 
 test("the lock does not reproject Japan on every pinch or pan frame", () => {
@@ -158,6 +202,6 @@ test("the lock does not reproject Japan on every pinch or pan frame", () => {
   assert.match(PINCH_LOCK_BODY, /map\.on\("zoom move"/);
   assert.match(PINCH_LOCK_BODY, /!coversViewport\(level\)/);
   assert.match(PINCH_LOCK_BODY, /devicePixelRatio \|\| 1, 2/);
-  assert.match(PINCH_LOCK_BODY, /maxPx = 4096/);
+  assert.match(PINCH_LOCK_BODY, /maxPx = \/iP\(hone\|ad\|od\)\/\.test\(ua\) \? 4096 : 8192/);
   assert.doesNotMatch(PINCH_LOCK_BODY, /android \? 1/);
 });
