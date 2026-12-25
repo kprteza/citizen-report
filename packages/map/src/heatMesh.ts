@@ -1,0 +1,100 @@
+import type { HeatCellLayer } from "./mapDensity";
+import type { GeoJsonFC } from "./maplibreGeo";
+import { EMPTY_FC } from "./maplibreGeo";
+import { JAPAN_PREFECTURES } from "./regions/catalog";
+import { JAPAN_CITIES } from "./regions/cities";
+import { MACRO_REGIONS } from "./regions/macroRegions";
+import {
+  getMunicipalityBoundary,
+  getPrefectureBoundary,
+} from "./regions/boundaries";
+import { macroFillRings } from "./regions/boundaries/prefectureDisplay";
+import type { CompactRing, MapCoordinate } from "./regions/boundaries/types";
+
+/** Coast detail for the static GPU mesh — ~100 m, far under a Binder inject. */
+export const HEAT_MESH_RING_POINTS = 24;
+export const HEAT_MESH_MAX_BYTES = 1_800_000;
+
+function roundCoord(n: number): number {
+  return Math.round(n * 1e3) / 1e3;
+}
+
+function strideRing(ring: CompactRing | MapCoordinate[], maxPts: number): [number, number][] {
+  const len = ring.length;
+  const sampled: [number, number][] = [];
+  const at = (i: number): [number, number] => {
+    const pt = ring[i]!;
+    if (Array.isArray(pt)) return [roundCoord(pt[1]), roundCoord(pt[0])];
+    return [roundCoord(pt.longitude), roundCoord(pt.latitude)];
+  };
+  if (len <= maxPts) {
+    for (let i = 0; i < len; i++) sampled.push(at(i));
+  } else {
+    const step = len / maxPts;
+    for (let i = 0; i < maxPts; i++) sampled.push(at(Math.min(len - 1, Math.floor(i * step))));
+  }
+  if (!sampled.length) return sampled;
+  const first = sampled[0]!;
+  const last = sampled[sampled.length - 1]!;
+  if (first[0] !== last[0] || first[1] !== last[1]) sampled.push([first[0], first[1]]);
+  return sampled;
+}
+
+function ringsToMultiPolygon(rings: Array<CompactRing | MapCoordinate[]>): GeoJsonFC["features"][number]["geometry"] | null {
+  const coords = rings
+    .filter((ring) => ring.length >= 3)
+    .map((ring) => [strideRing(ring, HEAT_MESH_RING_POINTS)]);
+  if (!coords.length) return null;
+  return { type: "MultiPolygon", coordinates: coords };
+}
+
+function feature(
+  code: string,
+  layer: HeatCellLayer,
+  rings: Array<CompactRing | MapCoordinate[]>,
+): GeoJsonFC["features"][number] | null {
+  const geometry = ringsToMultiPolygon(rings);
+  if (!geometry) return null;
+  return {
+    type: "Feature",
+    id: code,
+    properties: { id: code, code, layer },
+    geometry,
+  };
+}
+
+/** Nationwide heat polygons. Upload once; never `setData` again on pan/zoom. */
+export function heatLayerMeshGeoJSON(layer: HeatCellLayer): GeoJsonFC {
+  const features: GeoJsonFC["features"] = [];
+  if (layer === "macro") {
+    for (const region of MACRO_REGIONS) {
+      const feat = feature(region.code, layer, macroFillRings(region.code));
+      if (feat) features.push(feat);
+    }
+  } else if (layer === "prefecture") {
+    for (const pref of JAPAN_PREFECTURES) {
+      const shape = getPrefectureBoundary(pref.code);
+      if (!shape) continue;
+      const feat = feature(pref.code, layer, shape.rings);
+      if (feat) features.push(feat);
+    }
+  } else {
+    for (const city of JAPAN_CITIES) {
+      const shape = getMunicipalityBoundary(city.code);
+      if (!shape) continue;
+      const feat = feature(city.code, layer, shape.rings);
+      if (feat) features.push(feat);
+    }
+  }
+  return features.length ? { type: "FeatureCollection", features } : EMPTY_FC;
+}
+
+/** `{ areaCode: count }` for `setFeatureState`. Drops pending (`count < 0`). */
+export function heatCountStateMap(cells: Array<{ id: string; count: number }>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const cell of cells) {
+    if (cell.count <= 0) continue;
+    out[cell.id] = cell.count;
+  }
+  return out;
+}

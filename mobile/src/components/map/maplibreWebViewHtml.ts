@@ -309,15 +309,23 @@ html, body, #map {
     }
     var lastSheetKey = "";
     var streetWanted = false;
+    var muniReady = false;
+    var heatCountPrev = {};
+    var HEAT_FILL_LAYERS = {};
+    HEAT_FILL_LAYERS[LAYER_IDS.heatMacro] = 1;
+    HEAT_FILL_LAYERS[LAYER_IDS.heatPrefecture] = 1;
+    HEAT_FILL_LAYERS[LAYER_IDS.heatFill] = 1;
     function applySheet(heat, street, instant) {
       var ops = street ? SHEET_PAINT.street : SHEET_PAINT[heat];
       if (!ops) ops = SHEET_PAINT.macro;
+      var leavingStreet = lastSheetKey.slice(-2) === ":1" && !street;
       lastSheetKey = heat + ":" + (street ? "1" : "0");
       var duration = instant ? 0 : CROSSFADE;
       for (var i = 0; i < ops.length; i++) {
         var op = ops[i];
         if (!map.getLayer(op.layer)) continue;
-        try { map.setPaintProperty(op.layer, op.property + "-transition", { duration: duration, delay: 0 }); } catch (e) {}
+        var delay = leavingStreet && !instant && HEAT_FILL_LAYERS[op.layer] && op.property === "fill-opacity" ? CROSSFADE : 0;
+        try { map.setPaintProperty(op.layer, op.property + "-transition", { duration: duration, delay: delay }); } catch (e) {}
         try { map.setPaintProperty(op.layer, op.property, op.value); } catch (e) {}
       }
       streetWanted = !!street;
@@ -329,9 +337,10 @@ html, body, #map {
         return;
       }
       var sheet = __CR_EVAL_SHEET(currentView(), payload);
-      var key = sheet.heat + ":" + (sheet.street ? "1" : "0");
+      var heat = sheet.heat === "municipality" && !muniReady ? "prefecture" : sheet.heat;
+      var key = heat + ":" + (sheet.street ? "1" : "0");
       if (!instant && key === lastSheetKey) return;
-      applySheet(sheet.heat, sheet.street, instant);
+      applySheet(heat, sheet.street, instant);
     }
     function currentView() {
       var c = map.getCenter();
@@ -496,6 +505,13 @@ html, body, #map {
         applyLiveSheet(false);
       });
     });
+    map.on("move", function() {
+      if (liveRaf) return;
+      liveRaf = requestAnimationFrame(function() {
+        liveRaf = 0;
+        applyLiveSheet(false);
+      });
+    });
     map.on("zoomend", function() {
       applyLiveSheet(false);
       if (inFlight) return;
@@ -588,18 +604,38 @@ html, body, #map {
       getView: currentView,
       setOverlay: function(data) {
         ensureIcons(data.pins);
-        if (data.heatMacro) setFc(SOURCE_IDS.heatMacro, data.heatMacro);
-        if (data.heatPrefecture) setFc(SOURCE_IDS.heatPrefecture, data.heatPrefecture);
-        setFc(SOURCE_IDS.heat, data.heat);
         setFc(SOURCE_IDS.dots, data.dots);
         setFc(SOURCE_IDS.icons, data.icons);
-        if (!window.__CR_HEAT_MARKED && data && (
-          (data.heatMacro && data.heatMacro.features && data.heatMacro.features.length) ||
-          (data.heat && data.heat.features && data.heat.features.length)
-        )) {
+        if (!window.__CR_HEAT_MARKED && muniReady) {
           window.__CR_HEAT_MARKED = true;
           mark("first-heat");
         }
+      },
+      setHeatMesh: function(layer, fc) {
+        var id = layer === "macro" ? SOURCE_IDS.heatMacro : layer === "prefecture" ? SOURCE_IDS.heatPrefecture : SOURCE_IDS.heat;
+        setFc(id, fc);
+        if (layer === "municipality") {
+          muniReady = true;
+          applyLiveSheet(true);
+          if (!window.__CR_HEAT_MARKED) {
+            window.__CR_HEAT_MARKED = true;
+            mark("first-heat");
+          }
+        }
+      },
+      setHeatCounts: function(layer, counts) {
+        var id = layer === "macro" ? SOURCE_IDS.heatMacro : layer === "prefecture" ? SOURCE_IDS.heatPrefecture : SOURCE_IDS.heat;
+        var prev = heatCountPrev[layer] || {};
+        var next = counts || {};
+        for (var oldId in prev) {
+          if (next[oldId] == null) {
+            try { map.setFeatureState({ source: id, id: oldId }, { count: 0 }); } catch (e) {}
+          }
+        }
+        for (var code in next) {
+          try { map.setFeatureState({ source: id, id: code }, { count: next[code] }); } catch (e) {}
+        }
+        heatCountPrev[layer] = next;
       },
       setLivePayload: function(payload) {
         window.__CR_LIVE_PAYLOAD = payload || window.__CR_LIVE_PAYLOAD;

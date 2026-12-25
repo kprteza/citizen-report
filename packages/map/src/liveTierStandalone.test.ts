@@ -77,6 +77,18 @@ test("zooming out from Ōme to Kanto collapses municipalities at the same point 
   assert.deepEqual(liveHeatSheet(kantoView), liveHeatSheet(kantoView));
 });
 
+test("a wide pinch-out that shows Tokyo + Saitama + Kanagawa is prefecture, not municipality", () => {
+  const wideKanto: MapRegionView = {
+    latitude: 35.75,
+    longitude: 139.55,
+    latitudeDelta: 1.6,
+    longitudeDelta: 1.25,
+  };
+  assert.equal(liveHeatSheet(omeView).heat, "municipality");
+  assert.equal(liveHeatSheet(wideKanto).heat, "prefecture");
+  assert.equal(evaluateSheetFromPayload(wideKanto, buildLiveTierPayload()).heat, "prefecture");
+});
+
 test("WebView payload evaluator matches the in-process sheet on the same cameras", () => {
   const payload = buildLiveTierPayload();
   assert.ok(payload.prefsReady);

@@ -25,7 +25,12 @@ import {
   JAPAN_MIN_FILL,
   MAPLIBRE_WORLD_PX,
 } from "./lock";
-import type { HeatCellLayer } from "./mapDensity";
+import {
+  DENSITY_BUCKETS,
+  UNLOADED_LAND_COLOR,
+  type HeatCellLayer,
+} from "./mapDensity";
+import { HEAT_FILL_OPACITY, LAND_FILL_OPACITY } from "./heatFillStyle";
 import type { MapRegionView } from "./mapView";
 
 /** OpenFreeMap Tokyo CDN — OpenMapTiles vector tiles, no key. */
@@ -78,7 +83,7 @@ const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: 
 export const MAPLIBRE_SOURCE_IDS = {
   openmaptiles: "openmaptiles",
   japanLand: "cr-japan-land",
-  heat: "cr-heat",
+  heat: "cr-heat-municipality",
   heatMacro: "cr-heat-macro",
   heatPrefecture: "cr-heat-prefecture",
   labels: "cr-labels",
@@ -166,6 +171,34 @@ function lineLayer(
   return layer;
 }
 
+function hexToRgba(hex: string, alpha: number): string {
+  const match = /^#([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!match) return hex;
+  const n = parseInt(match[1], 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
+}
+
+/**
+ * `fill-color` from `feature-state.count`. Missing state is pending (charcoal),
+ * never a `setData` of baked colors.
+ */
+export function heatCountFillExpression(): unknown[] {
+  const stops: unknown[] = [
+    "step",
+    ["feature-state", "count"],
+    hexToRgba(DENSITY_BUCKETS[0]!.color, LAND_FILL_OPACITY),
+  ];
+  for (const bucket of DENSITY_BUCKETS.slice(1)) {
+    stops.push(bucket.min, hexToRgba(bucket.color, HEAT_FILL_OPACITY));
+  }
+  return [
+    "case",
+    ["==", ["typeof", ["feature-state", "count"]], "number"],
+    stops,
+    UNLOADED_LAND_COLOR,
+  ];
+}
+
 /** MapLibre style: dark Japan heatmap + light street layers in one GPU scene. */
 export function buildCitizenMapStyle(): Record<string, unknown> {
   return {
@@ -181,9 +214,9 @@ export function buildCitizenMapStyle(): Record<string, unknown> {
         attribution: "",
       },
       [MAPLIBRE_SOURCE_IDS.japanLand]: { type: "geojson", data: EMPTY },
-      [MAPLIBRE_SOURCE_IDS.heat]: { type: "geojson", data: EMPTY, promoteId: "id" },
-      [MAPLIBRE_SOURCE_IDS.heatMacro]: { type: "geojson", data: EMPTY, promoteId: "id" },
-      [MAPLIBRE_SOURCE_IDS.heatPrefecture]: { type: "geojson", data: EMPTY, promoteId: "id" },
+      [MAPLIBRE_SOURCE_IDS.heat]: { type: "geojson", data: EMPTY, promoteId: "code" },
+      [MAPLIBRE_SOURCE_IDS.heatMacro]: { type: "geojson", data: EMPTY, promoteId: "code" },
+      [MAPLIBRE_SOURCE_IDS.heatPrefecture]: { type: "geojson", data: EMPTY, promoteId: "code" },
       [MAPLIBRE_SOURCE_IDS.labels]: { type: "geojson", data: EMPTY },
       [MAPLIBRE_SOURCE_IDS.dots]: {
         type: "geojson",
@@ -221,7 +254,7 @@ export function buildCitizenMapStyle(): Record<string, unknown> {
         type: "fill",
         source: MAPLIBRE_SOURCE_IDS.heatMacro,
         paint: {
-          "fill-color": ["coalesce", ["get", "color"], MAP_LAND_CHARCOAL],
+          "fill-color": heatCountFillExpression(),
           "fill-opacity": 1,
         },
       },
@@ -230,7 +263,7 @@ export function buildCitizenMapStyle(): Record<string, unknown> {
         type: "fill",
         source: MAPLIBRE_SOURCE_IDS.heatPrefecture,
         paint: {
-          "fill-color": ["coalesce", ["get", "color"], MAP_LAND_CHARCOAL],
+          "fill-color": heatCountFillExpression(),
           "fill-opacity": 0,
         },
       },
@@ -239,7 +272,7 @@ export function buildCitizenMapStyle(): Record<string, unknown> {
         type: "fill",
         source: MAPLIBRE_SOURCE_IDS.heat,
         paint: {
-          "fill-color": ["coalesce", ["get", "color"], MAP_LAND_CHARCOAL],
+          "fill-color": heatCountFillExpression(),
           "fill-opacity": 0,
         },
       },
@@ -395,7 +428,7 @@ export function buildCitizenMapStyle(): Record<string, unknown> {
       {
         id: MAPLIBRE_LAYER_IDS.internalMacro,
         type: "line",
-        source: MAPLIBRE_SOURCE_IDS.heat,
+        source: MAPLIBRE_SOURCE_IDS.heatMacro,
         filter: ["==", ["get", "layer"], "macro"],
         paint: {
           "line-color": MAP_INTERNAL_LINE_COLOR,
@@ -407,7 +440,7 @@ export function buildCitizenMapStyle(): Record<string, unknown> {
       {
         id: MAPLIBRE_LAYER_IDS.internalPrefecture,
         type: "line",
-        source: MAPLIBRE_SOURCE_IDS.heat,
+        source: MAPLIBRE_SOURCE_IDS.heatPrefecture,
         filter: ["==", ["get", "layer"], "prefecture"],
         paint: {
           "line-color": MAP_INTERNAL_LINE_COLOR,

@@ -127,25 +127,31 @@ export const EVALUATE_SHEET_SRC = `function evaluateSheetFromPayload(view, paylo
   if (payload.prefsReady) {
     var full = [];
     for (var pf = 0; pf < payload.prefs.length; pf++) {
-      if (bboxFullyInside(payload.prefs[pf].mainBox)) full.push(payload.prefs[pf].code);
+      if (bboxFullyInside(payload.prefs[pf].mainBox)) full.push(payload.prefs[pf]);
     }
-    if (full.length === 1) solo = 1;
-    else if (full.length >= 2) solo = 0;
+    if (full.length >= 2) solo = 0;
     else {
-      var hit = false;
+      var focus = null;
       for (var pc = 0; pc < payload.prefs.length; pc++) {
         var boxPref = payload.prefs[pc];
+        var mbox = boxPref.mainBox;
         if (
-          view.latitude >= boxPref.bbox[0] &&
-          view.latitude <= boxPref.bbox[2] &&
-          view.longitude >= boxPref.bbox[1] &&
-          view.longitude <= boxPref.bbox[3]
+          view.latitude >= mbox[0] &&
+          view.latitude <= mbox[2] &&
+          view.longitude >= mbox[1] &&
+          view.longitude <= mbox[3]
         ) {
-          hit = true;
+          focus = boxPref;
           break;
         }
       }
-      solo = hit ? 1 : 0;
+      if (focus) {
+        var fbox = focus.mainBox;
+        var inside =
+          view.latitudeDelta + 1e-7 < (fbox[2] - fbox[0]) * 1.2 &&
+          view.longitudeDelta + 1e-7 < (fbox[3] - fbox[1]) * 1.2;
+        if (inside || bboxFraction(fbox) >= 0.35) solo = 1;
+      }
     }
   }
 

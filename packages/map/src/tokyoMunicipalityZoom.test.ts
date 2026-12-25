@@ -7,7 +7,6 @@ import { loadPrefectureBoundaries } from "./regions/boundaries";
 import {
   bboxFullyInside,
   prefectureMainLandmassBbox,
-  samplePrefectureCoverage,
   sampleSoloPrefecture,
 } from "./viewportCoverage";
 
@@ -59,9 +58,7 @@ test("Kanto camera with several prefectures fully inside stays prefecture", () =
 });
 
 test("zooming into Tokyo while neighbors are clipped opens municipalities", () => {
-  const tokyoFocus = leafletView(35.75, 139.55, 9.2);
-  assert.ok(samplePrefectureCoverage(tokyoFocus).value < 0.5);
-  const tokyoBox = prefectureMainLandmassBbox("tokyo")!;
+  const tokyoFocus = leafletView(35.75, 139.55, 11.5);
   const saitamaBox = prefectureMainLandmassBbox("saitama")!;
   const kanagawaBox = prefectureMainLandmassBbox("kanagawa")!;
   assert.equal(bboxFullyInside(saitamaBox, tokyoFocus), false);
@@ -69,7 +66,6 @@ test("zooming into Tokyo while neighbors are clipped opens municipalities", () =
   assert.equal(sampleSoloPrefecture(tokyoFocus).value, 1);
   assert.equal(resolveMapTier(MACRO, tokyoFocus).heat, "municipality");
   assert.equal(resolveMapTier(PREFECTURE, tokyoFocus).heat, "municipality");
-  void tokyoBox;
 });
 
 test("zooming out so Tokyo + Kanagawa + Saitama all fit returns to prefecture", () => {
@@ -86,7 +82,7 @@ test("zooming out so Tokyo + Kanagawa + Saitama all fit returns to prefecture", 
 });
 
 test("fast and slow paths to the same Tokyo camera match", () => {
-  const camera = leafletView(35.7, 139.55, 9.4);
+  const camera = leafletView(35.7, 139.55, 11.5);
   assert.deepEqual(resolveMapTier(MACRO, camera), resolveMapTier(PREFECTURE, camera));
   assert.equal(resolveMapTier(MACRO, camera).heat, "municipality");
 });

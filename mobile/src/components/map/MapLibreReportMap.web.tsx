@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { StyleSheet, View } from "react-native";
 import maplibregl, { type GeoJSONSource, type Map as MapLibreMap, type MapMouseEvent } from "maplibre-gl";
 import { isNationalView } from "../../../../packages/map/src/lock";
-import { buildHeatPolygonParts } from "./heatMapPolygons";
 import { clampMapRegion, sanitizeMapRegion } from "./japanMapLimits";
 import {
   MAP_MAX_ZOOM,
@@ -17,8 +16,10 @@ import {
   cameraFromView,
   countsByAreaId,
   dotsToGeoJSON,
-  heatPartsToGeoJSON,
+  heatCountStateMap,
+  heatLayerMeshGeoJSON,
   iconsToGeoJSON,
+  loadAllMunicipalityBoundaries,
   reportDotsFromMarkers,
   ISSUE_ICON_SIZE,
   ISSUE_ICON_SIZE_SELECTED,
@@ -30,10 +31,8 @@ import {
   japanLngLatMaxBounds,
   labelsToGeoJSON,
   liveHeatSheet,
-  loadMunicipalitiesForPrefectures,
   loadPrefectureBoundaries,
   minZoomForSize,
-  municipalityPrefecturesNeeded,
   nationalCamera,
   sheetPaintOps,
   streetTilesAroundView,
@@ -51,6 +50,14 @@ import {
 } from "./mapCamera.web";
 import { type MapRegionView, type ReportMapProps } from "./types";
 import { resolveHeatDisplayLayer } from "./mapBorderRender";
+
+type HeatHostMap = MapLibreMap & { __crMuniReady?: boolean };
+
+const HEAT_FILL_LAYERS = new Set<string>([
+  MAPLIBRE_LAYER_IDS.heatMacro,
+  MAPLIBRE_LAYER_IDS.heatPrefecture,
+  MAPLIBRE_LAYER_IDS.heatFill,
+]);
 
 type CrWindow = Window & {
   __CR_MAPLIBRE_MAP?: MapLibreMap;
@@ -90,13 +97,19 @@ function applySheetPaint(
   street: boolean,
   instant: boolean,
 ) {
+  const prev = lastSheetKey.get(map) ?? "";
+  const leavingStreet = prev.endsWith(":1") && !street;
   lastSheetKey.set(map, `${heat}:${street ? 1 : 0}`);
   const duration = instant ? 0 : STREET_CROSSFADE_MS;
   for (const op of sheetPaintOps(heat, street)) {
     if (!map.getLayer(op.layer)) continue;
+    const delay =
+      leavingStreet && !instant && HEAT_FILL_LAYERS.has(op.layer) && op.property === "fill-opacity"
+        ? STREET_CROSSFADE_MS
+        : 0;
     const transitionProp = `${op.property}-transition`;
     try {
-      map.setPaintProperty(op.layer, transitionProp, { duration, delay: 0 });
+      map.setPaintProperty(op.layer, transitionProp, { duration, delay });
     } catch {
       // Some paint props do not accept a transition pair.
     }
@@ -112,9 +125,69 @@ function applyLiveSheet(map: MapLibreMap, instant: boolean) {
   const view = currentRegion(map);
   if (!view) return;
   const sheet = liveHeatSheet(view);
-  const key = `${sheet.heat}:${sheet.street ? 1 : 0}`;
+  const heat =
+    sheet.heat === "municipality" && !(map as HeatHostMap).__crMuniReady
+      ? "prefecture"
+      : sheet.heat;
+  const key = `${heat}:${sheet.street ? 1 : 0}`;
   if (!instant && lastSheetKey.get(map) === key) return;
-  applySheetPaint(map, sheet.heat, sheet.street, instant);
+  applySheetPaint(map, heat, sheet.street, instant);
+}
+
+const lastHeatCounts = new WeakMap<MapLibreMap, Record<string, Record<string, number>>>();
+const heatMeshUploaded = new WeakMap<
+  MapLibreMap,
+  { macro?: boolean; prefecture?: boolean; municipality?: boolean }
+>();
+
+function ensureHeatMeshes(map: MapLibreMap): boolean {
+  const flags = heatMeshUploaded.get(map) ?? {};
+  if (!flags.macro) {
+    const fc = heatLayerMeshGeoJSON("macro");
+    if (fc.features.length) {
+      geoSource(map, MAPLIBRE_SOURCE_IDS.heatMacro)?.setData(fc as never);
+      flags.macro = true;
+    }
+  }
+  if (!flags.prefecture) {
+    const fc = heatLayerMeshGeoJSON("prefecture");
+    if (fc.features.length >= 40) {
+      geoSource(map, MAPLIBRE_SOURCE_IDS.heatPrefecture)?.setData(fc as never);
+      flags.prefecture = true;
+    }
+  }
+  if (!flags.municipality) {
+    const fc = heatLayerMeshGeoJSON("municipality");
+    if (fc.features.length >= 1800) {
+      geoSource(map, MAPLIBRE_SOURCE_IDS.heat)?.setData(fc as never);
+      flags.municipality = true;
+      (map as HeatHostMap).__crMuniReady = true;
+    }
+  }
+  heatMeshUploaded.set(map, flags);
+  return Boolean(flags.municipality);
+}
+
+function applyHeatCounts(map: MapLibreMap, sourceId: string, counts: Record<string, number>) {
+  const prevAll = lastHeatCounts.get(map) ?? {};
+  const prev = prevAll[sourceId] ?? {};
+  for (const id of Object.keys(prev)) {
+    if (counts[id] == null) {
+      try {
+        map.setFeatureState({ source: sourceId, id }, { count: 0 });
+      } catch {
+        /* source not ready */
+      }
+    }
+  }
+  for (const [id, count] of Object.entries(counts)) {
+    try {
+      map.setFeatureState({ source: sourceId, id }, { count });
+    } catch {
+      /* feature not in mesh yet */
+    }
+  }
+  lastHeatCounts.set(map, { ...prevAll, [sourceId]: counts });
 }
 
 function rasterizeSvg(svg: string, size: number): Promise<ImageData> {
@@ -268,7 +341,7 @@ export default function MapLibreReportMap({
     const unsubMuni = subscribeMunicipalityBoundaries(() => setMuniGen((n) => n + 1));
     const unsubPref = subscribePrefectureBoundaries(() => setMuniGen((n) => n + 1));
     const idle = setTimeout(() => {
-      void loadPrefectureBoundaries();
+      void loadPrefectureBoundaries().then(() => loadAllMunicipalityBoundaries());
     }, 0);
     return () => {
       clearTimeout(idle);
@@ -276,11 +349,6 @@ export default function MapLibreReportMap({
       unsubPref();
     };
   }, []);
-  useEffect(() => {
-    if (heatDisplayLayer !== "municipality" && !showPins) return;
-    void loadMunicipalitiesForPrefectures(municipalityPrefecturesNeeded(lodView ?? view));
-  }, [lodView, view, heatDisplayLayer, showPins]);
-
   const heatBankCells = useMemo(() => {
     if (heatBank) return heatBank;
     return {
@@ -291,24 +359,6 @@ export default function MapLibreReportMap({
   }, [heatBank, heatCells]);
   const heatBankRef = useRef(heatBankCells);
   heatBankRef.current = heatBankCells;
-
-  const heatMacroFc = useMemo(
-    () => heatPartsToGeoJSON(buildHeatPolygonParts(heatBankCells.macro, "national"), heatFillReveal),
-    [heatBankCells.macro, heatFillReveal, muniGen],
-  );
-  const heatPrefFc = useMemo(
-    () =>
-      heatPartsToGeoJSON(buildHeatPolygonParts(heatBankCells.prefecture, "regional"), heatFillReveal),
-    [heatBankCells.prefecture, heatFillReveal, muniGen],
-  );
-  const heatFc = useMemo(
-    () =>
-      heatPartsToGeoJSON(
-        buildHeatPolygonParts(heatBankCells.municipality, "detail"),
-        heatFillReveal,
-      ),
-    [heatBankCells.municipality, heatFillReveal, muniGen],
-  );
 
   const dotsFc = useMemo(() => {
     if (!showPins) return dotsToGeoJSON([]);
@@ -402,8 +452,10 @@ export default function MapLibreReportMap({
       if (styleReady) return;
       styleReady = true;
       geoSource(map, MAPLIBRE_SOURCE_IDS.japanLand)?.setData(japanLandGeoJSON() as never);
+      ensureHeatMeshes(map);
       applyLiveSheet(map, true);
       setMapReady(true);
+      void loadAllMunicipalityBoundaries();
     };
     map.once("style.load", onStyleReady);
     map.once("load", onStyleReady);
@@ -466,6 +518,7 @@ export default function MapLibreReportMap({
       });
     };
     map.on("zoom", onZoomLive);
+    map.on("move", onZoomLive);
 
     let lastMinZoom = minZoomForSize(width, height);
     const onResize = () => {
@@ -583,20 +636,31 @@ export default function MapLibreReportMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    applyLiveSheet(map, false);
+    const wasReady = Boolean((map as HeatHostMap).__crMuniReady);
+    ensureHeatMeshes(map);
+    applyLiveSheet(map, Boolean((map as HeatHostMap).__crMuniReady && !wasReady));
   }, [mapReady, muniGen]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    geoSource(map, MAPLIBRE_SOURCE_IDS.heatMacro)?.setData(heatMacroFc as never);
-    geoSource(map, MAPLIBRE_SOURCE_IDS.heatPrefecture)?.setData(heatPrefFc as never);
-    geoSource(map, MAPLIBRE_SOURCE_IDS.heat)?.setData(heatFc as never);
+    applyHeatCounts(map, MAPLIBRE_SOURCE_IDS.heatMacro, heatCountStateMap(heatBankCells.macro));
+    applyHeatCounts(
+      map,
+      MAPLIBRE_SOURCE_IDS.heatPrefecture,
+      heatCountStateMap(heatBankCells.prefecture),
+    );
+    applyHeatCounts(map, MAPLIBRE_SOURCE_IDS.heat, heatCountStateMap(heatBankCells.municipality));
+  }, [mapReady, heatBankCells]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
     geoSource(map, MAPLIBRE_SOURCE_IDS.dots)?.setData(dotsFc as never);
     geoSource(map, MAPLIBRE_SOURCE_IDS.icons)?.setData(iconsFc as never);
     geoSource(map, MAPLIBRE_SOURCE_IDS.labels)?.setData(labelsFc as never);
     geoSource(map, MAPLIBRE_SOURCE_IDS.user)?.setData(userDotGeoJSON(userLocation ?? null) as never);
-  }, [mapReady, heatMacroFc, heatPrefFc, heatFc, dotsFc, iconsFc, labelsFc, userLocation]);
+  }, [mapReady, dotsFc, iconsFc, labelsFc, userLocation]);
 
   useEffect(() => {
     const map = mapRef.current;

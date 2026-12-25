@@ -229,26 +229,32 @@ export function evaluateSheetFromPayload(
 
   let solo = 0;
   if (payload.prefsReady) {
-    const full: string[] = [];
+    const full: LivePref[] = [];
     for (const pref of payload.prefs) {
-      if (bboxFullyInside(pref.mainBox)) full.push(pref.code);
+      if (bboxFullyInside(pref.mainBox)) full.push(pref);
     }
-    if (full.length === 1) solo = 1;
-    else if (full.length >= 2) solo = 0;
+    if (full.length >= 2) solo = 0;
     else {
-      let hit = false;
+      let focus: LivePref | undefined;
       for (const pref of payload.prefs) {
+        const box = pref.mainBox;
         if (
-          view.latitude >= pref.bbox[0] &&
-          view.latitude <= pref.bbox[2] &&
-          view.longitude >= pref.bbox[1] &&
-          view.longitude <= pref.bbox[3]
+          view.latitude >= box[0] &&
+          view.latitude <= box[2] &&
+          view.longitude >= box[1] &&
+          view.longitude <= box[3]
         ) {
-          hit = true;
+          focus = pref;
           break;
         }
       }
-      solo = hit ? 1 : 0;
+      if (focus) {
+        const box = focus.mainBox;
+        const inside =
+          view.latitudeDelta + 1e-7 < (box[2] - box[0]) * 1.2 &&
+          view.longitudeDelta + 1e-7 < (box[3] - box[1]) * 1.2;
+        if (inside || bboxFraction(box) >= 0.35) solo = 1;
+      }
     }
   }
 

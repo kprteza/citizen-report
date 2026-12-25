@@ -27,6 +27,8 @@ export { HEAT_LEGEND_STOPS, HeatLegend } from "./HeatLegend";
 export {
   COVERAGE_ENTER,
   COVERAGE_EXIT,
+  SOLO_MAINLAND_DOMINANCE,
+  SOLO_VIEW_SLACK,
   maxMunicipalityCoverage,
   maxPrefectureCoverage,
   maxRegionCoverage,
@@ -197,6 +199,7 @@ export {
   japanLngLatMaxBoundsForSize,
   minZoomForSize,
   nationalCamera,
+  heatCountFillExpression,
   sheetPaintOps,
   streetHeatPaintOps,
   viewFromBounds,
@@ -218,6 +221,12 @@ export {
   japanLandCompactSource,
 } from "./japanLandCompact";
 export { reportDotsFromMarkers } from "./municipalityDots";
+export {
+  HEAT_MESH_MAX_BYTES,
+  HEAT_MESH_RING_POINTS,
+  heatCountStateMap,
+  heatLayerMeshGeoJSON,
+} from "./heatMesh";
 export {
   buildLiveTierPayload,
   evaluateSheetFromPayload,

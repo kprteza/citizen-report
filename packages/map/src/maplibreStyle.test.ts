@@ -57,6 +57,10 @@ test("region and prefecture heat live in their own GeoJSON sources", () => {
   assert.equal(macro?.paint?.["fill-opacity"], 1);
   assert.equal(pref?.paint?.["fill-opacity"], 0);
   assert.equal(muni?.paint?.["fill-opacity"], 0);
+  const sourcesFull = style.sources as Record<string, { promoteId?: string }>;
+  assert.equal(sourcesFull[MAPLIBRE_SOURCE_IDS.heat]?.promoteId, "code");
+  assert.equal(MAPLIBRE_SOURCE_IDS.heat, "cr-heat-municipality");
+  assert.equal(JSON.stringify(macro?.paint?.["fill-color"]).includes("feature-state"), true);
 });
 
 test("OpenFreeMap is the vector tile source, not ESRI rasters", () => {

@@ -721,7 +721,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     return {
       macro: make("macro"),
       prefecture: make("prefecture"),
-      municipality: heatCellsImmediate.filter((cell) => cell.layer === "municipality"),
+      municipality: make("municipality"),
     };
   }, [heatState, observedSince, layer, scopeReports, muniTick, heatCellsImmediate]);
 

@@ -33,6 +33,14 @@ export const COVERAGE_ENTER = 0.5;
  * this coverage so fast and slow pinches to one camera land on one tier.
  */
 export const COVERAGE_EXIT = COVERAGE_ENTER;
+/**
+ * Unique-mainland municipality only when that mainland actually fills the
+ * camera. Tokyo's mainland is ~0.4°×1.0°, so on a portrait phone it "fits"
+ * while Saitama / Kanagawa / Chiba still dominate the screen.
+ */
+export const SOLO_MAINLAND_DOMINANCE = 0.35;
+/** View may be this much larger than the focused mainland and still count as inside it (Ōme). */
+export const SOLO_VIEW_SLACK = 1.2;
 
 /**
  * Polygon coverage when `known`, plus a bbox upper bound used while rings
@@ -172,10 +180,18 @@ export function prefectureMainLandmassBbox(code: string): BoundaryBbox | undefin
 /**
  * True when this camera should paint municipalities instead of prefecture fills:
  * one prefecture covers ≥50% of the screen, **or** exactly one mainland bbox
- * fits fully while neighbors are clipped, **or** the camera is tighter than
- * every mainland bbox and the view center sits in a prefecture (zoom-in past
- * the unique-fit window — otherwise Tokyo would pop back to prefecture fills).
+ * fills the camera, **or** the camera is inside one prefecture's mainland
+ * (zoom-in past the unique-fit window — otherwise Tokyo would pop back to
+ * prefecture fills). A postage-stamp unique fit (Tokyo inside a Kanto view)
+ * is **not** municipality.
  */
+function viewInsideMainland(box: BoundaryBbox, view: MapRegionView, slack = SOLO_VIEW_SLACK): boolean {
+  return (
+    view.latitudeDelta + 1e-7 < (box[2] - box[0]) * slack &&
+    view.longitudeDelta + 1e-7 < (box[3] - box[1]) * slack
+  );
+}
+
 export function sampleSoloPrefecture(view: MapRegionView): CoverageSample {
   if (!prefectureBoundariesLoaded()) {
     return { value: 0, known: false, upperBound: 1 };
@@ -185,9 +201,6 @@ export function sampleSoloPrefecture(view: MapRegionView): CoverageSample {
     const box = prefectureMainLandmassBbox(pref.code);
     if (box && bboxFullyInside(box, view)) full.push(pref.code);
   }
-  if (full.length === 1) {
-    return { value: 1, known: true, upperBound: 1 };
-  }
   if (full.length >= 2) {
     return { value: 0, known: true, upperBound: 0 };
   }
@@ -195,8 +208,17 @@ export function sampleSoloPrefecture(view: MapRegionView): CoverageSample {
     latitude: view.latitude,
     longitude: view.longitude,
   });
-  const value = focus ? 1 : 0;
-  return { value, known: true, upperBound: value };
+  if (!focus) {
+    return { value: 0, known: true, upperBound: 0 };
+  }
+  const box = prefectureMainLandmassBbox(focus);
+  if (!box) {
+    return { value: 0, known: true, upperBound: 1 };
+  }
+  if (viewInsideMainland(box, view) || bboxFraction(box, view) >= SOLO_MAINLAND_DOMINANCE) {
+    return { value: 1, known: true, upperBound: 1 };
+  }
+  return { value: 0, known: true, upperBound: 1 };
 }
 
 function bboxFraction(bbox: BoundaryBbox, view: MapRegionView): number {

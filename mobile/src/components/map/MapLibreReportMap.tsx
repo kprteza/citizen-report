@@ -13,25 +13,24 @@ import WebView, { type WebViewMessageEvent, type WebViewProps } from "react-nati
 
 const NativeWebView = WebView as unknown as ComponentType<WebViewProps & { ref?: Ref<WebView> }>;
 import {
-  loadMunicipalitiesForPrefectures,
+  loadAllMunicipalityBoundaries,
   loadPrefectureBoundaries,
   subscribeMunicipalityBoundaries,
   subscribePrefectureBoundaries,
 } from "../../regions/boundaries";
 import { areaLabelsForView, countsByAreaId } from "./areaLabels";
-import { buildHeatPolygonParts } from "./heatMapPolygons";
 import { clampMapRegion, mapRegionsEqual, sanitizeMapRegion } from "./japanMapLimits";
 import { resolveHeatDisplayLayer } from "./mapBorderRender";
 import { WEB_MAP_BACKGROUND } from "./minimalMapStyle";
 import {
   buildLiveTierPayload,
   dotsToGeoJSON,
-  heatPartsToGeoJSON,
+  heatCountStateMap,
+  heatLayerMeshGeoJSON,
   iconsToGeoJSON,
   issueIconColor,
   issueIconImageId,
   labelsToGeoJSON,
-  municipalityPrefecturesNeeded,
   reportDotsFromMarkers,
 } from "../../../../packages/map/src/index";
 import type { HeatCellView, MapMarker, MapRegionView, ReportMapProps } from "./types";
@@ -50,7 +49,7 @@ export default function MapLibreReportMap({
   markers,
   heatCells = [],
   heatBank,
-  heatFillReveal = 1,
+  heatFillReveal: _heatFillReveal = 1,
   heatTier,
   showPins,
   showStreetTiles: showStreetTilesProp,
@@ -84,6 +83,7 @@ export default function MapLibreReportMap({
   const injectedRef = useRef(false);
   const t0Ref = useRef(Date.now());
   const overlayMarkedRef = useRef(false);
+  const meshSent = useRef({ macro: false, prefecture: false, municipality: false });
 
   const safeView = sanitizeMapRegion(view);
   const targetView = sanitizeMapRegion(recenterView ?? view);
@@ -97,6 +97,7 @@ export default function MapLibreReportMap({
   useEffect(() => {
     t0Ref.current = Date.now();
     overlayMarkedRef.current = false;
+    meshSent.current = { macro: false, prefecture: false, municipality: false };
     console.log("[citizen-map] webview mount", { t: 0 });
     const unsubMuni = subscribeMunicipalityBoundaries(() => setMuniGen((n) => n + 1));
     const unsubPref = subscribePrefectureBoundaries(() => setMuniGen((n) => n + 1));
@@ -108,14 +109,10 @@ export default function MapLibreReportMap({
   useEffect(() => {
     if (!ready) return;
     const idle = setTimeout(() => {
-      void loadPrefectureBoundaries();
+      void loadPrefectureBoundaries().then(() => loadAllMunicipalityBoundaries());
     }, 0);
     return () => clearTimeout(idle);
   }, [ready]);
-  useEffect(() => {
-    if (heatDisplayLayer !== "municipality" && !showPins) return;
-    void loadMunicipalitiesForPrefectures(municipalityPrefecturesNeeded(_lodView ?? view));
-  }, [_lodView, view, heatDisplayLayer, showPins]);
 
   const heatBankCells = useMemo(() => {
     if (heatBank) return heatBank;
@@ -152,18 +149,6 @@ export default function MapLibreReportMap({
         }))
       : [];
     return {
-      heatMacro: heatPartsToGeoJSON(
-        buildHeatPolygonParts(heatBankCells.macro, "national"),
-        heatFillReveal,
-      ),
-      heatPrefecture: heatPartsToGeoJSON(
-        buildHeatPolygonParts(heatBankCells.prefecture, "regional"),
-        heatFillReveal,
-      ),
-      heat: heatPartsToGeoJSON(
-        buildHeatPolygonParts(heatBankCells.municipality, "detail"),
-        heatFillReveal,
-      ),
       dots: showPins ? reportDotsFromMarkers(markers) : dotsToGeoJSON([]),
       icons: iconsToGeoJSON(icons),
       pins: showPins
@@ -177,20 +162,21 @@ export default function MapLibreReportMap({
         : [],
       showStreetTiles,
     };
-  }, [
-    showPins,
-    showStreetTiles,
-    heatBankCells,
-    heatFillReveal,
-    markers,
-    selectedMarkerId,
-    markerMap,
-    muniGen,
-  ]);
+  }, [showPins, showStreetTiles, markers, selectedMarkerId, markerMap]);
 
   const inject = useCallback((script: string) => {
     webViewRef.current?.injectJavaScript(`${script};true;`);
   }, []);
+
+  const injectJson = useCallback(
+    (globalName: string, json: string, after: string) => {
+      for (const chunk of payloadChunks(json)) inject(appendPayloadScript(globalName, chunk));
+      inject(
+        `(function(){try{var d=JSON.parse(window.${globalName}||"null");window.${globalName}="";${after}}catch(e){}})()`,
+      );
+    },
+    [inject],
+  );
 
   const lastStreetSnapKey = useRef<number | null>(null);
   const streetSnapRef = useRef({ instant: false, key: null as number | null });
@@ -235,17 +221,38 @@ export default function MapLibreReportMap({
 
   useEffect(() => {
     if (!ready) return;
+    const send = (layer: "macro" | "prefecture" | "municipality", minFeatures: number) => {
+      if (meshSent.current[layer]) return;
+      const fc = heatLayerMeshGeoJSON(layer);
+      if (fc.features.length < minFeatures) return;
+      meshSent.current[layer] = true;
+      injectJson(
+        `__CR_MESH_${layer}`,
+        JSON.stringify(fc),
+        `window.__CR_MAP&&window.__CR_MAP.setHeatMesh(${JSON.stringify(layer)},d)`,
+      );
+    };
+    send("macro", 1);
+    send("prefecture", 40);
+    send("municipality", 1800);
+  }, [ready, muniGen, injectJson]);
+
+  useEffect(() => {
+    if (!ready) return;
+    inject(
+      `window.__CR_MAP&&window.__CR_MAP.setHeatCounts("macro",${JSON.stringify(heatCountStateMap(heatBankCells.macro))})`,
+    );
+    inject(
+      `window.__CR_MAP&&window.__CR_MAP.setHeatCounts("prefecture",${JSON.stringify(heatCountStateMap(heatBankCells.prefecture))})`,
+    );
+    inject(
+      `window.__CR_MAP&&window.__CR_MAP.setHeatCounts("municipality",${JSON.stringify(heatCountStateMap(heatBankCells.municipality))})`,
+    );
+  }, [ready, heatBankCells, inject]);
+
+  useEffect(() => {
+    if (!ready) return;
     inject(`window.__CR_MAP && window.__CR_MAP.setOverlay(${JSON.stringify(overlayPayload)})`);
-    if (
-      !overlayMarkedRef.current &&
-      (overlayPayload.heatMacro.features.length || overlayPayload.heat.features.length)
-    ) {
-      overlayMarkedRef.current = true;
-      console.log("[citizen-map] first overlay inject", {
-        t: Date.now() - t0Ref.current,
-        heat: overlayPayload.heatMacro.features.length + overlayPayload.heat.features.length,
-      });
-    }
   }, [ready, overlayPayload, inject]);
 
   useEffect(() => {
