@@ -9,4 +9,5 @@ test("heat overlay is a translucent fill so the dark basemap shows through", () 
   assert.ok(HEAT_FILL_OPACITY >= 0.38 && HEAT_FILL_OPACITY <= 0.45);
   assert.ok(Math.abs(heatOverlayOpacity(5, 0.5) - HEAT_FILL_OPACITY * 0.5) < 1e-9);
   assert.ok(heatOverlayOpacity(0, 1) >= 0.35 && heatOverlayOpacity(0, 1) <= 0.42);
+  assert.equal(heatOverlayOpacity(-1, 1), 0);
 });

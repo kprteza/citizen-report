@@ -625,6 +625,7 @@ export default function ReportMap({
   focusTarget,
   markers,
   heatCells = [],
+  heatFillReveal = 1,
   heatTier,
   showPins,
   showStreetTiles: showStreetTilesProp,
@@ -749,7 +750,7 @@ export default function ReportMap({
         strokeColor: stroke.color,
         strokeWidth: stroke.width,
         fillColor: fill,
-        fillOpacity: heatOverlayOpacity(entry.cell.count, 1),
+        fillOpacity: heatOverlayOpacity(entry.cell.count, heatFillReveal),
         rings: bridgeRings(entry.rings, bridgeEpsilon(heatPaintLayer)),
       };
     });
@@ -784,6 +785,7 @@ export default function ReportMap({
     showPins,
     showStreetTiles,
     heatCells,
+    heatFillReveal,
     geometryLod,
     heatPaintLayer,
     safeView,

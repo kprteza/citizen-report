@@ -50,6 +50,8 @@ export interface ReportMapProps {
   focusTarget?: MapFocusTarget | null;
   markers: MapMarker[];
   heatCells?: HeatCellView[];
+  /** 0–1 fade of heat fills after nationwide counts arrive. 1 if cached. */
+  heatFillReveal?: number;
   /** When set, drives heat geometry/strokes instead of inferring from {@link heatCells}. */
   heatTier?: HeatCellView["layer"];
   /** Outgoing heat layer while crossfading after a tier change. */

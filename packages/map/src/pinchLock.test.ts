@@ -113,6 +113,8 @@ test("the lock does not reproject Japan on every pinch or pan frame", async () =
   const { PINCH_LOCK_BODY } = await import("./pinchLock.js");
   assert.match(PINCH_LOCK_BODY, /map\.on\("zoomend"/);
   assert.match(PINCH_LOCK_BODY, /map\.on\("moveend"/);
+  assert.match(PINCH_LOCK_BODY, /cr-heat-style/);
+  assert.match(PINCH_LOCK_BODY, /__crHeatStyle/);
   assert.match(PINCH_LOCK_BODY, /map\.on\("zoom move"/);
   assert.match(PINCH_LOCK_BODY, /!coversViewport\(level\)/);
   assert.match(PINCH_LOCK_BODY, /devicePixelRatio \|\| 1, 2/);

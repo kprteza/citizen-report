@@ -442,9 +442,19 @@ export const PINCH_LOCK_BODY = `
     // Leaflet already CSS-transforms the tile level element (and this canvas)
     // on every pinch/pan frame. Reprojecting Japan here on move/zoom is what
     // made the map lag the finger. Redraw only after the gesture, or when layers change.
-    map.on("layeradd layerremove viewreset", function () { schedule(true); });
+    map.on("layeradd layerremove viewreset cr-heat-style", function () { schedule(true); });
     map.on("zoomend", function () { schedule(true); });
     map.on("moveend", function () { schedule(false); });
+    if (L.Path && L.Path.prototype && !L.Path.prototype.__crHeatStyle) {
+      L.Path.prototype.__crHeatStyle = true;
+      var origSetStyle = L.Path.prototype.setStyle;
+      L.Path.prototype.setStyle = function () {
+        var result = origSetStyle.apply(this, arguments);
+        var owner = this._map;
+        if (owner && owner.fire) owner.fire("cr-heat-style");
+        return result;
+      };
+    }
     map.on("zoom move", function () {
       var level = tileLevel();
       if (!level || !level.el) return;

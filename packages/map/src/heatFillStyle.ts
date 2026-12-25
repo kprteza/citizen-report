@@ -13,9 +13,13 @@ export function heatCellFillColor(cell: { color: string }, _isLit: boolean, _opa
   return cell.color;
 }
 
-/** Zero-count land still paints charcoal so Japan is never a hole in the sea. */
+/**
+ * Heat fill alpha. `count < 0` means counts have not loaded — punch Japan but
+ * do not paint the zero-report green.
+ */
 export function heatOverlayOpacity(count: number, crossfade = 1): number {
   const scale = Math.max(0, Math.min(1, crossfade));
+  if (count < 0) return 0;
   if (count <= 0) return LAND_FILL_OPACITY * scale;
   return HEAT_FILL_OPACITY * scale;
 }

@@ -24,7 +24,12 @@ import type {
 import { LayerSelector, type LayerValue } from "../components/LayerSelector";
 import { AdBanner } from "../components/AdBanner";
 import { useLocale } from "../i18n/LocaleProvider";
-import { fetchHeatMap, fetchReports, type HeatMapCell, type MapReport } from "../api/reportClient";
+import { fetchReports, type HeatMapCell, type MapReport } from "../api/reportClient";
+import {
+  getCachedNationwideHeat,
+  hydrateHeatCountCache,
+  startNationwideHeatFetch,
+} from "../domain/heatCountStore";
 import { clientConfig } from "../config";
 import { reportError } from "../errors/reportError";
 import {
@@ -112,6 +117,18 @@ function scopeViewForRegion(region: SavedRegion): {
       longitudeDelta: delta,
     },
   };
+}
+
+function seedHeatCache(
+  cache: Map<string, HeatMapCell[]>,
+  issueFilter: string,
+  since: string | undefined,
+  cells: HeatMapCell[],
+): void {
+  const rolled = rollupMunicipalityHeat(cells);
+  for (const heatLayer of NATIONWIDE_HEAT_LAYERS) {
+    cache.set(heatQueryKey(issueFilter, heatLayer, since), rolled[heatLayer]);
+  }
 }
 
 function reportsInView(all: MapReport[], view: MapRegionView): MapReport[] {
@@ -206,15 +223,26 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
   const [heatLayer, setHeatLayer] = useState<HeatCellLayer>(() => heatLayerForView(scopeView.view));
   const heatLayerRef = useRef(heatLayer);
   const tierSessionRef = useRef(createMapTierSession());
+  const heatCacheRef = useRef(new Map<string, HeatMapCell[]>());
+  if (heatCacheRef.current.size === 0) {
+    const cachedMuni = getCachedNationwideHeat("all");
+    if (cachedMuni) seedHeatCache(heatCacheRef.current, "all", undefined, cachedMuni);
+  }
   const [heatState, setHeatState] = useState<{
     layer: HeatCellLayer;
     cells: HeatMapCell[];
     key?: string;
     ready?: boolean;
-  }>(() => ({ layer: heatLayerForView(scopeView.view), cells: [], ready: false }));
-
-  /** Nationwide cache keyed by issue filter, tier, and time cutoff. */
-  const heatCacheRef = useRef<Map<string, HeatMapCell[]>>(new Map());
+  }>(() => {
+    const display = heatLayerForView(scopeView.view);
+    const key = heatQueryKey("all", display, undefined);
+    const cached = heatCacheRef.current.get(key);
+    return cached
+      ? { layer: display, cells: cached, key, ready: true }
+      : { layer: display, cells: [], ready: false };
+  });
+  const [heatFillReveal, setHeatFillReveal] = useState(() => (heatState.ready ? 1 : 0));
+  const heatReadyRef = useRef(heatState.ready === true);
   /** Last fetched padded bbox for municipality heat & street pins to skip redundant fetches on small pans. */
   const muniCacheRef = useRef<{
     filter: LayerValue;
@@ -234,6 +262,8 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     () => effectiveHeatLayer(heatLayer, mapView),
     [heatLayer, mapView],
   );
+  const displayHeatLayerRef = useRef(displayHeatLayer);
+  displayHeatLayerRef.current = displayHeatLayer;
 
   const heatTierTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastScopeCameraKey = useRef<string | null>(null);
@@ -465,15 +495,35 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
   }, [layer]);
 
   useEffect(() => {
-    heatCacheRef.current.clear();
     muniCacheRef.current = null;
     pinCacheRef.current = null;
   }, [timeRange]);
 
   useEffect(() => {
-    const issueType = layer === "all" ? undefined : layer;
-    const cacheKey = heatQueryKey(layer, displayHeatLayer, observedSince);
-    const applyCached = (heatLayer: HeatCellLayer): boolean => {
+    if (!heatState.ready) {
+      heatReadyRef.current = false;
+      setHeatFillReveal(0);
+      return;
+    }
+    if (heatReadyRef.current) {
+      setHeatFillReveal(1);
+      return;
+    }
+    heatReadyRef.current = true;
+    let raf = 0;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const t = Math.max(0, Math.min(1, (now - start) / 280));
+      setHeatFillReveal(t);
+      if (t < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [heatState.ready, heatState.key]);
+
+  useEffect(() => {
+    const applyDisplay = (): boolean => {
+      const heatLayer = displayHeatLayerRef.current;
       const key = heatQueryKey(layer, heatLayer, observedSince);
       const cached = heatCacheRef.current.get(key);
       if (!cached) return false;
@@ -485,51 +535,40 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
       return true;
     };
 
-    // Recolor is a cache lookup — zoom must not wait on bbox or PIP.
-    if (applyCached(displayHeatLayer)) {
-      const missingWarm = NATIONWIDE_HEAT_LAYERS.filter(
-        (heatLayer) => !heatCacheRef.current.has(heatQueryKey(layer, heatLayer, observedSince)),
-      );
-      if (missingWarm.length === 0) return;
+    const fromMemory = getCachedNationwideHeat(layer, observedSince);
+    if (fromMemory) {
+      seedHeatCache(heatCacheRef.current, layer, observedSince, fromMemory);
+      applyDisplay();
+    } else {
+      setHeatState({
+        layer: displayHeatLayerRef.current,
+        cells: [],
+        ready: false,
+      });
     }
 
-    const controller = new AbortController();
     let cancelled = false;
-    const filteredReports =
-      layer === "all" ? scopeReports : scopeReports.filter((r) => r.issueType === layer);
     const started = performance.now();
-
+    const fetchPromise = startNationwideHeatFetch(layer, observedSince);
+    void fetchPromise.catch(() => {
+      /* handled below */
+    });
     void (async () => {
+      await hydrateHeatCountCache();
+      if (cancelled) return;
+      const afterDisk = getCachedNationwideHeat(layer, observedSince);
+      if (afterDisk) {
+        seedHeatCache(heatCacheRef.current, layer, observedSince, afterDisk);
+        applyDisplay();
+      }
       try {
-        const missing = NATIONWIDE_HEAT_LAYERS.filter(
-          (heatLayer) => !heatCacheRef.current.has(heatQueryKey(layer, heatLayer, observedSince)),
-        );
-        if (missing.length > 0) {
-          const t0 = performance.now();
-          const cells = await fetchHeatMap(
-            clientConfig(deviceId ?? "dashboard"),
-            { layer: "municipality", issueType, since: observedSince },
-            fetch,
-            controller.signal,
-          );
-          if (cancelled) return;
-          const rolled = rollupMunicipalityHeat(cells);
-          for (const heatLayer of NATIONWIDE_HEAT_LAYERS) {
-            heatCacheRef.current.set(
-              heatQueryKey(layer, heatLayer, observedSince),
-              rolled[heatLayer],
-            );
-          }
-          mapLog("heat rollup loaded", {
-            layer: "municipality",
-            cells: cells.length,
-            ms: +(performance.now() - t0).toFixed(1),
-          });
-        }
+        const cells = await fetchPromise;
         if (cancelled) return;
-        applyCached(displayHeatLayer);
-        mapLog("heat rollups ready", {
-          layer: displayHeatLayer,
+        seedHeatCache(heatCacheRef.current, layer, observedSince, cells);
+        applyDisplay();
+        mapLog("heat rollup loaded", {
+          layer: "municipality",
+          cells: cells.length,
           filter: layer,
           ms: +(performance.now() - started).toFixed(1),
         });
@@ -537,16 +576,19 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
         if (cancelled || isAbortError(err)) return;
         const status = err instanceof Error && /\(404\)/.test(err.message) ? 404 : 0;
         if (status === 404) {
+          const heatLayer = displayHeatLayerRef.current;
           const fallback = heatAggregatesFromReports(
-            filteredReports,
+            layer === "all" ? scopeReports : scopeReports.filter((r) => r.issueType === layer),
             mapViewRef.current,
-            displayHeatLayer,
+            heatLayer,
           );
-          setHeatState({ layer: displayHeatLayer, cells: fallback, key: cacheKey, ready: true });
-          mapLog("heat map fallback (client)", {
-            layer: displayHeatLayer,
-            cells: fallback.length,
+          setHeatState({
+            layer: heatLayer,
+            cells: fallback,
+            key: heatQueryKey(layer, heatLayer, observedSince),
+            ready: true,
           });
+          mapLog("heat map fallback (client)", { layer: heatLayer, cells: fallback.length });
           return;
         }
         reportError(err, {
@@ -559,9 +601,19 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
 
     return () => {
       cancelled = true;
-      controller.abort();
     };
-  }, [deviceId, displayHeatLayer, layer, observedSince, scope, scopeReports]);
+  }, [layer, observedSince]);
+
+  useEffect(() => {
+    const key = heatQueryKey(layer, displayHeatLayer, observedSince);
+    const cached = heatCacheRef.current.get(key);
+    if (!cached) return;
+    setHeatState((prev) =>
+      prev.key === key && prev.layer === displayHeatLayer && prev.cells === cached && prev.ready
+        ? prev
+        : { layer: displayHeatLayer, cells: cached, key, ready: true },
+    );
+  }, [displayHeatLayer, layer, observedSince]);
 
   const overlayDots = pinMode || displayHeatLayer === "municipality";
 
@@ -669,13 +721,16 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     const reportsForHeat = loadedScopeKeyRef.current === scopeStamp ? filteredReports : [];
     const cacheKey = heatQueryKey(layer, displayHeatLayer, observedSince);
     const t0 = performance.now();
+    const countsLoaded = Boolean(
+      heatState.ready && (heatState.key === cacheKey || heatCacheRef.current.has(cacheKey)),
+    );
     const aggregates = resolveHeatAggregatesForLayer(displayHeatLayer, heatState, {
       cacheKey,
       cache: heatCacheRef.current,
       reports: reportsForHeat,
       view: mapView,
     });
-    const cells = heatCellsFromAggregates(aggregates, mapView, displayHeatLayer);
+    const cells = heatCellsFromAggregates(aggregates, mapView, displayHeatLayer, countsLoaded);
     const ms = performance.now() - t0;
     if (ms >= 8) {
       mapLog("heat cells", { layer: displayHeatLayer, cells: cells.length, ms: +ms.toFixed(1) });
@@ -816,7 +871,11 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     !showMarkerSheet &&
     (error ||
       locationNote ||
-      (!loading && scopeReports.length === 0 && litHeatCells === 0 && !showPins)),
+      (!loading &&
+        heatState.ready &&
+        scopeReports.length === 0 &&
+        litHeatCells === 0 &&
+        !showPins)),
   );
   const userLocation = coordinate && isCoordinateInJapan(coordinate) ? coordinate : null;
 
@@ -831,6 +890,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
           focusTarget={focusTarget}
           markers={markers}
           heatCells={mapHeatCells}
+          heatFillReveal={heatFillReveal}
           heatTier={mapHeatTier}
           heatCrossfade={heatOverlay.crossfade}
           showPins={mapShowPins}

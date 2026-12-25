@@ -672,6 +672,7 @@ export default function ReportMap({
   focusTarget,
   markers,
   heatCells = [],
+  heatFillReveal = 1,
   heatTier,
   heatCrossfade = null,
   showPins,
@@ -717,14 +718,24 @@ export default function ReportMap({
   const heatDisplayLayer = showStreetTiles ? "pins" : heatPaintLayer;
   useEffect(() => {
     const debug = window as Window & {
-      __CR_HEAT?: { layer: string; cellLayers: string[]; count: number };
+      __CR_HEAT?: {
+        layer: string;
+        cellLayers: string[];
+        count: number;
+        pending: number;
+        sampleColor: string | null;
+        reveal: number;
+      };
     };
     debug.__CR_HEAT = {
       layer: heatDisplayLayer,
       cellLayers: [...new Set(heatCells.map((cell) => cell.layer))],
       count: heatCells.length,
+      pending: heatCells.filter((cell) => cell.count < 0).length,
+      sampleColor: heatCells[0]?.color ?? null,
+      reveal: heatFillReveal,
     };
-  }, [heatDisplayLayer, heatCells]);
+  }, [heatDisplayLayer, heatCells, heatFillReveal]);
   const [muniGen, setMuniGen] = useState(0);
   useEffect(() => {
     const unsubMuni = subscribeMunicipalityBoundaries(() => setMuniGen((n) => n + 1));
@@ -783,6 +794,9 @@ export default function ReportMap({
     }, 80);
     return () => clearTimeout(timer);
   }, []);
+  useEffect(() => {
+    mapRef.current?.fire("cr-heat-style");
+  }, [heatCells, heatFillReveal, heatFillWeights.incoming, heatFillWeights.outgoing]);
 
   return (
     <View style={styles.host} onLayout={handleHostLayout}>
@@ -852,7 +866,10 @@ export default function ReportMap({
               const isLit = entry.cell.count > 0;
               const stroke = heatPolygonStroke(entry.cell, view, isLit, heatCrossfade!.fromLayer);
               const fill = heatCellFillColor(entry.cell, isLit, heatFillWeights.outgoing);
-              const fillOpacity = heatOverlayOpacity(entry.cell.count, heatFillWeights.outgoing);
+              const fillOpacity = heatOverlayOpacity(
+                entry.cell.count,
+                heatFillWeights.outgoing * heatFillReveal,
+              );
               return entry.rings.map((ring, ringIndex) => (
                 <Polygon
                   key={`out-${entry.cell.id}-${entry.partId}-${ringIndex}`}
@@ -880,7 +897,10 @@ export default function ReportMap({
               const isLit = entry.cell.count > 0;
               const stroke = heatPolygonStroke(entry.cell, view, isLit, heatPaintLayer);
               const fill = heatCellFillColor(entry.cell, isLit, heatFillWeights.incoming);
-              const fillOpacity = heatOverlayOpacity(entry.cell.count, heatFillWeights.incoming);
+              const fillOpacity = heatOverlayOpacity(
+                entry.cell.count,
+                heatFillWeights.incoming * heatFillReveal,
+              );
               return entry.rings.map((ring, ringIndex) => (
                 <Polygon
                   key={`in-${entry.cell.id}-${entry.partId}-${ringIndex}`}
@@ -900,7 +920,12 @@ export default function ReportMap({
                       lineCap: "round",
                     } as L.PathOptions
                   }
-                  interactive={Boolean(!showStreetTiles && onSelectCell && heatFillWeights.incoming > 0.35)}
+                  interactive={Boolean(
+                    !showStreetTiles &&
+                      onSelectCell &&
+                      heatFillWeights.incoming > 0.35 &&
+                      entry.cell.count >= 0,
+                  )}
                   eventHandlers={
                     !showStreetTiles && onSelectCell && heatFillWeights.incoming > 0.35
                       ? {

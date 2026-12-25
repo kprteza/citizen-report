@@ -57,6 +57,10 @@ export interface DensityBucket {
 
 /** Zero-report land — translucent light green over the dark basemap. */
 export const ZERO_COUNT_COLOR = "#86efac";
+/** Japan land while area-counts have not arrived. Never the zero-report green. */
+export const UNLOADED_LAND_COLOR = "#1e293b";
+/** Heat cell count before the nationwide payload is ready. */
+export const COUNT_PENDING = -1;
 
 /** Google Weather–style AQI ramp: light green → dark green → yellow → orange → red. */
 export const DENSITY_BUCKETS: DensityBucket[] = [
@@ -292,29 +296,39 @@ export interface HeatAggregateCell {
   count: number;
 }
 
+function paintedCount(
+  counts: Map<string, number>,
+  id: string,
+  countsLoaded: boolean,
+): { count: number; color: string } {
+  if (!countsLoaded) {
+    return { count: COUNT_PENDING, color: UNLOADED_LAND_COLOR };
+  }
+  const count = counts.get(id) ?? 0;
+  return { count, color: countToColor(count) };
+}
+
 function heatCellsForLayer(
   counts: Map<string, number>,
   layer: HeatCellLayer,
   view: MapRegionView,
+  countsLoaded = true,
 ): HeatCell[] {
   if (layer === "macro") {
     return MACRO_REGIONS.map((macro) => ({
       id: macro.code,
       layer: "macro" as const,
-      count: counts.get(macro.code) ?? 0,
-      color: countToColor(counts.get(macro.code) ?? 0),
+      ...paintedCount(counts, macro.code, countsLoaded),
     }));
   }
   if (layer === "prefecture") {
     const cells: HeatCell[] = [];
     for (const code of prefectureCodesInView(view)) {
       if (!getPrefectureBoundary(code)) continue;
-      const count = counts.get(code) ?? 0;
       cells.push({
         id: code,
         layer: "prefecture",
-        count,
-        color: countToColor(count),
+        ...paintedCount(counts, code, countsLoaded),
       });
     }
     return cells;
@@ -322,12 +336,10 @@ function heatCellsForLayer(
   const cells: HeatCell[] = [];
   for (const code of municipalityCodesInView(view)) {
     if (!getMunicipalityBoundary(code)) continue;
-    const count = counts.get(code) ?? 0;
     cells.push({
       id: code,
       layer: "municipality",
-      count,
-      color: countToColor(count),
+      ...paintedCount(counts, code, countsLoaded),
     });
   }
   return cells;
@@ -386,9 +398,10 @@ export function heatCellsFromAggregates(
   aggregates: HeatAggregateCell[],
   view: MapRegionView,
   layer: HeatCellLayer = heatLayerForView(view),
+  countsLoaded = true,
 ): HeatCell[] {
   const counts = new Map(aggregates.map((c) => [c.regionId, c.count]));
-  return heatCellsForLayer(counts, layer, view);
+  return heatCellsForLayer(counts, layer, view, countsLoaded);
 }
 
 /** Cache / request identity for one issue filter, tier, and time cutoff. */

@@ -29,6 +29,8 @@ export {
 } from "./viewportCoverage";
 export type { CoverageSample } from "./viewportCoverage";
 export {
+  COUNT_PENDING,
+  UNLOADED_LAND_COLOR,
   DENSITY_BUCKETS,
   NATIONWIDE_HEAT_LAYERS,
   alignedHeatOverlay,

@@ -6,8 +6,11 @@ import {
   buildPrefectureHeatCells,
   countToColor,
   effectiveHeatLayer,
+  heatCellsFromAggregates,
   heatLayerForView,
   nextHeatLayer,
+  COUNT_PENDING,
+  UNLOADED_LAND_COLOR,
   ZERO_COUNT_COLOR,
   shouldShowPins,
   viewportAreaSqKm,
@@ -59,6 +62,21 @@ test("countToColor maps the Google Weather AQI ramp", () => {
   assert.equal(countToColor(50), "#facc15");
   assert.equal(countToColor(500), "#f97316");
   assert.equal(countToColor(5000), "#ef4444");
+});
+
+test("unloaded nationwide counts paint dark land, not zero-report green", () => {
+  const national = {
+    latitude: 37.5,
+    longitude: 137,
+    latitudeDelta: 16,
+    longitudeDelta: 16,
+  };
+  const pending = heatCellsFromAggregates([], national, "macro", false);
+  assert.ok(pending.length > 0);
+  assert.ok(pending.every((c) => c.count === COUNT_PENDING && c.color === UNLOADED_LAND_COLOR));
+  assert.ok(pending.every((c) => c.color !== ZERO_COUNT_COLOR));
+  const zeros = heatCellsFromAggregates([], national, "macro", true);
+  assert.ok(zeros.every((c) => c.count === 0 && c.color === ZERO_COUNT_COLOR));
 });
 
 test("buildPrefectureHeatCells groups reports by containing prefecture polygon", () => {
