@@ -27,7 +27,7 @@ import {
   dotsToGeoJSON,
   heatCountStateMap,
   heatCountsAreReady,
-  heatLayerMeshGeoJSON,
+  heatLayerFillMeshGeoJSON,
   iconsToGeoJSON,
   issueIconColor,
   issueIconImageId,
@@ -37,7 +37,6 @@ import {
 import type { HeatCellView, MapMarker, MapRegionView, ReportMapProps } from "./types";
 import { MAPLIBRE_HTML } from "./maplibreWebViewHtml";
 import { MAPLIBRE_INJECT_CHUNK, appendPayloadScript, payloadChunks } from "./maplibreInject";
-import { MAPLIBRE_CDN_URL } from "../../../../packages/map/src/maplibreStyle";
 
 type MapLibreHostProps = ReportMapProps & { onEngineFallback?: () => void };
 
@@ -85,6 +84,12 @@ export default function MapLibreReportMap({
   const t0Ref = useRef(Date.now());
   const overlayMarkedRef = useRef(false);
   const meshSent = useRef({ macro: false, prefecture: false, municipality: false });
+  const [macroPainted, setMacroPainted] = useState(false);
+  const [detailPriority, setDetailPriority] = useState(false);
+  const detailPriorityRef = useRef(false);
+  detailPriorityRef.current = detailPriority;
+  const detailStageRef = useRef<0 | 1 | 2>(0);
+  const pendingInjectTimers = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
 
   const safeView = sanitizeMapRegion(view);
   const targetView = sanitizeMapRegion(recenterView ?? view);
@@ -99,21 +104,59 @@ export default function MapLibreReportMap({
     t0Ref.current = Date.now();
     overlayMarkedRef.current = false;
     meshSent.current = { macro: false, prefecture: false, municipality: false };
+    detailStageRef.current = 0;
     console.log("[citizen-map] webview mount", { t: 0 });
     const unsubMuni = subscribeMunicipalityBoundaries(() => setMuniGen((n) => n + 1));
     const unsubPref = subscribePrefectureBoundaries(() => setMuniGen((n) => n + 1));
     return () => {
       unsubMuni();
       unsubPref();
+      for (const id of pendingInjectTimers.current) clearTimeout(id);
+      pendingInjectTimers.current.clear();
     };
   }, []);
+
   useEffect(() => {
-    if (!ready) return;
-    const idle = setTimeout(() => {
-      void loadPrefectureBoundaries().then(() => loadAllMunicipalityBoundaries());
-    }, 0);
-    return () => clearTimeout(idle);
-  }, [ready]);
+    if (heatPaintLayer !== "macro" || showStreetTiles || zoomCommand) {
+      setDetailPriority(true);
+    }
+  }, [heatPaintLayer, showStreetTiles, zoomCommand]);
+
+  // Fallback so detail boundaries still pre-warm on first-ever cold boot even if
+  // the initial rollup network response takes >450ms.
+  useEffect(() => {
+    if (!ready || macroPainted) return;
+    const timer = setTimeout(() => setMacroPainted(true), 450);
+    return () => clearTimeout(timer);
+  }, [ready, macroPainted]);
+
+  // Phase 2: defer heavy TopoJSON decoding until after macro has painted (or immediately on zoom).
+  useEffect(() => {
+    if (!ready || (!macroPainted && !detailPriority)) return;
+    if (detailStageRef.current >= 1) return;
+    detailStageRef.current = 1;
+    let cancelled = false;
+    const delay = detailPriorityRef.current ? 0 : 80;
+    const timer = setTimeout(() => {
+      if (cancelled) return;
+      void loadPrefectureBoundaries().then(() => {
+        if (cancelled) return;
+        const muniDelay = detailPriorityRef.current ? 0 : 240;
+        const muniTimer = setTimeout(() => {
+          if (cancelled || detailStageRef.current >= 2) return;
+          detailStageRef.current = 2;
+          void loadAllMunicipalityBoundaries();
+        }, muniDelay);
+        pendingInjectTimers.current.add(muniTimer);
+      });
+    }, delay);
+    pendingInjectTimers.current.add(timer);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      pendingInjectTimers.current.delete(timer);
+    };
+  }, [ready, macroPainted, detailPriority]);
 
   const heatBankCells = useMemo(() => {
     if (heatBank) return heatBank;
@@ -170,11 +213,37 @@ export default function MapLibreReportMap({
   }, []);
 
   const injectJson = useCallback(
-    (globalName: string, json: string, after: string) => {
-      for (const chunk of payloadChunks(json)) inject(appendPayloadScript(globalName, chunk));
-      inject(
-        `(function(){try{var d=JSON.parse(window.${globalName}||"null");window.${globalName}="";${after}}catch(e){}})()`,
-      );
+    (
+      globalName: string,
+      json: string,
+      after: string,
+      pace?: { chunksPerTick: number; intervalMs: number },
+    ) => {
+      const chunks = payloadChunks(json);
+      const finalize = `(function(){try{var d=JSON.parse(window.${globalName}||"null");window.${globalName}="";${after}}catch(e){}})()`;
+      if (!pace || detailPriorityRef.current || chunks.length <= pace.chunksPerTick) {
+        for (const chunk of chunks) inject(appendPayloadScript(globalName, chunk));
+        inject(finalize);
+        return;
+      }
+      let offset = 0;
+      const step = () => {
+        const batch = detailPriorityRef.current ? chunks.length - offset : pace.chunksPerTick;
+        const end = Math.min(chunks.length, offset + batch);
+        for (; offset < end; offset++) {
+          inject(appendPayloadScript(globalName, chunks[offset]!));
+        }
+        if (offset >= chunks.length) {
+          inject(finalize);
+          return;
+        }
+        const id = setTimeout(() => {
+          pendingInjectTimers.current.delete(id);
+          step();
+        }, pace.intervalMs);
+        pendingInjectTimers.current.add(id);
+      };
+      step();
     },
     [inject],
   );
@@ -222,21 +291,28 @@ export default function MapLibreReportMap({
 
   useEffect(() => {
     if (!ready) return;
-    const send = (layer: "macro" | "prefecture" | "municipality", minFeatures: number) => {
+    const send = (
+      layer: "macro" | "prefecture" | "municipality",
+      minFeatures: number,
+      pace?: { chunksPerTick: number; intervalMs: number },
+    ) => {
       if (meshSent.current[layer]) return;
-      const fc = heatLayerMeshGeoJSON(layer);
+      const fc = heatLayerFillMeshGeoJSON(layer);
       if (fc.features.length < minFeatures) return;
       meshSent.current[layer] = true;
       injectJson(
         `__CR_MESH_${layer}`,
         JSON.stringify(fc),
         `window.__CR_MAP&&window.__CR_MAP.setHeatMesh(${JSON.stringify(layer)},d)`,
+        pace,
       );
     };
     send("macro", 1);
-    send("prefecture", 40);
-    send("municipality", 1800);
-  }, [ready, muniGen, injectJson]);
+    if (macroPainted || detailPriority) {
+      send("prefecture", 40, { chunksPerTick: 2, intervalMs: 24 });
+      send("municipality", 1800, { chunksPerTick: 2, intervalMs: 32 });
+    }
+  }, [ready, muniGen, macroPainted, detailPriority, injectJson]);
 
   useEffect(() => {
     if (!ready) return;
@@ -305,8 +381,13 @@ export default function MapLibreReportMap({
 
   useEffect(() => {
     setReady(false);
+    setMacroPainted(false);
+    setDetailPriority(false);
     setFailed(false);
     injectedRef.current = false;
+    lastUserKey.current = "";
+    meshSent.current = { macro: false, prefecture: false, municipality: false };
+    detailStageRef.current = 0;
   }, [mountKey]);
 
   useEffect(() => {
@@ -333,7 +414,7 @@ export default function MapLibreReportMap({
           (function(){
             try {
               if (window.__CR_MARK) window.__CR_MARK("inject-eval");
-              (0,eval)(window.__CR_ML_SRC);
+              if (!window.maplibregl) (0,eval)(window.__CR_ML_SRC);
               window.__CR_ML_SRC = "";
               if (!window.maplibregl) throw new Error("maplibre eval produced no global");
               if (typeof window.__CR_START !== "function") throw new Error("map bootstrap missing");
@@ -354,44 +435,19 @@ export default function MapLibreReportMap({
     if (injectedRef.current) return;
     injectedRef.current = true;
     console.log("[citizen-map] onLoadEnd", { t: Date.now() - t0Ref.current });
-    inject(`
-      (function(){
-        if (window.__CR_MARK) window.__CR_MARK("onLoadEnd");
-        if (window.maplibregl && typeof window.__CR_START === "function") {
-          window.__CR_START();
-          return;
-        }
-        var done = false;
-        function fail() {
-          if (done) return;
-          done = true;
-          s.onload = null;
-          s.onerror = null;
-          try { s.remove(); } catch (e) {}
-          if (window.ReactNativeWebView) {
-            window.ReactNativeWebView.postMessage(JSON.stringify({ type: "need-inject" }));
-          }
-        }
-        var s = document.createElement("script");
-        s.src = ${JSON.stringify(MAPLIBRE_CDN_URL)};
-        s.onload = function() {
-          if (done) return;
-          done = true;
-          if (window.__CR_MARK) window.__CR_MARK("cdn");
-          if (typeof window.__CR_START === "function") window.__CR_START();
-        };
-        s.onerror = fail;
-        document.head.appendChild(s);
-        setTimeout(function() { if (!window.maplibregl) fail(); }, 4000);
-      })()
-    `);
-  }, [inject]);
+    inject(
+      `(function(){if(window.__CR_MARK)window.__CR_MARK("onLoadEnd");if(window.maplibregl&&typeof window.__CR_START==="function"){window.__CR_START();}})()`,
+    );
+    injectBundledMapLibre();
+  }, [inject, injectBundledMapLibre]);
 
   const handleMessage = useCallback(
     (event: WebViewMessageEvent) => {
       try {
         const msg = JSON.parse(event.nativeEvent.data) as
           | { type: "ready" }
+          | { type: "macro-painted" }
+          | { type: "user-zooming" }
           | { type: "gesture"; active: boolean; view?: MapRegionView }
           | { type: "view"; view: MapRegionView }
           | { type: "selectCell"; id: string }
@@ -410,6 +466,10 @@ export default function MapLibreReportMap({
           console.log("[citizen-map] timing", msg.mark, msg.t);
         } else if (msg.type === "need-inject") {
           injectBundledMapLibre();
+        } else if (msg.type === "macro-painted") {
+          setMacroPainted(true);
+        } else if (msg.type === "user-zooming") {
+          setDetailPriority(true);
         } else if (msg.type === "webgl-unavailable") {
           console.error("[citizen-map] WebGL unavailable; falling back to Leaflet");
           onEngineFallback?.();

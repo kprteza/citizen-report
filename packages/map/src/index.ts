@@ -78,6 +78,8 @@ export type { MapRegionView } from "./mapView";
 export { SAME_MAPLIBRE_ZOOM_EPS, sameMapLibreZoom, sameMapZoom } from "./mapView";
 export {
   CLUSTER_DOT_COLOR,
+  CLUSTER_DOT_HALO_COLOR,
+  CLUSTER_DOT_HALO_OPACITY,
   PIN_CLUSTER_RADIUS_MAX,
   PIN_CLUSTER_RADIUS_MIN,
   PIN_DOT_FILL_OPACITY,
@@ -239,11 +241,15 @@ export { reportDotsFromMarkers } from "./municipalityDots";
 export {
   HEAT_MESH_COORD_DECIMALS,
   HEAT_MESH_MAX_BYTES,
+  HEAT_MESH_MUNICIPALITY_STROKE_MIN_DEG,
+  HEAT_MESH_PREFECTURE_STROKE_MIN_DEG,
   HEAT_MESH_STROKE_MIN_DEG,
   heatCountApplyPlan,
   heatCountStateMap,
   heatCountsAreReady,
+  heatLayerFillMeshGeoJSON,
   heatLayerMeshGeoJSON,
+  heatStrokeMinDeg,
 } from "./heatMesh";
 export type { HeatCountApplyPlan } from "./heatMesh";
 export {

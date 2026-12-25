@@ -64,14 +64,20 @@ export const PIN_DOT_SELECTED_RADIUS = PIN_DOT_RADIUS + PIN_DOT_SELECTED_EXTRA;
 /** Converged dots stay in the same language, only slightly larger. */
 export const PIN_CLUSTER_RADIUS_MIN = 6.5;
 export const PIN_CLUSTER_RADIUS_MAX = 9.5;
-/** Translucent so street labels stay readable underneath. */
-export const PIN_DOT_FILL_OPACITY = 0.72;
-/** Converged group dots — greyish-purple, not the heatmap ramp. */
-export const CLUSTER_DOT_COLOR = "#7f759c";
-/** MapLibre GeoJSON cluster radius in CSS pixels (splits continuously while zooming). */
-export const REPORT_CLUSTER_RADIUS = 36;
-/** Clustering stops at this MapLibre zoom; street icons take over above it. */
-export const REPORT_CLUSTER_MAX_ZOOM = 14;
+/** Vivid and legible over all 6 AQI heat fills without looking opaque/boxy. */
+export const PIN_DOT_FILL_OPACITY = 0.92;
+/** Bright vivid violet-purple so municipality dots pop clearly over green/yellow/orange/red fills. */
+export const CLUSTER_DOT_COLOR = "#a855f7";
+/** Subtle soft outer glow behind purple dots for clean contrast without a hard border or bubble. */
+export const CLUSTER_DOT_HALO_COLOR = "#1e0b36";
+export const CLUSTER_DOT_HALO_OPACITY = 0.42;
+/** MapLibre GeoJSON cluster radius in CSS pixels (splits progressively while zooming). */
+export const REPORT_CLUSTER_RADIUS = 20;
+/**
+ * Clustering stops at z10 so all clusters break down into individual dots by z11,
+ * strictly before the municipality -> street-view handoff (~z11.25-z13.75).
+ */
+export const REPORT_CLUSTER_MAX_ZOOM = 10;
 export const REPORT_CLUSTER_MIN_POINTS = 2;
 /** Invisible hit radius in CSS pixels (~28px across). */
 export const PIN_DOT_HIT_RADIUS = 14;

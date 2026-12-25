@@ -37,6 +37,8 @@ import {
 } from "./adminBorders";
 import {
   CLUSTER_DOT_COLOR,
+  CLUSTER_DOT_HALO_COLOR,
+  CLUSTER_DOT_HALO_OPACITY,
   DARK_TILE_LAND_COLOR,
   PIN_DOT_FILL_OPACITY,
   REPORT_CLUSTER_MAX_ZOOM,
@@ -357,8 +359,8 @@ test("municipality overlay dots are MapLibre-clustered report points, not number
   assert.equal(dots?.clusterMaxZoom, REPORT_CLUSTER_MAX_ZOOM);
   assert.equal(dots?.clusterRadius, REPORT_CLUSTER_RADIUS);
   assert.equal(dots?.clusterMinPoints, REPORT_CLUSTER_MIN_POINTS);
-  assert.equal(REPORT_CLUSTER_MAX_ZOOM, 14);
-  assert.equal(REPORT_CLUSTER_RADIUS, 36);
+  assert.equal(REPORT_CLUSTER_MAX_ZOOM, 10);
+  assert.equal(REPORT_CLUSTER_RADIUS, 20);
   assert.equal(REPORT_CLUSTER_MIN_POINTS, 2);
   const layers = style.layers as Array<{
     id: string;
@@ -367,12 +369,17 @@ test("municipality overlay dots are MapLibre-clustered report points, not number
     paint?: Record<string, unknown>;
     layout?: Record<string, unknown>;
   }>;
+  const halo = layers.find((l) => l.id === MAPLIBRE_LAYER_IDS.dotsHalo);
   const circle = layers.find((l) => l.id === MAPLIBRE_LAYER_IDS.dots);
+  assert.equal(halo?.type, "circle");
+  assert.equal(halo?.paint?.["circle-color"], CLUSTER_DOT_HALO_COLOR);
+  assert.equal(halo?.paint?.["circle-stroke-width"], 0);
+  assert.ok((halo?.paint?.["circle-blur"] as number) > 0);
   assert.equal(circle?.type, "circle");
   assert.equal(circle?.paint?.["circle-color"], CLUSTER_DOT_COLOR);
-  assert.equal(CLUSTER_DOT_COLOR, "#7f759c");
+  assert.equal(CLUSTER_DOT_COLOR, "#a855f7");
   assert.equal(circle?.paint?.["circle-opacity"], PIN_DOT_FILL_OPACITY);
-  assert.equal(PIN_DOT_FILL_OPACITY, 0.72);
+  assert.equal(PIN_DOT_FILL_OPACITY, 0.92);
   assert.equal(circle?.paint?.["circle-stroke-width"], 0);
   assert.equal(
     layers.some(
@@ -389,11 +396,19 @@ test("municipality overlay dots are MapLibre-clustered report points, not number
   const heatFade = sheetPaintOps("municipality", false).find(
     (op) => op.layer === MAPLIBRE_LAYER_IDS.dots && op.property === "circle-opacity",
   );
+  const haloHeatFade = sheetPaintOps("municipality", false).find(
+    (op) => op.layer === MAPLIBRE_LAYER_IDS.dotsHalo && op.property === "circle-opacity",
+  );
+  const haloStreetFade = streetHeatPaintOps(true).find(
+    (op) => op.layer === MAPLIBRE_LAYER_IDS.dotsHalo && op.property === "circle-opacity",
+  );
   const macroFade = streetHeatPaintOps(false).find(
     (op) => op.layer === MAPLIBRE_LAYER_IDS.dots && op.property === "circle-opacity",
   );
   assert.equal(streetFade?.value, 0);
   assert.equal(heatFade?.value, PIN_DOT_FILL_OPACITY);
+  assert.equal(haloHeatFade?.value, CLUSTER_DOT_HALO_OPACITY);
+  assert.equal(haloStreetFade?.value, 0);
   assert.equal(macroFade?.value, 0);
 });
 

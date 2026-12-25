@@ -32,7 +32,7 @@ import {
   issueIconImageId,
   issueIconSvg,
   japanLandGeoJSON,
-  japanLngLatMaxBounds,
+  japanLngLatMaxBoundsForSize,
   labelsToGeoJSON,
   liveHeatSheet,
   sameMapLibreZoom,
@@ -387,15 +387,25 @@ export default function MapLibreReportMap({
   useEffect(() => {
     const unsubMuni = subscribeMunicipalityBoundaries(() => setMuniGen((n) => n + 1));
     const unsubPref = subscribePrefectureBoundaries(() => setMuniGen((n) => n + 1));
-    const idle = setTimeout(() => {
-      void loadPrefectureBoundaries().then(() => loadAllMunicipalityBoundaries());
-    }, 0);
     return () => {
-      clearTimeout(idle);
       unsubMuni();
       unsubPref();
     };
   }, []);
+  useEffect(() => {
+    if (!mapReady) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      if (cancelled) return;
+      void loadPrefectureBoundaries().then(() => {
+        if (!cancelled) void loadAllMunicipalityBoundaries();
+      });
+    }, 120);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [mapReady]);
   const heatBankCells = useMemo(() => {
     if (heatBank) return heatBank;
     return {
@@ -468,7 +478,7 @@ export default function MapLibreReportMap({
         zoom: national.zoom,
         minZoom: minZoomForSize(width, height),
         maxZoom: Math.min(MAP_MAX_ZOOM, STREET_TILE_MAX_ZOOM),
-        maxBounds: japanLngLatMaxBounds(),
+        maxBounds: japanLngLatMaxBoundsForSize(width, height),
         renderWorldCopies: false,
         attributionControl: false,
         dragRotate: false,
@@ -494,15 +504,28 @@ export default function MapLibreReportMap({
     mapRef.current = map;
     bindDebug(map);
 
+    let lastMinZoom = minZoomForSize(width, height);
+    let lastW = width;
+    let lastH = height;
+
     let styleReady = false;
     const onStyleReady = () => {
       if (styleReady) return;
       styleReady = true;
+      const size = map.getContainer();
+      const w = Math.max(2, size.clientWidth);
+      const h = Math.max(2, size.clientHeight);
+      const cam = nationalCamera(w, h);
+      map.setMaxBounds(japanLngLatMaxBoundsForSize(w, h));
+      map.setMinZoom(cam.zoom);
+      map.jumpTo({ center: cam.center, zoom: cam.zoom });
+      lastMinZoom = cam.zoom;
+      lastW = w;
+      lastH = h;
       geoSource(map, MAPLIBRE_SOURCE_IDS.japanLand)?.setData(japanLandGeoJSON() as never);
       ensureHeatMeshes(map);
       applyLiveSheet(map, true);
       setMapReady(true);
-      void loadAllMunicipalityBoundaries();
     };
     map.once("style.load", onStyleReady);
     map.once("load", onStyleReady);
@@ -566,20 +589,23 @@ export default function MapLibreReportMap({
     };
     map.on("zoom", onZoomLive);
 
-    let lastMinZoom = minZoomForSize(width, height);
     const onResize = () => {
       const size = map.getContainer();
       const w = Math.max(2, size.clientWidth);
       const h = Math.max(2, size.clientHeight);
       const cam = nationalCamera(w, h);
       const atOldMin = map.getZoom() <= lastMinZoom + 0.08;
+      const sizeChanged = Math.abs(w - lastW) > 1 || Math.abs(h - lastH) > 1;
+      map.setMaxBounds(japanLngLatMaxBoundsForSize(w, h));
       map.setMinZoom(cam.zoom);
-      if (atOldMin && Math.abs(cam.zoom - lastMinZoom) > 0.02) {
+      if (atOldMin && (sizeChanged || Math.abs(cam.zoom - lastMinZoom) > 0.02)) {
         map.jumpTo({ center: cam.center, zoom: cam.zoom });
       } else if (map.getZoom() < cam.zoom) {
         map.setZoom(cam.zoom);
       }
       lastMinZoom = cam.zoom;
+      lastW = w;
+      lastH = h;
     };
     map.on("resize", onResize);
 
@@ -743,7 +769,10 @@ export default function MapLibreReportMap({
     if (national || focusTarget.instant) {
       applySheetPaint(map, "macro", false, true);
       if (national || isNationalFocus(focusTarget.view)) {
-        const cam = nationalCamera(Math.max(2, size.clientWidth), Math.max(2, size.clientHeight));
+        const w = Math.max(2, size.clientWidth);
+        const h = Math.max(2, size.clientHeight);
+        const cam = nationalCamera(w, h);
+        map.setMaxBounds(japanLngLatMaxBoundsForSize(w, h));
         map.setMinZoom(cam.zoom);
         map.jumpTo({ center: cam.center, zoom: cam.zoom });
       } else if (focusTarget.fitCoordinates && focusTarget.fitCoordinates.length >= 2) {

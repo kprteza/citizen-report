@@ -257,6 +257,20 @@ const PAGE_STYLES = `
   .map-preview a { display: block; }
   .map-preview svg { width: 100%; height: auto; aspect-ratio: ${LANDING_MAP_WIDTH} / ${LANDING_MAP_HEIGHT}; display: block; background: #0c121f; border-radius: 12px; }
   .map-preview path { stroke-linejoin: round; stroke-linecap: round; }
+  .map-preview text.region-label {
+    fill: #e8eef7;
+    stroke: rgba(11, 18, 32, 0.92);
+    stroke-width: 2.6px;
+    paint-order: stroke;
+    font-size: 11px;
+    font-weight: 700;
+    text-anchor: middle;
+    dominant-baseline: central;
+    pointer-events: none;
+    user-select: none;
+  }
+  html[lang="ja"] .map-preview text.region-label.i18n-ja,
+  html[lang="en"] .map-preview text.region-label.i18n-en { display: block !important; }
   .map-ranges { display: flex; flex-wrap: wrap; gap: 0.35rem; }
   .map-ranges button {
     border: 1px solid var(--border);
@@ -496,21 +510,47 @@ const LANDING_MAP_SCRIPT = `<script>
   var countEl = document.getElementById("landing-heat-count");
   if (!svg) return;
   var ns = "http://www.w3.org/2000/svg";
+  var landGroup = document.createElementNS(ns, "g");
+  var heatGroup = document.createElementNS(ns, "g");
+  var borderGroup = document.createElementNS(ns, "g");
+  var labelGroup = document.createElementNS(ns, "g");
+  svg.appendChild(landGroup);
+  svg.appendChild(heatGroup);
+  svg.appendChild(borderGroup);
+  svg.appendChild(labelGroup);
   var paths = [];
   shapes.forEach(function (shape) {
     var land = document.createElementNS(ns, "path");
     land.setAttribute("d", shape.d);
-    land.setAttribute("fill", "#1e293b");
-    land.setAttribute("stroke", "rgba(248, 250, 252, 0.45)");
-    land.setAttribute("stroke-width", "0.7");
-    svg.appendChild(land);
+    land.setAttribute("fill", "#232227");
+    land.setAttribute("fill-rule", "evenodd");
+    land.setAttribute("stroke", "none");
+    landGroup.appendChild(land);
     var el = document.createElementNS(ns, "path");
     el.setAttribute("d", shape.d);
     el.setAttribute("data-macro", shape.code);
+    el.setAttribute("fill", "transparent");
+    el.setAttribute("fill-rule", "evenodd");
     el.setAttribute("stroke", "none");
-    el.style.fillOpacity = "0.42";
-    svg.appendChild(el);
+    el.style.fillOpacity = "0";
+    heatGroup.appendChild(el);
     paths.push(el);
+    if (shape.strokeD) {
+      var border = document.createElementNS(ns, "path");
+      border.setAttribute("d", shape.strokeD);
+      border.setAttribute("fill", "none");
+      border.setAttribute("stroke", "rgba(255, 255, 255, 0.65)");
+      border.setAttribute("stroke-width", "1.05");
+      borderGroup.appendChild(border);
+    }
+    [["ja", shape.nameJa], ["en", shape.nameEn]].forEach(function (pair) {
+      var label = document.createElementNS(ns, "text");
+      label.setAttribute("x", String(shape.labelX));
+      label.setAttribute("y", String(shape.labelY));
+      label.setAttribute("class", "region-label i18n-" + pair[0]);
+      label.textContent = pair[1];
+      labelGroup.appendChild(label);
+    });
   });
   function colorFor(count) {
     for (var i = 0; i < legend.length; i++) {
@@ -540,7 +580,7 @@ const LANDING_MAP_SCRIPT = `<script>
         paths.forEach(function (el) {
           var count = counts[el.getAttribute("data-macro")] || 0;
           el.style.fill = colorFor(count);
-          el.style.fillOpacity = "0.42";
+          el.style.fillOpacity = count > 0 ? "0.42" : "0.38";
         });
         if (countEl) countEl.textContent = String(total);
       })

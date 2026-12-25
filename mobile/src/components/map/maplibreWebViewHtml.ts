@@ -1,5 +1,10 @@
 import { STREET_CROSSFADE_MS, STREET_TILE_MAX_ZOOM } from "../../../../packages/map/src/basemap";
 import {
+  HEAT_MESH_MUNICIPALITY_STROKE_MIN_DEG,
+  HEAT_MESH_PREFECTURE_STROKE_MIN_DEG,
+  HEAT_MESH_STROKE_MIN_DEG,
+} from "../../../../packages/map/src/heatMesh";
+import {
   ISSUE_ICON_COLORS,
   ISSUE_ICON_FALLBACK_COLOR,
   ISSUE_ICON_GLYPHS,
@@ -325,6 +330,62 @@ html, body, #map {
     function heatFillLayer(layer) {
       return layer === "macro" ? LAYER_IDS.heatMacro : layer === "prefecture" ? LAYER_IDS.heatPrefecture : LAYER_IDS.heatFill;
     }
+    var HEAT_STROKE_MIN = {
+      macro: ${HEAT_MESH_STROKE_MIN_DEG},
+      prefecture: ${HEAT_MESH_PREFECTURE_STROKE_MIN_DEG},
+      municipality: ${HEAT_MESH_MUNICIPALITY_STROKE_MIN_DEG}
+    };
+    function withHeatStrokes(layer, fc) {
+      if (!fc || !fc.features || !fc.features.length) return fc || EMPTY;
+      for (var k = 0; k < fc.features.length; k++) {
+        if (fc.features[k].properties && fc.features[k].properties.role === "stroke") return fc;
+      }
+      var minDeg = HEAT_STROKE_MIN[layer] || 0;
+      var out = fc.features.slice();
+      for (var i = 0; i < fc.features.length; i++) {
+        var feat = fc.features[i];
+        var geom = feat && feat.geometry;
+        if (!geom || geom.type !== "MultiPolygon") continue;
+        var polys = geom.coordinates || [];
+        var lines = [];
+        for (var p = 0; p < polys.length; p++) {
+          var ring = polys[p] && polys[p][0];
+          if (!ring || ring.length < 4) continue;
+          if (minDeg > 0) {
+            var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+            for (var r = 0; r < ring.length; r++) {
+              var x = ring[r][0], y = ring[r][1];
+              if (x < minX) minX = x; if (x > maxX) maxX = x;
+              if (y < minY) minY = y; if (y > maxY) maxY = y;
+            }
+            if (Math.max(maxX - minX, maxY - minY) < minDeg) continue;
+          }
+          lines.push(ring);
+        }
+        if (lines.length) {
+          var code = String((feat.properties && feat.properties.code) || feat.id || "");
+          var sid = code + ":stroke";
+          out.push({
+            type: "Feature",
+            id: sid,
+            properties: { id: sid, code: sid, layer: layer, role: "stroke" },
+            geometry: { type: "MultiLineString", coordinates: lines }
+          });
+        }
+      }
+      return { type: "FeatureCollection", features: out };
+    }
+    function notifyMacroPainted() {
+      if (window.__CR_MACRO_PAINTED) return;
+      window.__CR_MACRO_PAINTED = true;
+      if (!window.__CR_HEAT_MARKED) {
+        window.__CR_HEAT_MARKED = true;
+        mark("first-heat");
+      }
+      requestAnimationFrame(function() {
+        post({ type: "macro-painted" });
+      });
+    }
     function flushHeatCounts(layer) {
       if (!heatMeshReady[layer]) return;
       var held = heatCountHeld[layer];
@@ -336,6 +397,7 @@ html, body, #map {
         try { map.setFeatureState({ source: id, id: code }, { count: next[code] }); } catch (e) {}
       }
       try { map.setPaintProperty(heatFillLayer(layer), "fill-color", HEAT_FILL_LOADED); } catch (e) {}
+      if (layer === "macro") notifyMacroPainted();
     }
     function applySheet(heat, street, instant) {
       var ops = street ? SHEET_PAINT.street : SHEET_PAINT[heat];
@@ -522,6 +584,10 @@ html, body, #map {
       if (!gesture) { gesture = true; post({ type: "gesture", active: true }); }
     });
     map.on("zoomstart", function() {
+      if (!window.__CR_USER_ZOOMED) {
+        window.__CR_USER_ZOOMED = true;
+        post({ type: "user-zooming" });
+      }
       if (inFlight) return;
       if (endTimer) { clearTimeout(endTimer); endTimer = null; }
       if (!gesture) { gesture = true; post({ type: "gesture", active: true }); }
@@ -634,9 +700,12 @@ html, body, #map {
         }
       },
       setHeatMesh: function(layer, fc) {
-        setFc(heatSourceId(layer), fc);
+        setFc(heatSourceId(layer), withHeatStrokes(layer, fc));
         heatMeshReady[layer] = true;
         flushHeatCounts(layer);
+        if (layer === "macro" && !window.__CR_MACRO_PAINTED) {
+          mark("macro-mesh");
+        }
         if (layer === "municipality") {
           muniReady = true;
           applyLiveSheet(true);

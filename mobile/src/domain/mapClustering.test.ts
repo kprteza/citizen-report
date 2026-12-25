@@ -66,7 +66,7 @@ test("cluster fill is greyish-purple, not a heatmap bucket", () => {
   assert.ok(cluster && cluster.kind === "cluster");
   assert.equal(cluster.count, 12);
   assert.equal(cluster.color, CLUSTER_DOT_COLOR);
-  assert.equal(CLUSTER_DOT_COLOR, "#7f759c");
+  assert.equal(CLUSTER_DOT_COLOR, "#a855f7");
   assert.notEqual(cluster.color, "#facc15");
   assert.notEqual(cluster.color, "#16a34a");
   assert.ok(clusterDotRadius(2, 13) >= 6.5);

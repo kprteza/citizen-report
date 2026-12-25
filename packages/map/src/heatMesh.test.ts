@@ -7,6 +7,7 @@ import {
   heatCountStateMap,
   heatCountsAreReady,
   heatFillFeatures,
+  heatLayerFillMeshGeoJSON,
   heatLayerMeshGeoJSON,
 } from "./heatMesh";
 import type { GeoJsonFC } from "./maplibreGeo";
@@ -184,4 +185,19 @@ test("removeFeatureState + replay-after-upload when counts arrive before the mes
   });
   assert.equal(heatCountsAreReady([{ count: COUNT_PENDING }]), false);
   assert.equal(heatCountsAreReady([{ count: 0 }, { count: 5 }]), true);
+});
+
+test("fill-only bridge mesh halves payload size while full mesh keeps urban municipality strokes", () => {
+  const full = heatLayerMeshGeoJSON("municipality");
+  const fillOnly = heatLayerFillMeshGeoJSON("municipality");
+  assert.ok(fillOnly.features.every((f) => f.properties.role === "fill"));
+  const fullBytes = Buffer.byteLength(JSON.stringify(full));
+  const fillBytes = Buffer.byteLength(JSON.stringify(fillOnly));
+  assert.ok(fillBytes < fullBytes * 0.6, `fillOnly ${fillBytes} vs full ${fullBytes}`);
+  const strokeIds = new Set(
+    full.features.filter((f) => f.properties.role === "stroke").map((f) => f.id),
+  );
+  for (const code of ["131041", "131130", "131164", "131016"]) {
+    assert.ok(strokeIds.has(`${code}:stroke`), `urban ward ${code} must keep municipality stroke`);
+  }
 });

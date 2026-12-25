@@ -1,5 +1,7 @@
 import {
   CLUSTER_DOT_COLOR,
+  CLUSTER_DOT_HALO_COLOR,
+  CLUSTER_DOT_HALO_OPACITY,
   DARK_TILE_LAND_COLOR,
   PIN_CLUSTER_RADIUS_MAX,
   PIN_CLUSTER_RADIUS_MIN,
@@ -150,6 +152,7 @@ export const MAPLIBRE_LAYER_IDS = {
   roadLabel: "cr-street-road-label",
   placeLabel: "cr-street-place-label",
   areaLabel: "cr-area-label",
+  dotsHalo: "cr-dots-halo",
   dots: "cr-dots",
   icons: "cr-icons",
   user: "cr-user",
@@ -581,6 +584,32 @@ export function buildCitizenMapStyle(): Record<string, unknown> {
         },
       },
       {
+        id: MAPLIBRE_LAYER_IDS.dotsHalo,
+        type: "circle",
+        source: MAPLIBRE_SOURCE_IDS.dots,
+        paint: {
+          "circle-color": CLUSTER_DOT_HALO_COLOR,
+          "circle-opacity": 0,
+          "circle-blur": 0.65,
+          "circle-radius": [
+            "case",
+            ["has", "point_count"],
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "point_count"],
+              2,
+              PIN_CLUSTER_RADIUS_MIN + 3,
+              40,
+              PIN_CLUSTER_RADIUS_MAX + 3,
+            ],
+            PIN_DOT_RADIUS + 3,
+          ],
+          "circle-stroke-width": 0,
+          "circle-pitch-alignment": "map",
+        },
+      },
+      {
         id: MAPLIBRE_LAYER_IDS.dots,
         type: "circle",
         source: MAPLIBRE_SOURCE_IDS.dots,
@@ -721,6 +750,7 @@ export type StreetHeatPaintOp = {
 export function sheetPaintOps(heat: HeatCellLayer, street: boolean): StreetHeatPaintOp[] {
   const roads = street ? 1 : 0;
   const dots = !street && heat === "municipality" ? PIN_DOT_FILL_OPACITY : 0;
+  const dotsHalo = !street && heat === "municipality" ? CLUSTER_DOT_HALO_OPACITY : 0;
   const icons = street ? 1 : 0;
   const macro = !street && heat === "macro" ? 1 : 0;
   const pref = !street && heat === "prefecture" ? 1 : 0;
@@ -761,6 +791,7 @@ export function sheetPaintOps(heat: HeatCellLayer, street: boolean): StreetHeatP
       property: "line-opacity",
       value: adminMunicipalityLineOpacity(heat, street),
     },
+    { layer: MAPLIBRE_LAYER_IDS.dotsHalo, property: "circle-opacity", value: dotsHalo },
     { layer: MAPLIBRE_LAYER_IDS.dots, property: "circle-opacity", value: dots },
     { layer: MAPLIBRE_LAYER_IDS.icons, property: "icon-opacity", value: icons },
     { layer: MAPLIBRE_LAYER_IDS.areaLabel, property: "text-opacity", value: street ? 0 : 1 },

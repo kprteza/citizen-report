@@ -37,8 +37,8 @@ test("heat parts keep pending counts at zero fill opacity", () => {
   assert.equal(fc.features[0]?.properties.color, "rgba(134,239,172,0)");
 });
 
-test("municipality dots stay greyish-purple in GeoJSON properties", () => {
-  assert.equal(CLUSTER_DOT_COLOR, "#7f759c");
+test("municipality dots stay vivid purple in GeoJSON properties", () => {
+  assert.equal(CLUSTER_DOT_COLOR, "#a855f7");
   const fc = dotsToGeoJSON([
     { id: "a", latitude: 35.7, longitude: 139.7, radius: 6, kind: "cluster" },
     { id: "b", latitude: 35.71, longitude: 139.72, radius: 5.5, kind: "pin" },

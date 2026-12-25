@@ -52,7 +52,7 @@ test("Leaflet street tiles are ESRI World Street CDN, not GSI clutter or CARTO w
   assert.equal(STREET_CROSSFADE_MS, 240);
   assert.equal(STREET_CROSSFADE_CSS, "opacity 240ms ease");
   assert.equal(STREET_TILE_LEAFLET_OPTIONS.pane, "cr-street");
-  assert.equal(CLUSTER_DOT_COLOR, "#7f759c");
+  assert.equal(CLUSTER_DOT_COLOR, "#a855f7");
 });
 
 test("street tiles load only in the pin tier", () => {
@@ -70,7 +70,7 @@ test("pin dots stay translucent and grow from entry to deep street zoom", () => 
   assert.ok(pinDotRadiusForZoom(18) > pinDotRadiusForZoom(13));
   assert.ok(clusterDotRadius(2, 18) > clusterDotRadius(2, 13));
   assert.ok(clusterDotRadius(12, 18) <= PIN_CLUSTER_RADIUS_MAX);
-  assert.ok(PIN_DOT_FILL_OPACITY >= 0.68 && PIN_DOT_FILL_OPACITY <= 0.75);
+  assert.ok(PIN_DOT_FILL_OPACITY >= 0.88 && PIN_DOT_FILL_OPACITY <= 0.96);
   assert.ok(PIN_DOT_HIT_RADIUS >= 12);
 });
 
