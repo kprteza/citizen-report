@@ -2,9 +2,11 @@ import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import {
   HEAT_MESH_MAX_BYTES,
+  HEAT_MESH_STROKE_MIN_DEG,
   heatCountApplyPlan,
   heatCountStateMap,
   heatCountsAreReady,
+  heatFillFeatures,
   heatLayerMeshGeoJSON,
 } from "./heatMesh";
 import type { GeoJsonFC } from "./maplibreGeo";
@@ -27,15 +29,16 @@ test("nationwide municipality mesh uploads once under the idle GeoJSON budget", 
   const muni = heatLayerMeshGeoJSON("municipality");
   const pref = heatLayerMeshGeoJSON("prefecture");
   const macro = heatLayerMeshGeoJSON("macro");
-  assert.ok(muni.features.length >= 1800, String(muni.features.length));
-  assert.equal(pref.features.length, 47);
-  assert.equal(macro.features.length, MACRO_REGIONS.length);
+  assert.ok(heatFillFeatures(muni).length >= 1800, String(heatFillFeatures(muni).length));
+  assert.equal(heatFillFeatures(pref).length, 47);
+  assert.equal(heatFillFeatures(macro).length, MACRO_REGIONS.length);
   const muniBytes = Buffer.byteLength(JSON.stringify(muni));
   assert.ok(muniBytes < HEAT_MESH_MAX_BYTES, `muni mesh ${muniBytes}`);
-  const ome = muni.features.find((f) => f.properties.code === "132055");
+  const ome = heatFillFeatures(muni).find((f) => f.properties.code === "132055");
   assert.ok(ome);
   assert.equal(ome?.id, "132055");
   assert.equal(ome?.properties.layer, "municipality");
+  assert.equal(ome?.properties.role, "fill");
 });
 
 function ringPointCount(feat: GeoJsonFC["features"][number]): number {
@@ -53,23 +56,54 @@ test("rendered heat rings keep full Geoshape N03 vertices, not a 24-point stride
   const muni = heatLayerMeshGeoJSON("municipality");
   const pref = heatLayerMeshGeoJSON("prefecture");
   const macro = heatLayerMeshGeoJSON("macro");
-  const ome = muni.features.find((f) => f.properties.code === "132055");
+  const ome = heatFillFeatures(muni).find((f) => f.properties.code === "132055");
   assert.ok(ome);
   assert.ok(ringPointCount(ome!) > 80, `Ōme ring ${ringPointCount(ome!)}`);
-  const shizuoka = pref.features.find((f) => f.properties.code === "shizuoka");
+  const shizuoka = heatFillFeatures(pref).find((f) => f.properties.code === "shizuoka");
   assert.ok(shizuoka);
   assert.ok(ringPointCount(shizuoka!) > 400, `Shizuoka ring ${ringPointCount(shizuoka!)}`);
-  const kanto = macro.features.find((f) => f.properties.code === "kanto");
+  const kanto = heatFillFeatures(macro).find((f) => f.properties.code === "kanto");
   assert.ok(kanto);
   assert.ok(ringPointCount(kanto!) > 400, `Kanto ring ${ringPointCount(kanto!)}`);
   let ringsOver24 = 0;
-  for (const feat of muni.features) {
+  for (const feat of heatFillFeatures(muni)) {
     if (ringPointCount(feat) > 24) ringsOver24 += 1;
   }
   assert.ok(ringsOver24 > 500, `smooth munis ${ringsOver24}`);
 });
 
-test("heat GeoJSON sources disable MapLibre default Douglas-Peucker tolerance", () => {
+test("region strokes skip lake holes and sub-pixel islets", () => {
+  const macro = heatLayerMeshGeoJSON("macro");
+  const hokkaidoFill = heatFillFeatures(macro).find((f) => f.properties.code === "hokkaido");
+  assert.ok(hokkaidoFill);
+  const fillPolys = (hokkaidoFill!.geometry as GeoJSON.MultiPolygon).coordinates;
+  const holeCount = fillPolys.reduce((n, poly) => n + Math.max(0, poly.length - 1), 0);
+  assert.ok(holeCount >= 1, `Hokkaido lakes nested as holes, got ${holeCount}`);
+  const stroke = macro.features.find((f) => f.properties.code === "hokkaido:stroke");
+  assert.ok(stroke);
+  assert.equal(stroke?.geometry.type, "MultiLineString");
+  const lines = (stroke!.geometry as GeoJSON.MultiLineString).coordinates;
+  assert.ok(lines.length >= 1);
+  assert.ok(lines.length < 80, `Hokkaido stroke lines ${lines.length}`);
+  for (const line of lines) {
+    let minX = Infinity,
+      maxX = -Infinity,
+      minY = Infinity,
+      maxY = -Infinity;
+    for (const [x, y] of line) {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    assert.ok(
+      Math.max(maxX - minX, maxY - minY) >= HEAT_MESH_STROKE_MIN_DEG,
+      "stroke ring below min span",
+    );
+  }
+});
+
+test("heat GeoJSON sources use zoom-aware tile simplification, not tolerance 0", () => {
   const style = buildCitizenMapStyle();
   const sources = style.sources as Record<
     string,
@@ -81,7 +115,7 @@ test("heat GeoJSON sources disable MapLibre default Douglas-Peucker tolerance", 
     MAPLIBRE_SOURCE_IDS.heatPrefecture,
   ]) {
     assert.equal(sources[id]?.tolerance, HEAT_GEOJSON_TOLERANCE);
-    assert.equal(sources[id]?.tolerance, 0);
+    assert.equal(sources[id]?.tolerance, 0.3);
     assert.equal(sources[id]?.maxzoom, HEAT_GEOJSON_MAXZOOM);
     assert.equal(sources[id]?.maxzoom, 18);
     assert.equal(sources[id]?.promoteId, "code");

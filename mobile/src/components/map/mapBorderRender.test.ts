@@ -71,7 +71,8 @@ test("heat polygon stroke is solid for region/prefecture and dashed for municipa
     true,
     "municipality",
   );
-  assert.equal(macro.width, 1.9);
+  assert.equal(macro.width, 0.9);
+  assert.equal(macro.color, "rgba(255, 255, 255, 0.65)");
   assert.equal(macro.dashArray, undefined);
   assert.equal(pref.width, 1.05);
   assert.equal(pref.dashArray, undefined);
@@ -79,7 +80,6 @@ test("heat polygon stroke is solid for region/prefecture and dashed for municipa
   assert.equal(muni.dashArray, "8, 10");
   assert.equal(muni.color, "rgba(15, 23, 42, 0.58)");
   assert.notEqual(muni.color, macro.color);
-  assert.ok(macro.width > pref.width);
   assert.ok(pref.width > muni.width);
   const muniCell = { id: "131016", layer: "municipality" as const, count: 1, color: "#fff" };
   const prefCell = { id: "13", layer: "prefecture" as const, count: 1, color: "#fff" };

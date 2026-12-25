@@ -12,7 +12,7 @@ export type GeoJsonFC = {
     id?: string | number;
     properties: Record<string, unknown>;
     geometry: {
-      type: "MultiPolygon" | "Point";
+      type: "MultiPolygon" | "MultiLineString" | "Point";
       coordinates: unknown;
     };
   }>;

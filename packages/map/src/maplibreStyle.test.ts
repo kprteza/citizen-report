@@ -24,11 +24,16 @@ import {
   viewFromBounds,
 } from "./maplibreStyle";
 import {
+  ADMIN_BORDER_MACRO_COLOR,
   ADMIN_BORDER_MACRO_WIDTH,
+  ADMIN_BORDER_MACRO_WIDTH_STOPS,
   ADMIN_BORDER_MUNICIPALITY_COLOR,
   ADMIN_BORDER_MUNICIPALITY_DASHARRAY,
   ADMIN_BORDER_MUNICIPALITY_WIDTH,
+  ADMIN_BORDER_MUNICIPALITY_WIDTH_STOPS,
   ADMIN_BORDER_PREFECTURE_WIDTH,
+  ADMIN_BORDER_PREFECTURE_WIDTH_STOPS,
+  adminLineWidthExpression,
 } from "./adminBorders";
 import {
   CLUSTER_DOT_COLOR,
@@ -68,7 +73,7 @@ test("region and prefecture heat live in their own GeoJSON sources", () => {
   assert.equal(sourcesFull[MAPLIBRE_SOURCE_IDS.heatMacro]?.promoteId, "code");
   assert.equal(sourcesFull[MAPLIBRE_SOURCE_IDS.heatPrefecture]?.promoteId, "code");
   assert.equal(sourcesFull[MAPLIBRE_SOURCE_IDS.heat]?.tolerance, HEAT_GEOJSON_TOLERANCE);
-  assert.equal(sourcesFull[MAPLIBRE_SOURCE_IDS.heatMacro]?.tolerance, 0);
+  assert.equal(sourcesFull[MAPLIBRE_SOURCE_IDS.heatMacro]?.tolerance, 0.3);
   assert.equal(sourcesFull[MAPLIBRE_SOURCE_IDS.heatPrefecture]?.maxzoom, HEAT_GEOJSON_MAXZOOM);
   assert.equal(MAPLIBRE_SOURCE_IDS.heat, "cr-heat-municipality");
   assert.equal(JSON.stringify(macro?.paint?.["fill-color"]).includes("feature-state"), true);
@@ -98,6 +103,10 @@ test("OpenFreeMap is the vector tile source, not ESRI rasters", () => {
   const json = JSON.stringify(style);
   assert.doesNotMatch(json, /planet\/\{z\}\/\{x\}\/\{y\}\.pbf/);
   assert.doesNotMatch(json, /arcgisonline|World_Dark_Gray|World_Street_Map|cartocdn/i);
+  const ofmLayers = (style.layers as Array<{ "source-layer"?: string }>).filter((layer) =>
+    /boundary|admin/i.test(layer["source-layer"] ?? ""),
+  );
+  assert.equal(ofmLayers.length, 0, "OpenFreeMap admin/boundary layers must stay off the heat sheet");
 });
 
 test("heatmap land and sea match the dark Japan palette", () => {
@@ -118,28 +127,32 @@ test("heatmap land and sea match the dark Japan palette", () => {
   const muni = layers.find((l) => l.id === MAPLIBRE_LAYER_IDS.internalMunicipality);
   assert.equal(bg?.paint?.["background-color"], MAP_SEA_COLOR);
   assert.equal(land?.paint?.["fill-color"], MAP_LAND_COLOR);
-  assert.equal(macro?.paint?.["line-width"], ADMIN_BORDER_MACRO_WIDTH);
+  assert.deepEqual(macro?.paint?.["line-width"], adminLineWidthExpression(ADMIN_BORDER_MACRO_WIDTH_STOPS));
+  assert.equal(macro?.paint?.["line-color"], ADMIN_BORDER_MACRO_COLOR);
+  assert.equal(macro?.paint?.["line-color"], "rgba(255, 255, 255, 0.65)");
   assert.equal(macro?.paint?.["line-dasharray"], undefined);
-  assert.deepEqual(macro?.filter, ["==", ["get", "layer"], "macro"]);
+  assert.deepEqual(macro?.filter, ["==", ["get", "role"], "stroke"]);
   assert.equal(macro?.layout?.["line-cap"], "round");
-  assert.equal(pref?.paint?.["line-width"], ADMIN_BORDER_PREFECTURE_WIDTH);
+  assert.deepEqual(pref?.paint?.["line-width"], adminLineWidthExpression(ADMIN_BORDER_PREFECTURE_WIDTH_STOPS));
   assert.equal(pref?.paint?.["line-dasharray"], undefined);
-  assert.deepEqual(pref?.filter, ["==", ["get", "layer"], "prefecture"]);
+  assert.deepEqual(pref?.filter, ["==", ["get", "role"], "stroke"]);
   assert.equal(pref?.layout?.["line-cap"], "round");
-  assert.equal(muni?.paint?.["line-width"], ADMIN_BORDER_MUNICIPALITY_WIDTH);
+  assert.deepEqual(muni?.paint?.["line-width"], adminLineWidthExpression(ADMIN_BORDER_MUNICIPALITY_WIDTH_STOPS));
   assert.deepEqual(muni?.paint?.["line-dasharray"], ADMIN_BORDER_MUNICIPALITY_DASHARRAY);
   assert.equal(macro?.paint?.["line-opacity"], 1);
   assert.equal(pref?.paint?.["line-opacity"], 0);
   assert.equal(muni?.paint?.["line-color"], ADMIN_BORDER_MUNICIPALITY_COLOR);
   assert.equal(muni?.paint?.["line-color"], "rgba(15, 23, 42, 0.58)");
   assert.equal(muni?.paint?.["line-opacity"], 0);
-  assert.deepEqual(muni?.filter, ["==", ["get", "layer"], "municipality"]);
+  assert.deepEqual(muni?.filter, ["==", ["get", "role"], "stroke"]);
   assert.equal(muni?.layout?.["line-cap"], "butt");
   assert.ok(ADMIN_BORDER_MACRO_WIDTH > ADMIN_BORDER_PREFECTURE_WIDTH);
   assert.ok(ADMIN_BORDER_PREFECTURE_WIDTH > ADMIN_BORDER_MUNICIPALITY_WIDTH);
-  assert.equal(ADMIN_BORDER_MACRO_WIDTH, 1.9);
+  assert.equal(ADMIN_BORDER_MACRO_WIDTH, 1.8);
   assert.equal(ADMIN_BORDER_PREFECTURE_WIDTH, 1.05);
   assert.equal(ADMIN_BORDER_MUNICIPALITY_WIDTH, 0.85);
+  assert.deepEqual(ADMIN_BORDER_MACRO_WIDTH_STOPS[0], [3.5, 0.9]);
+  assert.deepEqual(ADMIN_BORDER_MACRO_WIDTH_STOPS[ADMIN_BORDER_MACRO_WIDTH_STOPS.length - 1], [11, 1.8]);
   assert.deepEqual(ADMIN_BORDER_MUNICIPALITY_DASHARRAY, [3.5, 4.5]);
 });
 
@@ -268,6 +281,7 @@ test("heat fills and admin borders follow the four-tier zoom matrix", () => {
     assert.equal(op(row.heat, row.street, MAPLIBRE_LAYER_IDS.internalMunicipality, "line-opacity"), row.borders.muni, `${row.name} border-muni`);
     assert.equal(op(row.heat, row.street, MAPLIBRE_LAYER_IDS.dots, "circle-opacity"), row.dots, `${row.name} dots`);
     assert.equal(op(row.heat, row.street, MAPLIBRE_LAYER_IDS.icons, "icon-opacity"), row.icons, `${row.name} icons`);
+    assert.equal(op(row.heat, row.street, MAPLIBRE_LAYER_IDS.coast, "line-opacity"), 0, `${row.name} coast`);
   }
   assert.equal(streetHeatPaintOps(true).find((e) => e.layer === MAPLIBRE_LAYER_IDS.internalPrefecture)?.value, 0);
   assert.equal(streetHeatPaintOps(false).find((e) => e.layer === MAPLIBRE_LAYER_IDS.internalPrefecture)?.value, 0);

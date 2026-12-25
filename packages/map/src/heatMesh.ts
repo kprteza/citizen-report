@@ -14,9 +14,12 @@ import type { CompactRing, MapCoordinate } from "./regions/boundaries/types";
 /**
  * Rendered MapLibre mesh keeps every TopoJSON / Geoshape N03 vertex.
  * Hit-test `EVALUATE_SHEET_SRC` still strides rings in `liveTierStandalone`.
+ * MapLibre `tolerance` (tile pixels) simplifies at z3.5; native rings remain.
  */
 export const HEAT_MESH_COORD_DECIMALS = 5;
-export const HEAT_MESH_MAX_BYTES = 12_000_000;
+export const HEAT_MESH_MAX_BYTES = 22_000_000;
+/** Skip sub-pixel lake/islet strokes (~9 km). Fill still keeps the ring. */
+export const HEAT_MESH_STROKE_MIN_DEG = 0.08;
 
 const COORD_FACTOR = 10 ** HEAT_MESH_COORD_DECIMALS;
 
@@ -42,28 +45,120 @@ function ringToLngLat(ring: CompactRing | MapCoordinate[]): [number, number][] {
   return sampled;
 }
 
-function ringsToMultiPolygon(rings: Array<CompactRing | MapCoordinate[]>): GeoJsonFC["features"][number]["geometry"] | null {
-  const coords = rings
-    .filter((ring) => ring.length >= 3)
-    .map((ring) => [ringToLngLat(ring)])
-    .filter((poly) => poly[0]!.length >= 4);
-  if (!coords.length) return null;
-  return { type: "MultiPolygon", coordinates: coords };
+function signedArea(ring: [number, number][]): number {
+  let area = 0;
+  for (let i = 0; i < ring.length - 1; i++) {
+    const a = ring[i]!;
+    const b = ring[i + 1]!;
+    area += a[0] * b[1] - b[0] * a[1];
+  }
+  return area / 2;
 }
 
-function feature(
+function ringBbox(ring: [number, number][]): { dx: number; dy: number } {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const [x, y] of ring) {
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  return { dx: maxX - minX, dy: maxY - minY };
+}
+
+function pointInRing(pt: [number, number], ring: [number, number][]): boolean {
+  const x = pt[0];
+  const y = pt[1];
+  let inside = false;
+  for (let i = 0, j = ring.length - 2; i < ring.length - 1; j = i++) {
+    const xi = ring[i]![0];
+    const yi = ring[i]![1];
+    const xj = ring[j]![0];
+    const yj = ring[j]![1];
+    const intersect = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-18) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+interface AssembledPoly {
+  exterior: [number, number][];
+  holes: [number, number][][];
+}
+
+/** Nest lake rings as holes; keep islands as extra exteriors. */
+export function assembleHeatPolygons(rings: [number, number][][]): AssembledPoly[] {
+  const usable = rings.filter((ring) => {
+    if (ring.length < 4) return false;
+    const box = ringBbox(ring);
+    return box.dx > 1e-5 || box.dy > 1e-5;
+  });
+  usable.sort((a, b) => Math.abs(signedArea(b)) - Math.abs(signedArea(a)));
+  const polygons: AssembledPoly[] = [];
+  for (const ring of usable) {
+    const seed = ring[0]!;
+    let host: AssembledPoly | null = null;
+    for (const poly of polygons) {
+      if (!pointInRing(seed, poly.exterior)) continue;
+      if (poly.holes.some((hole) => pointInRing(seed, hole))) continue;
+      host = poly;
+    }
+    if (host) host.holes.push(ring);
+    else polygons.push({ exterior: ring, holes: [] });
+  }
+  return polygons;
+}
+
+export function strokeExteriors(polygons: AssembledPoly[]): [number, number][][] {
+  return polygons
+    .map((poly) => poly.exterior)
+    .filter((ring) => {
+      const box = ringBbox(ring);
+      return Math.max(box.dx, box.dy) >= HEAT_MESH_STROKE_MIN_DEG;
+    });
+}
+
+function ringsToGeometry(rings: Array<CompactRing | MapCoordinate[]>): {
+  fill: GeoJSON.MultiPolygon | null;
+  stroke: GeoJSON.MultiLineString | null;
+} {
+  const lngLat = rings.map((ring) => ringToLngLat(ring)).filter((ring) => ring.length >= 4);
+  const polygons = assembleHeatPolygons(lngLat);
+  const fillCoords = polygons.map((poly) => [poly.exterior, ...poly.holes]);
+  const strokeCoords = strokeExteriors(polygons);
+  return {
+    fill: fillCoords.length ? { type: "MultiPolygon", coordinates: fillCoords } : null,
+    stroke: strokeCoords.length ? { type: "MultiLineString", coordinates: strokeCoords } : null,
+  };
+}
+
+function featuresFor(
   code: string,
   layer: HeatCellLayer,
   rings: Array<CompactRing | MapCoordinate[]>,
-): GeoJsonFC["features"][number] | null {
-  const geometry = ringsToMultiPolygon(rings);
-  if (!geometry) return null;
-  return {
-    type: "Feature",
-    id: code,
-    properties: { id: code, code, layer },
-    geometry,
-  };
+): GeoJsonFC["features"] {
+  const geom = ringsToGeometry(rings);
+  const out: GeoJsonFC["features"] = [];
+  if (geom.fill) {
+    out.push({
+      type: "Feature",
+      id: code,
+      properties: { id: code, code, layer, role: "fill" },
+      geometry: geom.fill,
+    });
+  }
+  if (geom.stroke) {
+    out.push({
+      type: "Feature",
+      id: `${code}:stroke`,
+      properties: { id: `${code}:stroke`, code: `${code}:stroke`, layer, role: "stroke" },
+      geometry: geom.stroke,
+    });
+  }
+  return out;
 }
 
 /** Nationwide heat polygons. Upload once; never `setData` again on pan/zoom. */
@@ -71,25 +166,26 @@ export function heatLayerMeshGeoJSON(layer: HeatCellLayer): GeoJsonFC {
   const features: GeoJsonFC["features"] = [];
   if (layer === "macro") {
     for (const region of MACRO_REGIONS) {
-      const feat = feature(region.code, layer, macroFillRings(region.code));
-      if (feat) features.push(feat);
+      features.push(...featuresFor(region.code, layer, macroFillRings(region.code)));
     }
   } else if (layer === "prefecture") {
     for (const pref of JAPAN_PREFECTURES) {
       const shape = getPrefectureBoundary(pref.code);
       if (!shape) continue;
-      const feat = feature(pref.code, layer, shape.rings);
-      if (feat) features.push(feat);
+      features.push(...featuresFor(pref.code, layer, shape.rings));
     }
   } else {
     for (const city of JAPAN_CITIES) {
       const shape = getMunicipalityBoundary(city.code);
       if (!shape) continue;
-      const feat = feature(city.code, layer, shape.rings);
-      if (feat) features.push(feat);
+      features.push(...featuresFor(city.code, layer, shape.rings));
     }
   }
   return features.length ? { type: "FeatureCollection", features } : EMPTY_FC;
+}
+
+export function heatFillFeatures(fc: GeoJsonFC): GeoJsonFC["features"] {
+  return fc.features.filter((feat) => feat.properties.role !== "stroke");
 }
 
 /** `{ areaCode: count }` for `setFeatureState`. Drops pending (`count < 0`) and zeros. */

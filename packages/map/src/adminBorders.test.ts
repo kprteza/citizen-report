@@ -2,11 +2,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   ADMIN_BORDER_COLOR,
+  ADMIN_BORDER_MACRO_COLOR,
   ADMIN_BORDER_MACRO_WIDTH,
+  ADMIN_BORDER_MACRO_WIDTH_NATIONAL,
+  ADMIN_BORDER_MACRO_WIDTH_STOPS,
   ADMIN_BORDER_MUNICIPALITY_COLOR,
   ADMIN_BORDER_MUNICIPALITY_DASHARRAY,
   ADMIN_BORDER_MUNICIPALITY_WIDTH,
   ADMIN_BORDER_PREFECTURE_WIDTH,
+  adminLineWidthExpression,
   adminMacroLineOpacity,
   adminMunicipalityLineOpacity,
   adminPrefectureLineOpacity,
@@ -42,7 +46,14 @@ test("admin borders follow the heat sheet: region always, prefecture from one re
 test("municipal dashes are dark charcoal, not the light region/prefecture stroke", () => {
   assert.equal(ADMIN_BORDER_MUNICIPALITY_COLOR, "rgba(15, 23, 42, 0.58)");
   assert.notEqual(ADMIN_BORDER_MUNICIPALITY_COLOR, ADMIN_BORDER_COLOR);
+  assert.equal(ADMIN_BORDER_MACRO_COLOR, "rgba(255, 255, 255, 0.65)");
   assert.ok(ADMIN_BORDER_MACRO_WIDTH > ADMIN_BORDER_PREFECTURE_WIDTH);
   assert.ok(ADMIN_BORDER_PREFECTURE_WIDTH > ADMIN_BORDER_MUNICIPALITY_WIDTH);
   assert.deepEqual(ADMIN_BORDER_MUNICIPALITY_DASHARRAY, [3.5, 4.5]);
+  assert.equal(ADMIN_BORDER_MACRO_WIDTH_NATIONAL, 0.9);
+  assert.deepEqual(ADMIN_BORDER_MACRO_WIDTH_STOPS[0], [3.5, 0.9]);
+  assert.deepEqual(ADMIN_BORDER_MACRO_WIDTH_STOPS.at(-1), [11, 1.8]);
+  const expr = adminLineWidthExpression(ADMIN_BORDER_MACRO_WIDTH_STOPS);
+  assert.equal(expr[0], "interpolate");
+  assert.deepEqual(expr[2], ["zoom"]);
 });

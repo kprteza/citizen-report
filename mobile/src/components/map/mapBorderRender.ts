@@ -8,7 +8,8 @@ import type { HeatCellView, MapRegionView } from "./types";
 import type { PrefectureDisplayLod } from "../../regions/boundaries/prefectureDisplay";
 import {
   ADMIN_BORDER_COLOR,
-  ADMIN_BORDER_MACRO_WIDTH,
+  ADMIN_BORDER_MACRO_COLOR,
+  ADMIN_BORDER_MACRO_WIDTH_NATIONAL,
   ADMIN_BORDER_MUNICIPALITY_COLOR,
   ADMIN_BORDER_MUNICIPALITY_LEAFLET_DASH,
   ADMIN_BORDER_MUNICIPALITY_WIDTH,
@@ -150,8 +151,8 @@ export function heatPolygonStroke(
   if (kind === "macro") {
     const visible = adminMacroLineOpacity(sheet, street) > 0;
     return {
-      color: visible ? ADMIN_BORDER_COLOR : "rgba(196, 206, 218, 0)",
-      width: ADMIN_BORDER_MACRO_WIDTH,
+      color: visible ? ADMIN_BORDER_MACRO_COLOR : "rgba(255, 255, 255, 0)",
+      width: ADMIN_BORDER_MACRO_WIDTH_NATIONAL,
     };
   }
   if (kind === "prefecture") {

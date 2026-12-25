@@ -12,11 +12,13 @@ import {
 } from "./basemap";
 import {
   ADMIN_BORDER_COLOR,
-  ADMIN_BORDER_MACRO_WIDTH,
+  ADMIN_BORDER_MACRO_COLOR,
+  ADMIN_BORDER_MACRO_WIDTH_STOPS,
   ADMIN_BORDER_MUNICIPALITY_COLOR,
   ADMIN_BORDER_MUNICIPALITY_DASHARRAY,
-  ADMIN_BORDER_MUNICIPALITY_WIDTH,
-  ADMIN_BORDER_PREFECTURE_WIDTH,
+  ADMIN_BORDER_MUNICIPALITY_WIDTH_STOPS,
+  ADMIN_BORDER_PREFECTURE_WIDTH_STOPS,
+  adminLineWidthExpression,
   adminMacroLineOpacity,
   adminMunicipalityLineOpacity,
   adminPrefectureLineOpacity,
@@ -61,6 +63,7 @@ export const MAP_LAND_COLOR = DARK_TILE_LAND_COLOR;
 export const MAP_LAND_CHARCOAL = "#1d2230";
 export const MAP_COAST_COLOR = "rgba(232, 238, 247, 0.58)";
 export const MAP_INTERNAL_LINE_COLOR = ADMIN_BORDER_COLOR;
+export const MAP_INTERNAL_MACRO_LINE_COLOR = ADMIN_BORDER_MACRO_COLOR;
 export const MAP_INTERNAL_MUNICIPALITY_LINE_COLOR = ADMIN_BORDER_MUNICIPALITY_COLOR;
 export const MAP_LABEL_COLOR = "#e8eef7";
 export const MAP_LABEL_HALO = "rgba(11, 18, 32, 0.92)";
@@ -86,12 +89,10 @@ export { STREET_CROSSFADE_MS, JAPAN_MIN_FILL };
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 
 /**
- * MapLibre GeoJSON default `tolerance` is 0.375 (geojson-vt tile units).
- * That Douglas-Peucker pass draws chords across bays at region zoom.
- * `maxzoom` 18 keeps municipality tiles at native precision instead of
- * overzooming a coarse z10/z12 mesh.
+ * geojson-vt Douglas-Peucker in tile pixels. 0.3 keeps z3.5 Japan speckle-free
+ * while z8–z14 still overzooms native N03 vertices (`maxzoom` 18).
  */
-export const HEAT_GEOJSON_TOLERANCE = 0;
+export const HEAT_GEOJSON_TOLERANCE = 0.3;
 export const HEAT_GEOJSON_MAXZOOM = 18;
 export const HEAT_GEOJSON_BUFFER = 128;
 
@@ -307,6 +308,7 @@ export function buildCitizenMapStyle(): Record<string, unknown> {
         id: MAPLIBRE_LAYER_IDS.heatMacro,
         type: "fill",
         source: MAPLIBRE_SOURCE_IDS.heatMacro,
+        filter: ["==", ["get", "role"], "fill"],
         paint: {
           "fill-color": heatCountFillExpression(),
           "fill-opacity": 1,
@@ -316,6 +318,7 @@ export function buildCitizenMapStyle(): Record<string, unknown> {
         id: MAPLIBRE_LAYER_IDS.heatPrefecture,
         type: "fill",
         source: MAPLIBRE_SOURCE_IDS.heatPrefecture,
+        filter: ["==", ["get", "role"], "fill"],
         paint: {
           "fill-color": heatCountFillExpression(),
           "fill-opacity": 0,
@@ -325,6 +328,7 @@ export function buildCitizenMapStyle(): Record<string, unknown> {
         id: MAPLIBRE_LAYER_IDS.heatFill,
         type: "fill",
         source: MAPLIBRE_SOURCE_IDS.heat,
+        filter: ["==", ["get", "role"], "fill"],
         paint: {
           "fill-color": heatCountFillExpression(),
           "fill-opacity": 0,
@@ -483,10 +487,10 @@ export function buildCitizenMapStyle(): Record<string, unknown> {
         id: MAPLIBRE_LAYER_IDS.internalMacro,
         type: "line",
         source: MAPLIBRE_SOURCE_IDS.heatMacro,
-        filter: ["==", ["get", "layer"], "macro"],
+        filter: ["==", ["get", "role"], "stroke"],
         paint: {
-          "line-color": MAP_INTERNAL_LINE_COLOR,
-          "line-width": ADMIN_BORDER_MACRO_WIDTH,
+          "line-color": MAP_INTERNAL_MACRO_LINE_COLOR,
+          "line-width": adminLineWidthExpression(ADMIN_BORDER_MACRO_WIDTH_STOPS),
           "line-opacity": 1,
         },
         layout: { "line-join": "round", "line-cap": "round" },
@@ -495,10 +499,10 @@ export function buildCitizenMapStyle(): Record<string, unknown> {
         id: MAPLIBRE_LAYER_IDS.internalPrefecture,
         type: "line",
         source: MAPLIBRE_SOURCE_IDS.heatPrefecture,
-        filter: ["==", ["get", "layer"], "prefecture"],
+        filter: ["==", ["get", "role"], "stroke"],
         paint: {
           "line-color": MAP_INTERNAL_LINE_COLOR,
-          "line-width": ADMIN_BORDER_PREFECTURE_WIDTH,
+          "line-width": adminLineWidthExpression(ADMIN_BORDER_PREFECTURE_WIDTH_STOPS),
           "line-opacity": 0,
         },
         layout: { "line-join": "round", "line-cap": "round" },
@@ -507,10 +511,10 @@ export function buildCitizenMapStyle(): Record<string, unknown> {
         id: MAPLIBRE_LAYER_IDS.internalMunicipality,
         type: "line",
         source: MAPLIBRE_SOURCE_IDS.heat,
-        filter: ["==", ["get", "layer"], "municipality"],
+        filter: ["==", ["get", "role"], "stroke"],
         paint: {
           "line-color": MAP_INTERNAL_MUNICIPALITY_LINE_COLOR,
-          "line-width": ADMIN_BORDER_MUNICIPALITY_WIDTH,
+          "line-width": adminLineWidthExpression(ADMIN_BORDER_MUNICIPALITY_WIDTH_STOPS),
           "line-dasharray": ADMIN_BORDER_MUNICIPALITY_DASHARRAY,
           "line-opacity": 0,
         },
@@ -738,7 +742,7 @@ export function sheetPaintOps(heat: HeatCellLayer, street: boolean): StreetHeatP
       property: "fill-color",
       value: street ? STREET_LAND_COLOR : MAP_LAND_COLOR,
     },
-    { layer: MAPLIBRE_LAYER_IDS.coast, property: "line-opacity", value: street ? 0 : 1 },
+    { layer: MAPLIBRE_LAYER_IDS.coast, property: "line-opacity", value: 0 },
     { layer: MAPLIBRE_LAYER_IDS.heatMacro, property: "fill-opacity", value: macro },
     { layer: MAPLIBRE_LAYER_IDS.heatPrefecture, property: "fill-opacity", value: pref },
     { layer: MAPLIBRE_LAYER_IDS.heatFill, property: "fill-opacity", value: muni },

@@ -166,13 +166,19 @@ export {
 export type { MapEngine, MapRendererStrategy } from "./mapEngine";
 export {
   ADMIN_BORDER_COLOR,
+  ADMIN_BORDER_MACRO_COLOR,
   ADMIN_BORDER_MACRO_WIDTH,
+  ADMIN_BORDER_MACRO_WIDTH_NATIONAL,
+  ADMIN_BORDER_MACRO_WIDTH_STOPS,
   ADMIN_BORDER_MUNICIPALITY_COLOR,
   ADMIN_BORDER_MUNICIPALITY_DASHARRAY,
   ADMIN_BORDER_MUNICIPALITY_LEAFLET_DASH,
   ADMIN_BORDER_MUNICIPALITY_WIDTH,
   ADMIN_BORDER_PREFECTURE_WIDTH,
+  ADMIN_BORDER_PREFECTURE_WIDTH_STOPS,
+  ADMIN_BORDER_MUNICIPALITY_WIDTH_STOPS,
   adminBorderKind,
+  adminLineWidthExpression,
   adminMacroLineOpacity,
   adminMunicipalityLineOpacity,
   adminPrefectureLineOpacity,
@@ -233,6 +239,7 @@ export { reportDotsFromMarkers } from "./municipalityDots";
 export {
   HEAT_MESH_COORD_DECIMALS,
   HEAT_MESH_MAX_BYTES,
+  HEAT_MESH_STROKE_MIN_DEG,
   heatCountApplyPlan,
   heatCountStateMap,
   heatCountsAreReady,
