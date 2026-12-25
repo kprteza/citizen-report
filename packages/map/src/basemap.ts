@@ -16,6 +16,8 @@ export const STREET_TILE_ATTRIBUTION =
 export const STREET_TILE_MAX_NATIVE_ZOOM = 16;
 export const STREET_TILE_MAX_ZOOM = 18;
 export const STREET_TILE_KEEP_BUFFER = 4;
+/** Load tiles during pan (async) so keepBuffer gaps fill without waiting for gesture end. */
+export const STREET_TILE_UPDATE_WHEN_IDLE = false;
 
 /** Individual dots when the pin tier first opens. */
 export const PIN_DOT_RADIUS = 5.5;

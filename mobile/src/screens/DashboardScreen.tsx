@@ -49,6 +49,7 @@ import { areaName } from "../components/map/areaLabels";
 import {
   bboxContains,
   bboxNearEdge,
+  mergePinReports,
   bboxOfView,
   paddedBboxOfView,
   PIN_FETCH_PAD,
@@ -563,6 +564,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     const controller = new AbortController();
     let cancelled = false;
     const fetchBbox = paddedBboxOfView(mapView, PIN_FETCH_PAD);
+    const sameFilter = Boolean(cached && cached.filter === layer && cached.since === sinceKey);
 
     const timer = setTimeout(() => {
       void (async () => {
@@ -580,7 +582,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
           );
           if (cancelled) return;
           pinCacheRef.current = { filter: layer, since: sinceKey, bbox: fetchBbox };
-          setPinReports(data);
+          setPinReports((prev) => (sameFilter ? mergePinReports(prev, data) : data));
           mapLog("pin reports loaded", { count: data.length });
         } catch (err) {
           if (cancelled || isAbortError(err)) return;

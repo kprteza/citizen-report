@@ -8,6 +8,7 @@ import {
   PIN_DOT_RADIUS_MAX,
   STREET_LABEL_TILE_URL,
   STREET_TILE_KEEP_BUFFER,
+  STREET_TILE_UPDATE_WHEN_IDLE,
   STREET_TILE_URL,
   clusterDotRadius,
   pinDotRadiusForZoom,
@@ -19,6 +20,7 @@ test("street tiles are ESRI light gray, not GSI contours or CARTO watermarks", (
   assert.match(STREET_LABEL_TILE_URL, /World_Light_Gray_Reference/);
   assert.doesNotMatch(STREET_TILE_URL, /cyberjapandata|gsi\.go\.jp|cartocdn|apikey|pale|std/i);
   assert.equal(STREET_TILE_KEEP_BUFFER, 4);
+  assert.equal(STREET_TILE_UPDATE_WHEN_IDLE, false);
 });
 
 test("street tiles load only in the pin tier", () => {

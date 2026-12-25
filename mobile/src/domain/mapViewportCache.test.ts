@@ -4,6 +4,7 @@ import {
   bboxContains,
   bboxNearEdge,
   bboxOfView,
+  mergePinReports,
   paddedBboxOfView,
   PIN_FETCH_PAD,
 } from "./mapViewportCache";
@@ -46,6 +47,16 @@ test("4× prefetch box is twice as wide and tall as the view", () => {
   const padded = paddedBboxOfView(view);
   assert.ok(Math.abs(padded[2] - padded[0] - (inner[2] - inner[0]) * 2) < 1e-9);
   assert.ok(Math.abs(padded[3] - padded[1] - (inner[3] - inner[1]) * 2) < 1e-9);
+});
+
+test("mergePinReports keeps already-visible ids while adding the new box", () => {
+  const prev = [{ id: "a" }, { id: "b" }];
+  const next = [{ id: "b" }, { id: "c" }];
+  const merged = mergePinReports(prev, next);
+  assert.deepEqual(
+    merged.map((item) => item.id).sort(),
+    ["a", "b", "c"],
+  );
 });
 
 test("bboxNearEdge is false in the cached core and true near a side", () => {

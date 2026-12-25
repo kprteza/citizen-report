@@ -53,6 +53,7 @@ import {
   STREET_LABEL_TILE_URL,
   STREET_TILE_ATTRIBUTION,
   STREET_TILE_KEEP_BUFFER,
+  STREET_TILE_UPDATE_WHEN_IDLE,
   STREET_TILE_MAX_NATIVE_ZOOM,
   STREET_TILE_MAX_ZOOM,
   STREET_TILE_URL,
@@ -436,6 +437,8 @@ ${LEAFLET_CSS}
           maxNativeZoom: ${STREET_TILE_MAX_NATIVE_ZOOM},
           maxZoom: ${STREET_TILE_MAX_ZOOM},
           keepBuffer: ${STREET_TILE_KEEP_BUFFER},
+          updateWhenIdle: ${STREET_TILE_UPDATE_WHEN_IDLE},
+          updateWhenZooming: false,
           opacity: 1,
           attribution: ${JSON.stringify(STREET_TILE_ATTRIBUTION)}
         };

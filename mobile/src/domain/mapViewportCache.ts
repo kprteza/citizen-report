@@ -38,6 +38,14 @@ export function bboxContains(outer: Bbox, inner: Bbox): boolean {
   );
 }
 
+/** Keep already-painted dots when a background 4× prefetch returns. */
+export function mergePinReports<T extends { id: string }>(prev: T[], next: T[]): T[] {
+  if (prev.length === 0) return next;
+  const ids = new Set(next.map((item) => item.id));
+  const extra = prev.filter((item) => !ids.has(item.id));
+  return extra.length ? next.concat(extra) : next;
+}
+
 /** True when `inner` sits inside `outer` but within `edge` of a cached side. */
 export function bboxNearEdge(outer: Bbox, inner: Bbox, edge = PIN_FETCH_EDGE): boolean {
   if (!bboxContains(outer, inner)) return true;
