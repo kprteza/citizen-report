@@ -108,6 +108,9 @@ export {
   STREET_TILE_URL,
   STREET_TILE_WARM_EXTRA,
   USER_DOT_RADIUS,
+  REPORT_CLUSTER_MAX_ZOOM,
+  REPORT_CLUSTER_MIN_POINTS,
+  REPORT_CLUSTER_RADIUS,
   STREET_CLUSTER_LAT_DELTA,
   STREET_CLUSTER_LNG_DELTA,
   streetTileUrlFor,
@@ -213,6 +216,5 @@ export {
   decodeJapanLandCompact,
   japanLandCompactSource,
 } from "./japanLandCompact";
-export { municipalityDotsFromHeat } from "./municipalityDots";
-export type { MunicipalityHeatDot } from "./municipalityDots";
+export { reportDotsFromMarkers } from "./municipalityDots";
 export { idsAreSuperset, reportsAreSuperset } from "./timeFilterSuperset";

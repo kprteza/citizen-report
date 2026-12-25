@@ -57,6 +57,9 @@ test("compiled WebView HTML embeds compact land, skips attribution, and stays un
   assert.match(MAPLIBRE_HTML, /"cr-admin-municipality"/);
   assert.match(MAPLIBRE_HTML, /\[3.5,4.5\]/);
   assert.match(MAPLIBRE_HTML, /src\.maxzoom = 14/);
+  assert.match(MAPLIBRE_HTML, /getClusterExpansionZoom/);
+  assert.match(MAPLIBRE_HTML, /props\.cluster/);
+  assert.match(src, /getClusterExpansionZoom/);
   assert.match(MAPLIBRE_HTML, /crJapanMaxBounds/);
   assert.match(MAPLIBRE_HTML, /minZoom: boot\.zoom/);
   assert.doesNotMatch(MAPLIBRE_HTML, /planet\/\{z\}\/\{x\}\/\{y\}\.pbf/);

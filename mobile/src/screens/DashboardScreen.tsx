@@ -60,6 +60,7 @@ import {
   paddedBboxOfView,
   PIN_FETCH_LIMIT,
   PIN_FETCH_PAD,
+  reportsInPaddedView,
   type Bbox,
 } from "../domain/mapViewportCache";
 import { hasPannedFromScope, pinDetailLocationLabel } from "../domain/mapBreadcrumb";
@@ -129,17 +130,6 @@ function seedHeatCache(
   for (const heatLayer of NATIONWIDE_HEAT_LAYERS) {
     cache.set(heatQueryKey(issueFilter, heatLayer, since), rolled[heatLayer]);
   }
-}
-
-function reportsInView(all: MapReport[], view: MapRegionView): MapReport[] {
-  const [minLng, minLat, maxLng, maxLat] = bboxOfView(view);
-  return all.filter(
-    (r) =>
-      r.latitude >= minLat &&
-      r.latitude <= maxLat &&
-      r.longitude >= minLng &&
-      r.longitude <= maxLng,
-  );
 }
 
 function isAbortError(err: unknown): boolean {
@@ -662,7 +652,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
 
   const showPins = overlayDots;
   const visibleReports = useMemo(
-    () => (showPins ? reportsInView(pinReports, mapView) : []),
+    () => (showPins ? reportsInPaddedView(pinReports, mapView) : []),
     [showPins, pinReports, mapView],
   );
 

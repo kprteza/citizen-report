@@ -48,6 +48,29 @@ export function mergePinReports<T extends { id: string }>(prev: T[], next: T[]):
   return extra.length ? next.concat(extra) : next;
 }
 
+/** Reports whose coordinates fall inside `bbox` (inclusive). */
+export function reportsInBbox<T extends { latitude: number; longitude: number }>(
+  all: T[],
+  bbox: Bbox,
+): T[] {
+  return all.filter(
+    (item) =>
+      item.longitude >= bbox[0] &&
+      item.latitude >= bbox[1] &&
+      item.longitude <= bbox[2] &&
+      item.latitude <= bbox[3],
+  );
+}
+
+/** 4× padded viewport so neighboring municipalities keep their real report dots. */
+export function reportsInPaddedView<T extends { latitude: number; longitude: number }>(
+  all: T[],
+  view: MapRegionView,
+  factor = PIN_FETCH_PAD,
+): T[] {
+  return reportsInBbox(all, paddedBboxOfView(view, factor));
+}
+
 /** True when `inner` sits inside `outer` but within `edge` of a cached side. */
 export function bboxNearEdge(outer: Bbox, inner: Bbox, edge = PIN_FETCH_EDGE): boolean {
   if (!bboxContains(outer, inner)) return true;

@@ -8,6 +8,7 @@ import {
   paddedBboxOfView,
   PIN_FETCH_LIMIT,
   PIN_FETCH_PAD,
+  reportsInPaddedView,
 } from "./mapViewportCache";
 
 test("pin fetch limit matches the HTTP max so All time is not truncated below 30 days", () => {
@@ -61,6 +62,23 @@ test("mergePinReports keeps already-visible ids while adding the new box", () =>
   assert.deepEqual(
     merged.map((item) => item.id).sort(),
     ["a", "b", "c"],
+  );
+});
+
+test("reportsInPaddedView keeps neighboring municipality pins outside the exact camera", () => {
+  const view = {
+    latitude: 35.788,
+    longitude: 139.275,
+    latitudeDelta: 0.08,
+    longitudeDelta: 0.08,
+  };
+  const inView = { id: "ome", latitude: 35.788, longitude: 139.275 };
+  const neighbor = { id: "hinode", latitude: 35.788, longitude: 139.275 + 0.07 };
+  const far = { id: "far", latitude: 35.788, longitude: 139.275 + 0.2 };
+  const shown = reportsInPaddedView([inView, neighbor, far], view);
+  assert.deepEqual(
+    shown.map((item) => item.id).sort(),
+    ["hinode", "ome"],
   );
 });
 

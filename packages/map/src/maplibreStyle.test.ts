@@ -9,6 +9,7 @@ import {
   MAP_LAND_COLOR,
   MAP_SEA_COLOR,
   MAPLIBRE_LAYER_IDS,
+  MAPLIBRE_SOURCE_IDS,
   minZoomForSize,
   OPENFREEMAP_MAXZOOM,
   OPENFREEMAP_TILES_URL,
@@ -25,7 +26,14 @@ import {
   ADMIN_BORDER_MUNICIPALITY_WIDTH,
   ADMIN_BORDER_PREFECTURE_WIDTH,
 } from "./adminBorders";
-import { DARK_TILE_LAND_COLOR } from "./basemap";
+import {
+  CLUSTER_DOT_COLOR,
+  DARK_TILE_LAND_COLOR,
+  PIN_DOT_FILL_OPACITY,
+  REPORT_CLUSTER_MAX_ZOOM,
+  REPORT_CLUSTER_MIN_POINTS,
+  REPORT_CLUSTER_RADIUS,
+} from "./basemap";
 import { JAPAN_MIN_FILL, MAPLIBRE_WORLD_PX, japanFillZoom } from "./lock";
 
 test("OpenFreeMap is the vector tile source, not ESRI rasters", () => {
@@ -170,6 +178,50 @@ test("street heat paint opacities are numbers so MapLibre can interpolate 240ms"
     streetHeatPaintOps(true).some((op) => op.layer === MAPLIBRE_LAYER_IDS.user),
     false,
   );
+});
+
+test("municipality overlay dots are MapLibre-clustered report points, not numbered bubbles", () => {
+  const style = buildCitizenMapStyle();
+  const dots = (style.sources as Record<string, Record<string, unknown>>)[MAPLIBRE_SOURCE_IDS.dots];
+  assert.equal(dots?.type, "geojson");
+  assert.equal(dots?.cluster, true);
+  assert.equal(dots?.clusterMaxZoom, REPORT_CLUSTER_MAX_ZOOM);
+  assert.equal(dots?.clusterRadius, REPORT_CLUSTER_RADIUS);
+  assert.equal(dots?.clusterMinPoints, REPORT_CLUSTER_MIN_POINTS);
+  assert.equal(REPORT_CLUSTER_MAX_ZOOM, 14);
+  assert.equal(REPORT_CLUSTER_RADIUS, 36);
+  assert.equal(REPORT_CLUSTER_MIN_POINTS, 2);
+  const layers = style.layers as Array<{
+    id: string;
+    type?: string;
+    source?: string;
+    paint?: Record<string, unknown>;
+    layout?: Record<string, unknown>;
+  }>;
+  const circle = layers.find((l) => l.id === MAPLIBRE_LAYER_IDS.dots);
+  assert.equal(circle?.type, "circle");
+  assert.equal(circle?.paint?.["circle-color"], CLUSTER_DOT_COLOR);
+  assert.equal(CLUSTER_DOT_COLOR, "#7f759c");
+  assert.equal(circle?.paint?.["circle-opacity"], PIN_DOT_FILL_OPACITY);
+  assert.equal(PIN_DOT_FILL_OPACITY, 0.72);
+  assert.equal(circle?.paint?.["circle-stroke-width"], 0);
+  assert.equal(
+    layers.some(
+      (l) =>
+        l.source === MAPLIBRE_SOURCE_IDS.dots &&
+        l.type === "symbol" &&
+        JSON.stringify(l.layout ?? {}).includes("point_count"),
+    ),
+    false,
+  );
+  const streetFade = streetHeatPaintOps(true).find(
+    (op) => op.layer === MAPLIBRE_LAYER_IDS.dots && op.property === "circle-opacity",
+  );
+  const heatFade = streetHeatPaintOps(false).find(
+    (op) => op.layer === MAPLIBRE_LAYER_IDS.dots && op.property === "circle-opacity",
+  );
+  assert.equal(streetFade?.value, 0);
+  assert.equal(heatFade?.value, PIN_DOT_FILL_OPACITY);
 });
 
 test("street icons overlap so All-time extras cannot hide neighbors", () => {

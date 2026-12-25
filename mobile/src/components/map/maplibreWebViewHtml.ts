@@ -483,19 +483,27 @@ html, body, #map {
       if (!hits.length) post({ type: "clearMarker" });
     });
     map.on("click", LAYER_IDS.dots, function(ev) {
+      if (streetWanted) return;
       if (ev.originalEvent && ev.originalEvent.stopPropagation) ev.originalEvent.stopPropagation();
-      var props = ev.features && ev.features[0] && ev.features[0].properties;
+      var feat = ev.features && ev.features[0];
+      var props = feat && feat.properties;
       if (!props) return;
-      if (props.kind === "cluster") {
-        post({ type: "selectCluster", view: {
-          latitude: Number(props.expansionLatitude),
-          longitude: Number(props.expansionLongitude),
-          latitudeDelta: Number(props.expansionLatitudeDelta || 0.0055),
-          longitudeDelta: Number(props.expansionLongitudeDelta || 0.008)
-        }});
+      if (props.cluster) {
+        var src = map.getSource(SOURCE_IDS.dots);
+        var coords = feat.geometry && feat.geometry.coordinates;
+        if (!src || !coords || props.cluster_id == null) return;
+        src.getClusterExpansionZoom(Number(props.cluster_id)).then(function(zoom) {
+          beginFlight();
+          map.easeTo({
+            center: coords,
+            zoom: zoom,
+            duration: 450,
+            essential: true
+          });
+        });
         return;
       }
-      post({ type: "selectMarker", id: props.id });
+      if (props.id) post({ type: "selectMarker", id: props.id });
     });
     map.on("click", LAYER_IDS.icons, function(ev) {
       if (ev.originalEvent && ev.originalEvent.stopPropagation) ev.originalEvent.stopPropagation();

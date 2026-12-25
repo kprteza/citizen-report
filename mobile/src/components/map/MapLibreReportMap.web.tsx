@@ -3,7 +3,7 @@ import { StyleSheet, View } from "react-native";
 import maplibregl, { type GeoJSONSource, type Map as MapLibreMap, type MapMouseEvent } from "maplibre-gl";
 import { isNationalView } from "../../../../packages/map/src/lock";
 import { buildHeatPolygonParts } from "./heatMapPolygons";
-import { clusterDotRadius, clusterMarkers, leafletZoomFromView, pinDotRadiusForZoom } from "../../domain/mapClustering";
+import { clusterMarkers } from "../../domain/mapClustering";
 import { clampMapRegion, sanitizeMapRegion } from "./japanMapLimits";
 import {
   MAP_MAX_ZOOM,
@@ -20,6 +20,7 @@ import {
   dotsToGeoJSON,
   heatPartsToGeoJSON,
   iconsToGeoJSON,
+  reportDotsFromMarkers,
   ISSUE_ICON_SIZE,
   ISSUE_ICON_SIZE_SELECTED,
   ISSUE_ICON_TYPES,
@@ -29,7 +30,6 @@ import {
   japanLandGeoJSON,
   japanLngLatMaxBounds,
   labelsToGeoJSON,
-  municipalityDotsFromHeat,
   loadMunicipalitiesForPrefectures,
   loadPrefectureBoundaries,
   minZoomForSize,
@@ -240,7 +240,6 @@ export default function MapLibreReportMap({
   onGestureRef.current = onGestureStateChange;
 
   const displayView = useMemo(() => sanitizeMapRegion(clampMapRegion(view)), [view]);
-  const pinZoom = leafletZoomFromView(displayView.longitudeDelta);
   const clusteredItems = useMemo(
     () => (showPins ? clusterMarkers(markers, displayView, { cluster: !showStreetTiles }) : []),
     [showPins, markers, displayView, showStreetTiles],
@@ -277,35 +276,9 @@ export default function MapLibreReportMap({
   }, [heatCells, landAndHeatLod, heatFillReveal, muniGen]);
 
   const dotsFc = useMemo(() => {
-    if (!showPins || showStreetTiles) return dotsToGeoJSON([]);
-    const heatDots = municipalityDotsFromHeat(heatCells, pinZoom);
-    if (heatDots.length) return dotsToGeoJSON(heatDots);
-    const dots = clusteredItems.map((item) => {
-      if (item.kind === "cluster") {
-        return {
-          id: item.id,
-          latitude: item.latitude,
-          longitude: item.longitude,
-          radius: clusterDotRadius(item.count, pinZoom),
-          kind: "cluster" as const,
-          expansionLatitude: item.expansionView.latitude,
-          expansionLongitude: item.expansionView.longitude,
-          expansionLatitudeDelta: item.expansionView.latitudeDelta,
-          expansionLongitudeDelta: item.expansionView.longitudeDelta,
-        };
-      }
-      return {
-        id: item.marker.id,
-        latitude: item.marker.latitude,
-        longitude: item.marker.longitude,
-        radius: pinDotRadiusForZoom(pinZoom),
-        kind: "pin" as const,
-        expansionLatitude: item.marker.latitude,
-        expansionLongitude: item.marker.longitude,
-      };
-    });
-    return dotsToGeoJSON(dots);
-  }, [clusteredItems, pinZoom, showPins, showStreetTiles, heatCells]);
+    if (!showPins) return dotsToGeoJSON([]);
+    return reportDotsFromMarkers(markers);
+  }, [markers, showPins]);
 
   const iconsFc = useMemo(() => {
     if (!showStreetTiles) return iconsToGeoJSON([]);
@@ -475,27 +448,31 @@ export default function MapLibreReportMap({
     el.addEventListener("wheel", onWheel, { passive: false });
 
     const onDotClick = (event: MapMouseEvent & { features?: GeoJSON.Feature[] }) => {
+      if (streetRef.current) return;
       event.originalEvent.stopPropagation();
-      const props = event.features?.[0]?.properties as
-        | {
-            id?: string;
-            kind?: string;
-            expansionLatitude?: number;
-            expansionLongitude?: number;
-            expansionLatitudeDelta?: number;
-            expansionLongitudeDelta?: number;
-          }
+      const feat = event.features?.[0];
+      const props = feat?.properties as
+        | { id?: string; cluster?: boolean; cluster_id?: number }
         | undefined;
-      if (!props?.id) return;
-      if (props.kind === "cluster" && props.expansionLatitude != null) {
-        onSelectClusterRef.current?.({
-          latitude: Number(props.expansionLatitude),
-          longitude: Number(props.expansionLongitude),
-          latitudeDelta: Number(props.expansionLatitudeDelta ?? 0.0055),
-          longitudeDelta: Number(props.expansionLongitudeDelta ?? 0.008),
+      if (!props) return;
+      if (props.cluster) {
+        const source = geoSource(map, MAPLIBRE_SOURCE_IDS.dots);
+        const geom = feat?.geometry;
+        const coords =
+          geom && geom.type === "Point" ? (geom.coordinates as [number, number]) : null;
+        if (!source || coords == null || props.cluster_id == null) return;
+        void source.getClusterExpansionZoom(Number(props.cluster_id)).then((zoom) => {
+          markMapFlightStart(0.45);
+          map.easeTo({
+            center: coords,
+            zoom: Math.min(Number(zoom), MAP_MAX_ZOOM),
+            duration: 450,
+            essential: true,
+          });
         });
         return;
       }
+      if (!props.id) return;
       const marker = markersRef.current.find((m) => m.id === props.id);
       if (marker) onSelectMarkerRef.current?.(marker);
     };

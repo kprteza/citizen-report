@@ -1,59 +1,20 @@
-import { clusterDotRadius, STREET_CLUSTER_LAT_DELTA, STREET_CLUSTER_LNG_DELTA } from "./basemap";
-import { getMunicipalityBoundary } from "./regions/boundaries";
-import { getCity } from "./regions/cities";
-
-export interface HeatDotCell {
-  id: string;
-  layer: string;
-  count: number;
-}
-
-export interface MunicipalityHeatDot {
-  id: string;
-  latitude: number;
-  longitude: number;
-  radius: number;
-  kind: "cluster";
-  expansionLatitude: number;
-  expansionLongitude: number;
-  expansionLatitudeDelta: number;
-  expansionLongitudeDelta: number;
-}
-
-function coordinateForMunicipality(id: string): { latitude: number; longitude: number } | null {
-  const shape = getMunicipalityBoundary(id);
-  if (shape?.label) {
-    return { latitude: shape.label[0], longitude: shape.label[1] };
-  }
-  const city = getCity(id);
-  if (!city) return null;
-  return { latitude: city.latitude, longitude: city.longitude };
-}
+import { PIN_DOT_RADIUS } from "./basemap";
+import { dotsToGeoJSON, type GeoJsonFC } from "./maplibreGeo";
 
 /**
- * One greyish-purple overlay dot per municipality with reports, anchored on the
- * municipality itself — never a neighboring city's cluster cell.
+ * Overlay dots at municipality zoom are the real report coordinates.
+ * MapLibre clusters this GeoJSON in the GPU (`cluster: true` on `cr-dots`).
  */
-export function municipalityDotsFromHeat(
-  cells: HeatDotCell[],
-  zoom: number,
-): MunicipalityHeatDot[] {
-  const dots: MunicipalityHeatDot[] = [];
-  for (const cell of cells) {
-    if (cell.layer !== "municipality" || !(cell.count > 0)) continue;
-    const at = coordinateForMunicipality(cell.id);
-    if (!at) continue;
-    dots.push({
-      id: `muni-dot-${cell.id}`,
-      latitude: at.latitude,
-      longitude: at.longitude,
-      radius: clusterDotRadius(Math.max(1, cell.count), zoom),
-      kind: "cluster",
-      expansionLatitude: at.latitude,
-      expansionLongitude: at.longitude,
-      expansionLatitudeDelta: STREET_CLUSTER_LAT_DELTA,
-      expansionLongitudeDelta: STREET_CLUSTER_LNG_DELTA,
-    });
-  }
-  return dots;
+export function reportDotsFromMarkers(
+  markers: Array<{ id: string; latitude: number; longitude: number }>,
+): GeoJsonFC {
+  return dotsToGeoJSON(
+    markers.map((marker) => ({
+      id: marker.id,
+      latitude: marker.latitude,
+      longitude: marker.longitude,
+      radius: PIN_DOT_RADIUS,
+      kind: "pin" as const,
+    })),
+  );
 }

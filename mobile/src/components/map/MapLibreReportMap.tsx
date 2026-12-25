@@ -12,12 +12,7 @@ import { useTranslation } from "react-i18next";
 import WebView, { type WebViewMessageEvent, type WebViewProps } from "react-native-webview";
 
 const NativeWebView = WebView as unknown as ComponentType<WebViewProps & { ref?: Ref<WebView> }>;
-import {
-  clusterDotRadius,
-  clusterMarkers,
-  leafletZoomFromView,
-  pinDotRadiusForZoom,
-} from "../../domain/mapClustering";
+import { clusterMarkers } from "../../domain/mapClustering";
 import {
   loadMunicipalitiesForPrefectures,
   loadPrefectureBoundaries,
@@ -36,8 +31,8 @@ import {
   issueIconColor,
   issueIconImageId,
   labelsToGeoJSON,
-  municipalityDotsFromHeat,
   municipalityPrefecturesNeeded,
+  reportDotsFromMarkers,
 } from "../../../../packages/map/src/index";
 import type { HeatCellView, MapMarker, MapRegionView, ReportMapProps } from "./types";
 import { MAPLIBRE_HTML } from "./maplibreWebViewHtml";
@@ -135,40 +130,9 @@ export default function MapLibreReportMap({
   }, [markers]);
 
   const overlayPayload = useMemo(() => {
-    const pinZoom = leafletZoomFromView(safeView.longitudeDelta);
-    const heatDots =
-      showPins && !showStreetTiles ? municipalityDotsFromHeat(heatCells, pinZoom) : [];
     const items = showPins
-      ? clusterMarkers(markers, safeView, { cluster: !showStreetTiles && heatDots.length === 0 })
+      ? clusterMarkers(markers, safeView, { cluster: !showStreetTiles })
       : [];
-    const dots =
-      showPins && !showStreetTiles
-        ? heatDots.length
-          ? heatDots
-          : items.map((item) =>
-              item.kind === "cluster"
-                ? {
-                    id: item.id,
-                    latitude: item.latitude,
-                    longitude: item.longitude,
-                    radius: clusterDotRadius(item.count, pinZoom),
-                    kind: "cluster" as const,
-                    expansionLatitude: item.expansionView.latitude,
-                    expansionLongitude: item.expansionView.longitude,
-                    expansionLatitudeDelta: item.expansionView.latitudeDelta,
-                    expansionLongitudeDelta: item.expansionView.longitudeDelta,
-                  }
-                : {
-                    id: item.marker.id,
-                    latitude: item.marker.latitude,
-                    longitude: item.marker.longitude,
-                    radius: pinDotRadiusForZoom(pinZoom),
-                    kind: "pin" as const,
-                    expansionLatitude: item.marker.latitude,
-                    expansionLongitude: item.marker.longitude,
-                  },
-            )
-        : [];
     const icons = showStreetTiles
       ? items
           .filter((item): item is Extract<typeof item, { kind: "pin" }> => item.kind === "pin")
@@ -185,7 +149,7 @@ export default function MapLibreReportMap({
     const parts = buildHeatPolygonParts(heatForOverlay, geometryLod);
     return {
       heat: heatPartsToGeoJSON(parts, heatFillReveal),
-      dots: dotsToGeoJSON(dots),
+      dots: showPins ? reportDotsFromMarkers(markers) : dotsToGeoJSON([]),
       icons: iconsToGeoJSON(icons),
       pins: showStreetTiles
         ? icons.map((icon) => {

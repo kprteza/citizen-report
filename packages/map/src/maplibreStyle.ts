@@ -1,7 +1,13 @@
 import {
   CLUSTER_DOT_COLOR,
   DARK_TILE_LAND_COLOR,
+  PIN_CLUSTER_RADIUS_MAX,
+  PIN_CLUSTER_RADIUS_MIN,
   PIN_DOT_FILL_OPACITY,
+  PIN_DOT_RADIUS,
+  REPORT_CLUSTER_MAX_ZOOM,
+  REPORT_CLUSTER_MIN_POINTS,
+  REPORT_CLUSTER_RADIUS,
   STREET_CROSSFADE_MS,
 } from "./basemap";
 import {
@@ -170,7 +176,14 @@ export function buildCitizenMapStyle(): Record<string, unknown> {
       [MAPLIBRE_SOURCE_IDS.japanLand]: { type: "geojson", data: EMPTY },
       [MAPLIBRE_SOURCE_IDS.heat]: { type: "geojson", data: EMPTY, promoteId: "id" },
       [MAPLIBRE_SOURCE_IDS.labels]: { type: "geojson", data: EMPTY },
-      [MAPLIBRE_SOURCE_IDS.dots]: { type: "geojson", data: EMPTY },
+      [MAPLIBRE_SOURCE_IDS.dots]: {
+        type: "geojson",
+        data: EMPTY,
+        cluster: true,
+        clusterMaxZoom: REPORT_CLUSTER_MAX_ZOOM,
+        clusterRadius: REPORT_CLUSTER_RADIUS,
+        clusterMinPoints: REPORT_CLUSTER_MIN_POINTS,
+      },
       [MAPLIBRE_SOURCE_IDS.icons]: { type: "geojson", data: EMPTY },
       [MAPLIBRE_SOURCE_IDS.user]: { type: "geojson", data: EMPTY },
     },
@@ -456,12 +469,22 @@ export function buildCitizenMapStyle(): Record<string, unknown> {
         paint: {
           "circle-color": CLUSTER_DOT_COLOR,
           "circle-opacity": PIN_DOT_FILL_OPACITY,
-          "circle-radius": ["coalesce", ["get", "radius"], 5.5],
+          "circle-radius": [
+            "case",
+            ["has", "point_count"],
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "point_count"],
+              2,
+              PIN_CLUSTER_RADIUS_MIN,
+              40,
+              PIN_CLUSTER_RADIUS_MAX,
+            ],
+            PIN_DOT_RADIUS,
+          ],
           "circle-stroke-width": 0,
           "circle-pitch-alignment": "map",
-        },
-        layout: {
-          "circle-sort-key": ["coalesce", ["get", "radius"], 5.5],
         },
       },
       {
@@ -596,6 +619,7 @@ export function streetHeatPaintOps(street: boolean): StreetHeatPaintOp[] {
     { layer: MAPLIBRE_LAYER_IDS.internalMacro, property: "line-opacity", value: heat },
     { layer: MAPLIBRE_LAYER_IDS.internalPrefecture, property: "line-opacity", value: heat },
     { layer: MAPLIBRE_LAYER_IDS.internalMunicipality, property: "line-opacity", value: heat },
+    { layer: MAPLIBRE_LAYER_IDS.dots, property: "circle-opacity", value: street ? 0 : PIN_DOT_FILL_OPACITY },
     { layer: MAPLIBRE_LAYER_IDS.areaLabel, property: "text-opacity", value: street ? 0 : 1 },
     { layer: MAPLIBRE_LAYER_IDS.park, property: "fill-opacity", value: street ? 1 : 0 },
     { layer: MAPLIBRE_LAYER_IDS.river, property: "line-opacity", value: roads },

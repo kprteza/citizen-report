@@ -68,6 +68,11 @@ export const PIN_CLUSTER_RADIUS_MAX = 9.5;
 export const PIN_DOT_FILL_OPACITY = 0.72;
 /** Converged group dots — greyish-purple, not the heatmap ramp. */
 export const CLUSTER_DOT_COLOR = "#7f759c";
+/** MapLibre GeoJSON cluster radius in CSS pixels (splits continuously while zooming). */
+export const REPORT_CLUSTER_RADIUS = 36;
+/** Clustering stops at this MapLibre zoom; street icons take over above it. */
+export const REPORT_CLUSTER_MAX_ZOOM = 14;
+export const REPORT_CLUSTER_MIN_POINTS = 2;
 /** Invisible hit radius in CSS pixels (~28px across). */
 export const PIN_DOT_HIT_RADIUS = 14;
 export const USER_DOT_RADIUS = 5;
