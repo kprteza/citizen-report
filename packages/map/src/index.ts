@@ -160,6 +160,14 @@ export {
 } from "./mapEngine";
 export type { MapEngine, MapRendererStrategy } from "./mapEngine";
 export {
+  JAPAN_BOOT_LAND_COLOR,
+  JAPAN_BOOT_STORAGE_KEY,
+  bootMacroFillById,
+  japanBootPreviewCss,
+  japanBootPreviewHtml,
+  japanBootSvgMarkup,
+} from "./japanBootPreview";
+export {
   MAP_COAST_COLOR,
   MAP_LAND_COLOR,
   MAP_MAX_ZOOM,

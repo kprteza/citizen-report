@@ -13,7 +13,7 @@
 #
 # Optional version/API env vars:
 #   ANDROID_VERSION_CODE        Integer versionCode (default: 1)
-#   EXPO_PUBLIC_API_BASE_URL    Default: https://api.citizen-report-japan.com
+#   EXPO_PUBLIC_API_BASE_URL    Default: https://citizen-report-japan.com
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -68,7 +68,7 @@ fi
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
 
 # Preview/release runtime env defaults
-export EXPO_PUBLIC_API_BASE_URL="${EXPO_PUBLIC_API_BASE_URL:-https://api.citizen-report-japan.com}"
+export EXPO_PUBLIC_API_BASE_URL="${EXPO_PUBLIC_API_BASE_URL:-https://citizen-report-japan.com}"
 export EXPO_PUBLIC_ENABLE_EXTERNAL_DONATIONS="${EXPO_PUBLIC_ENABLE_EXTERNAL_DONATIONS:-true}"
 export EXPO_PUBLIC_UPDATES_ENABLED="${EXPO_PUBLIC_UPDATES_ENABLED:-true}"
 export EXPO_PUBLIC_UPDATES_URL="${EXPO_PUBLIC_UPDATES_URL:-https://updates.citizen-report-japan.com/api/manifest}"

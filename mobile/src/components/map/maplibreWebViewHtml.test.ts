@@ -49,6 +49,11 @@ test("compiled WebView HTML embeds compact land, skips attribution, and stays un
   assert.match(MAPLIBRE_HTML, /ensureIcons\(\[\]\)/);
   assert.match(MAPLIBRE_HTML, /for \(var t in ISSUE_COLORS\) byType\[t\] = ISSUE_COLORS\[t\]/);
   assert.doesNotMatch(MAPLIBRE_HTML, /stroke="#1a1a1a"/);
+  assert.match(MAPLIBRE_HTML, /id="cr-boot"/);
+  assert.match(MAPLIBRE_HTML, /data-region="hokkaido"/);
+  assert.match(MAPLIBRE_HTML, /data-region="okinawa"/);
+  assert.match(MAPLIBRE_HTML, /hideBootPreview/);
+  assert.match(MAPLIBRE_HTML, /#232227/);
   assert.match(MAPLIBRE_HTML, /src\.maxzoom = 14/);
   assert.match(MAPLIBRE_HTML, /crJapanMaxBounds/);
   assert.match(MAPLIBRE_HTML, /minZoom: boot\.zoom/);
