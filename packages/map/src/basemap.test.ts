@@ -6,6 +6,8 @@ import {
   PIN_DOT_HIT_RADIUS,
   PIN_DOT_RADIUS,
   PIN_DOT_RADIUS_MAX,
+  STREET_CROSSFADE_CSS,
+  STREET_CROSSFADE_MS,
   STREET_TILE_DETECT_RETINA,
   STREET_TILE_KEEP_BUFFER,
   STREET_TILE_UPDATE_WHEN_IDLE,
@@ -26,6 +28,8 @@ test("street tiles are colorful OSM Carto, not GSI clutter or CARTO watermarks",
   assert.equal(STREET_TILE_UPDATE_WHEN_IDLE, false);
   assert.equal(STREET_TILE_UPDATE_WHEN_ZOOMING, false);
   assert.equal(STREET_TILE_DETECT_RETINA, true);
+  assert.equal(STREET_CROSSFADE_MS, 260);
+  assert.equal(STREET_CROSSFADE_CSS, "opacity 260ms ease");
 });
 
 test("street tiles load only in the pin tier", () => {

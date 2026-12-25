@@ -53,6 +53,8 @@ import {
   ISSUE_ICON_GLYPHS,
   ISSUE_ICON_SIZE,
   ISSUE_ICON_SIZE_SELECTED,
+  STREET_CROSSFADE_CSS,
+  STREET_CROSSFADE_MS,
   STREET_TILE_LEAFLET_OPTIONS,
   STREET_TILE_MAX_ZOOM,
   STREET_TILE_URL,
@@ -126,6 +128,9 @@ ${LEAFLET_CSS}
     border: none !important;
     width: auto !important;
     height: auto !important;
+  }
+  .leaflet-tile-pane, .leaflet-cr-heat-pane {
+    transition: ${STREET_CROSSFADE_CSS};
   }
   .cr-area-label-wrap { background: none !important; border: none !important; pointer-events: none !important; }
   .cr-area-label {
@@ -221,8 +226,34 @@ ${LEAFLET_CSS}
   });
 
   var renderer = L.svg({ padding: 0.5 });
+  var heatPane = map.createPane("cr-heat");
+  heatPane.style.zIndex = 350;
+  heatPane.style.opacity = "1";
+  heatPane.style.transition = "${STREET_CROSSFADE_CSS}";
+  var tilePane = map.getPane("tilePane");
+  if (tilePane) {
+    tilePane.style.opacity = "0";
+    tilePane.style.transition = "${STREET_CROSSFADE_CSS}";
+  }
+  var streetWanted = false;
+  var streetFadeTimer = null;
 
   var streetLayers = [];
+
+  function setStreetHeatOpacity(street, snap) {
+    var tiles = map.getPane("tilePane");
+    var heat = map.getPane("cr-heat");
+    var t = snap ? "none" : "${STREET_CROSSFADE_CSS}";
+    if (tiles) {
+      tiles.style.transition = t;
+      tiles.style.opacity = street ? "1" : "0";
+    }
+    if (heat) {
+      heat.style.transition = t;
+      heat.style.opacity = street ? "0" : "1";
+      heat.style.pointerEvents = street ? "none" : "auto";
+    }
+  }
 
   var baseGroup = L.layerGroup().addTo(map);
   var borderGroup = L.layerGroup().addTo(map);
@@ -358,7 +389,7 @@ ${LEAFLET_CSS}
           (function(hp) {
             for (var r = 0; r < hp.rings.length; r++) {
             var poly = L.polygon(hp.rings[r], {
-              renderer: renderer,
+              pane: "cr-heat",
               color: hp.strokeColor,
               weight: hp.strokeWidth,
               opacity: hp.fillOpacity > 0 ? 1 : 0.45,
@@ -481,17 +512,43 @@ ${LEAFLET_CSS}
       map.flyTo(map.getCenter(), next, { duration: 0.28, easeLinearity: 0.25 });
     },
 
-    setStreetTiles: function(on) {
-      if (on && streetLayers.length === 0) {
-        var tileOpts = Object.assign({ opacity: 1 }, ${JSON.stringify({ ...STREET_TILE_LEAFLET_OPTIONS })});
-        var baseTiles = L.tileLayer(${JSON.stringify(STREET_TILE_URL)}, tileOpts);
-        baseTiles.addTo(map);
-        baseTiles.bringToBack();
-        streetLayers = [baseTiles];
-        warmStreetTiles();
-      } else if (!on && streetLayers.length) {
-        for (var si = 0; si < streetLayers.length; si++) map.removeLayer(streetLayers[si]);
-        streetLayers = [];
+    setStreetTiles: function(on, instant) {
+      streetWanted = !!on;
+      if (streetFadeTimer) {
+        clearTimeout(streetFadeTimer);
+        streetFadeTimer = null;
+      }
+      if (on) {
+        if (streetLayers.length === 0) {
+          setStreetHeatOpacity(false, true);
+          var tileOpts = Object.assign({ opacity: 1 }, ${JSON.stringify({ ...STREET_TILE_LEAFLET_OPTIONS })});
+          var baseTiles = L.tileLayer(${JSON.stringify(STREET_TILE_URL)}, tileOpts);
+          baseTiles.addTo(map);
+          baseTiles.bringToBack();
+          streetLayers = [baseTiles];
+          warmStreetTiles();
+        }
+        if (instant) {
+          setStreetHeatOpacity(true, true);
+        } else {
+          requestAnimationFrame(function() {
+            requestAnimationFrame(function() { setStreetHeatOpacity(true, false); });
+          });
+        }
+      } else if (instant) {
+        setStreetHeatOpacity(false, true);
+        if (streetLayers.length) {
+          for (var si = 0; si < streetLayers.length; si++) map.removeLayer(streetLayers[si]);
+          streetLayers = [];
+        }
+      } else {
+        setStreetHeatOpacity(false, false);
+        streetFadeTimer = setTimeout(function() {
+          streetFadeTimer = null;
+          if (streetWanted || !streetLayers.length) return;
+          for (var sj = 0; sj < streetLayers.length; sj++) map.removeLayer(streetLayers[sj]);
+          streetLayers = [];
+        }, ${STREET_CROSSFADE_MS});
       }
     },
 
@@ -517,6 +574,12 @@ ${LEAFLET_CSS}
       beginFlight();
       var national = !fitCoords && view && view.longitudeDelta > 15 && Math.abs(view.latitude - 37.85) < 0.05;
       if (national) {
+        streetWanted = false;
+        if (streetFadeTimer) {
+          clearTimeout(streetFadeTimer);
+          streetFadeTimer = null;
+        }
+        setStreetHeatOpacity(false, true);
         if (streetLayers.length) {
           for (var si = 0; si < streetLayers.length; si++) map.removeLayer(streetLayers[si]);
           streetLayers = [];
@@ -602,13 +665,11 @@ export default function ReportMap({
   const targetView = sanitizeMapRegion(recenterView ?? view);
 
   const showStreetTiles = showStreetTilesProp ?? false;
-  const heatDisplayLayer = useMemo(
-    () =>
-      showStreetTiles
-        ? "pins"
-        : (heatTier ?? resolveHeatDisplayLayer(false, heatCells)),
-    [showStreetTiles, heatTier, heatCells],
+  const heatPaintLayer = useMemo(
+    () => heatTier ?? resolveHeatDisplayLayer(false, heatCells),
+    [heatTier, heatCells],
   );
+  const heatDisplayLayer = showStreetTiles ? "pins" : heatPaintLayer;
   const [muniGen, setMuniGen] = useState(0);
   useEffect(() => {
     const unsubMuni = subscribeMunicipalityBoundaries(() => setMuniGen((n) => n + 1));
@@ -623,7 +684,7 @@ export default function ReportMap({
     if (heatDisplayLayer !== "municipality" && !showPins) return;
     void loadMunicipalitiesForPrefectures(municipalityPrefecturesNeeded(_lodView ?? view));
   }, [_lodView, view, heatDisplayLayer, showPins]);
-  const geometryLod = useMemo(() => geometryLodForHeatLayer(heatDisplayLayer), [heatDisplayLayer]);
+  const geometryLod = useMemo(() => geometryLodForHeatLayer(heatPaintLayer), [heatPaintLayer]);
 
   const heatCellMap = useMemo(() => {
     const map = new Map<string, HeatCellView>();
@@ -683,21 +744,10 @@ export default function ReportMap({
       }
     }
 
-    if (showStreetTiles) {
-      return {
-        showPins: true,
-        showStreetTiles: true,
-        heatPolys: [],
-        badges: [],
-        clusters,
-        pins,
-      };
-    }
-
     const parts = buildHeatPolygonParts(heatCells, geometryLod);
     const heatPolys = parts.map((entry) => {
       const isLit = entry.cell.count > 0;
-      const stroke = heatPolygonStroke(entry.cell, safeView, isLit, heatDisplayLayer);
+      const stroke = heatPolygonStroke(entry.cell, safeView, isLit, heatPaintLayer);
       const fill = heatCellFillColor(entry.cell, isLit, 1);
       return {
         cellId: entry.cell.id,
@@ -705,29 +755,30 @@ export default function ReportMap({
         strokeWidth: stroke.width,
         fillColor: fill,
         fillOpacity: heatOverlayOpacity(entry.cell.count, 1),
-        rings: bridgeRings(entry.rings, bridgeEpsilon(heatDisplayLayer)),
+        rings: bridgeRings(entry.rings, bridgeEpsilon(heatPaintLayer)),
       };
     });
-    const badges = showHeatLabels
-      ? heatCells
-          .filter((c) => c.layer === "macro" && c.count > 0)
-          .map((cell) => {
-            const coord = macroLabelCoordinate(cell.id);
-            return coord
-              ? {
-                  cellId: cell.id,
-                  count: cell.count,
-                  color: cell.color,
-                  lat: coord.latitude,
-                  lng: coord.longitude,
-                }
-              : null;
-          })
-          .filter((x): x is NonNullable<typeof x> => x !== null)
-      : [];
+    const badges =
+      !showStreetTiles && showHeatLabels
+        ? heatCells
+            .filter((c) => c.layer === "macro" && c.count > 0)
+            .map((cell) => {
+              const coord = macroLabelCoordinate(cell.id);
+              return coord
+                ? {
+                    cellId: cell.id,
+                    count: cell.count,
+                    color: cell.color,
+                    lat: coord.latitude,
+                    lng: coord.longitude,
+                  }
+                : null;
+            })
+            .filter((x): x is NonNullable<typeof x> => x !== null)
+        : [];
     return {
-      showPins,
-      showStreetTiles: false,
+      showPins: showStreetTiles ? true : showPins,
+      showStreetTiles,
       heatPolys,
       badges,
       clusters,
@@ -739,7 +790,7 @@ export default function ReportMap({
     showStreetTiles,
     heatCells,
     geometryLod,
-    heatDisplayLayer,
+    heatPaintLayer,
     safeView,
     showHeatLabels,
     markers,
@@ -761,10 +812,19 @@ export default function ReportMap({
     inject(`window.__CR_MAP && window.__CR_MAP.setBorders({lines:[]})`);
   }, [ready, landMask, inject]);
 
+  const lastStreetSnapKey = useRef<number | null>(null);
+  const streetSnapRef = useRef({ instant: false, key: null as number | null });
+  streetSnapRef.current = {
+    instant: Boolean(focusTarget?.instant),
+    key: focusTarget?.key ?? null,
+  };
   useEffect(() => {
     if (!ready) return;
+    const { instant, key } = streetSnapRef.current;
+    const snap = instant && key != null && key !== lastStreetSnapKey.current;
+    if (instant && key != null) lastStreetSnapKey.current = key;
     inject(
-      `window.__CR_MAP && window.__CR_MAP.setStreetTiles(${showStreetTiles ? "true" : "false"})`,
+      `window.__CR_MAP && window.__CR_MAP.setStreetTiles(${showStreetTiles ? "true" : "false"}, ${snap ? "true" : "false"})`,
     );
   }, [ready, showStreetTiles, inject]);
 
@@ -822,7 +882,7 @@ export default function ReportMap({
     inject(
       `(function(){var m=window.__CR_MAP;if(!m)return;${
         instant
-          ? `m.setStreetTiles(false);m.setOverlay(${JSON.stringify(overlayPayload)});`
+          ? `m.setStreetTiles(false,true);m.setOverlay(${JSON.stringify(overlayPayload)});`
           : ""
       }m.flyTo(${JSON.stringify(clampMapRegion(focusTarget.view))},${JSON.stringify(fit ?? null)},${!instant});})()`,
     );

@@ -36,6 +36,8 @@ import {
   LEAFLET_PINCH_CSS,
   ISSUE_ICON_SIZE,
   ISSUE_ICON_SIZE_SELECTED,
+  STREET_CROSSFADE_CSS,
+  STREET_CROSSFADE_MS,
   STREET_TILE_LEAFLET_OPTIONS,
   STREET_TILE_MAX_ZOOM,
   STREET_TILE_URL,
@@ -72,7 +74,6 @@ import { LEAFLET_CSS } from "./leafletCss";
 
 import {
   heatPolygonStroke,
-  prefectureBorderDisplay,
   geometryLodForHeatLayer,
   resolveHeatDisplayLayer,
 } from "./mapBorderRender";
@@ -106,7 +107,7 @@ function ensureLeafletCss() {
     style.id = "leaflet-dark-map";
     style.textContent =
       "html,body,#root{width:100%;height:100%;}" +
-      ".leaflet-container{background:#0b1220;width:100%!important;height:100%!important;" +
+      ".leaflet-container{background:#0b1220!important;width:100%!important;height:100%!important;" +
       "touch-action:none;overscroll-behavior:none;}" +
       ".leaflet-top.leaflet-left,.leaflet-top.leaflet-right{top:108px;}" +
       LEAFLET_PINCH_CSS +
@@ -123,7 +124,10 @@ function ensureLeafletCss() {
       "text-shadow:0 0 4px rgba(11,18,32,0.95),0 1px 2px #0b1220,1px 0 0 #0b1220,-1px 0 0 #0b1220,0 1px 0 #0b1220,0 -1px 0 #0b1220;" +
       "transition:opacity 180ms linear;}" +
       ".leaflet-div-icon.cr-issue-icon{background:none!important;border:none!important;" +
-      "width:auto!important;height:auto!important;}";
+      "width:auto!important;height:auto!important;}" +
+      ".leaflet-tile-pane,.leaflet-cr-heat-pane{transition:" +
+      STREET_CROSSFADE_CSS +
+      ";}";
     document.head.appendChild(style);
   }
 }
@@ -174,6 +178,78 @@ function warmStreetTiles(map: L.Map) {
   }
 }
 
+function ensureStreetHeatPanes(map: L.Map) {
+  const tilePane = map.getPane("tilePane");
+  if (tilePane && tilePane.dataset.crFade !== "1") {
+    tilePane.dataset.crFade = "1";
+    tilePane.style.opacity = "0";
+    tilePane.style.transition = STREET_CROSSFADE_CSS;
+  }
+  if (!map.getPane("cr-heat")) {
+    const heat = map.createPane("cr-heat");
+    heat.style.zIndex = "350";
+    heat.style.transition = STREET_CROSSFADE_CSS;
+    heat.style.opacity = "1";
+  }
+}
+
+function setStreetHeatPaneOpacity(map: L.Map, street: boolean, snap: boolean) {
+  ensureStreetHeatPanes(map);
+  const tilePane = map.getPane("tilePane");
+  const heatPane = map.getPane("cr-heat");
+  const transition = snap ? "none" : STREET_CROSSFADE_CSS;
+  if (tilePane) {
+    tilePane.style.transition = transition;
+    tilePane.style.opacity = street ? "1" : "0";
+  }
+  if (heatPane) {
+    heatPane.style.transition = transition;
+    heatPane.style.opacity = street ? "0" : "1";
+    heatPane.style.pointerEvents = street ? "none" : "auto";
+  }
+}
+
+function StreetHeatFade({
+  street,
+  instant,
+  instantKey,
+  onMountStreet,
+}: {
+  street: boolean;
+  instant: boolean;
+  instantKey?: number | null;
+  onMountStreet: (mount: boolean) => void;
+}) {
+  const map = useMap();
+  const first = useRef(true);
+  const lastSnapKey = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    ensureStreetHeatPanes(map);
+    const snap =
+      first.current ||
+      (instant && instantKey != null && instantKey !== lastSnapKey.current);
+    if (instant && instantKey != null) lastSnapKey.current = instantKey;
+    if (snap) {
+      first.current = false;
+      onMountStreet(street);
+      setStreetHeatPaneOpacity(map, street, true);
+      return;
+    }
+    if (street) {
+      onMountStreet(true);
+      setStreetHeatPaneOpacity(map, false, true);
+      const frame = window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => setStreetHeatPaneOpacity(map, true, false));
+      });
+      return () => window.cancelAnimationFrame(frame);
+    }
+    setStreetHeatPaneOpacity(map, false, false);
+    const hide = window.setTimeout(() => onMountStreet(false), STREET_CROSSFADE_MS);
+    return () => window.clearTimeout(hide);
+  }, [instant, instantKey, map, onMountStreet, street]);
+  return null;
+}
+
 function StreetTileWarm({ enabled }: { enabled: boolean }) {
   const map = useMap();
   useMapEvents({
@@ -200,6 +276,7 @@ function FocusController({ focusTarget }: { focusTarget?: MapFocusTarget | null 
       Math.abs(focusTarget.view.latitude - JAPAN_NATIONAL.latitude) < 0.05;
     if (national || focusTarget.instant) {
       dropStreetTiles(map);
+      setStreetHeatPaneOpacity(map, false, true);
       if (national) {
         const size = map.getSize();
         const zoom = japanFillZoom(Math.max(size.x, 2), Math.max(size.y, 2));
@@ -638,13 +715,13 @@ export default function ReportMap({
   );
 
   const showStreetTiles = showStreetTilesProp ?? false;
-  const heatDisplayLayer = useMemo(
-    () =>
-      showStreetTiles
-        ? "pins"
-        : (heatTier ?? resolveHeatDisplayLayer(false, heatCells)),
-    [heatTier, showStreetTiles, heatCells],
+  const instantStreetSwap = Boolean(focusTarget?.instant);
+  const [mountStreet, setMountStreet] = useState(showStreetTiles);
+  const heatPaintLayer = useMemo(
+    () => heatTier ?? resolveHeatDisplayLayer(false, heatCells),
+    [heatTier, heatCells],
   );
+  const heatDisplayLayer = showStreetTiles ? "pins" : heatPaintLayer;
   useEffect(() => {
     const debug = window as Window & {
       __CR_HEAT?: { layer: string; cellLayers: string[]; count: number };
@@ -670,9 +747,7 @@ export default function ReportMap({
     void loadMunicipalitiesForPrefectures(municipalityPrefecturesNeeded(lodView ?? view));
   }, [lodView, view, heatDisplayLayer, showPins]);
   const borderLodView = lodView ?? view;
-  const landAndHeatLod = showStreetTiles
-    ? prefectureBorderDisplay(borderLodView, "pins").lod
-    : geometryLodForHeatLayer(heatDisplayLayer);
+  const landAndHeatLod = geometryLodForHeatLayer(heatPaintLayer);
   // Leaflet re-simplifies paths when smoothFactor > 0, so coasts jump on every zoom frame.
   const pathSmoothFactor = 0;
 
@@ -740,15 +815,22 @@ export default function ReportMap({
           fadeAnimation={false}
           zoomAnimation={false}
           whenReady={() => {
+            if (mapRef.current) ensureStreetHeatPanes(mapRef.current);
             mapRef.current?.invalidateSize({ animate: false });
             (window as Window & { __CR_LEAFLET_MAP?: L.Map | null }).__CR_LEAFLET_MAP =
               mapRef.current;
           }}
         >
-          {showStreetTiles ? (
+          <StreetHeatFade
+            street={showStreetTiles}
+            instant={instantStreetSwap}
+            instantKey={focusTarget?.key}
+            onMountStreet={setMountStreet}
+          />
+          {mountStreet ? (
             <TileLayer url={STREET_TILE_URL} {...STREET_TILE_LEAFLET_OPTIONS} />
           ) : null}
-          <StreetTileWarm enabled={showStreetTiles} />
+          <StreetTileWarm enabled={mountStreet} />
           <MapDebugBind />
           <JapanFrameLock />
           <MapInvalidateOnResize />
@@ -771,7 +853,7 @@ export default function ReportMap({
               interactive={false}
             />
           ) : null}
-          {!showStreetTiles && heatFillWeights.outgoing > 0.02 &&
+          {heatFillWeights.outgoing > 0.02 &&
             outgoingHeatPolygonParts.flatMap((entry) => {
               const isLit = entry.cell.count > 0;
               const stroke = heatPolygonStroke(entry.cell, view, isLit, heatCrossfade!.fromLayer);
@@ -780,9 +862,11 @@ export default function ReportMap({
               return entry.rings.map((ring, ringIndex) => (
                 <Polygon
                   key={`out-${entry.cell.id}-${entry.partId}-${ringIndex}`}
+                  pane="cr-heat"
                   positions={ring.map((p) => [p.latitude, p.longitude] as [number, number])}
                   pathOptions={
                     {
+                      pane: "cr-heat",
                       color: stroke.color,
                       fillColor: fill,
                       fillOpacity,
@@ -798,17 +882,19 @@ export default function ReportMap({
                 />
               ));
             })}
-          {!showStreetTiles && heatPolygonParts.flatMap((entry) => {
+          {heatPolygonParts.flatMap((entry) => {
               const isLit = entry.cell.count > 0;
-              const stroke = heatPolygonStroke(entry.cell, view, isLit, heatDisplayLayer);
+              const stroke = heatPolygonStroke(entry.cell, view, isLit, heatPaintLayer);
               const fill = heatCellFillColor(entry.cell, isLit, heatFillWeights.incoming);
               const fillOpacity = heatOverlayOpacity(entry.cell.count, heatFillWeights.incoming);
               return entry.rings.map((ring, ringIndex) => (
                 <Polygon
                   key={`in-${entry.cell.id}-${entry.partId}-${ringIndex}`}
+                  pane="cr-heat"
                   positions={ring.map((p) => [p.latitude, p.longitude] as [number, number])}
                   pathOptions={
                     {
+                      pane: "cr-heat",
                       color: stroke.color,
                       fillColor: fill,
                       fillOpacity,

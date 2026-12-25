@@ -26,6 +26,9 @@ export const STREET_TILE_UPDATE_INTERVAL = 50;
 export const STREET_TILE_DETECT_RETINA = true;
 /** Extra tile ring to Image()-prefetch on moveend beyond keepBuffer. */
 export const STREET_TILE_WARM_EXTRA = 2;
+/** Municipality vector ↔ street raster. Instant Japan reset skips this. */
+export const STREET_CROSSFADE_MS = 260;
+export const STREET_CROSSFADE_CSS = `opacity ${STREET_CROSSFADE_MS}ms ease`;
 
 /** Individual dots when the pin tier first opens. */
 export const PIN_DOT_RADIUS = 5.5;
