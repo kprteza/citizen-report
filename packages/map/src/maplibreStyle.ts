@@ -17,7 +17,9 @@ import {
   ADMIN_BORDER_MUNICIPALITY_DASHARRAY,
   ADMIN_BORDER_MUNICIPALITY_WIDTH,
   ADMIN_BORDER_PREFECTURE_WIDTH,
+  adminMacroLineOpacity,
   adminMunicipalityLineOpacity,
+  adminPrefectureLineOpacity,
 } from "./adminBorders";
 import {
   japanFillZoom,
@@ -497,7 +499,7 @@ export function buildCitizenMapStyle(): Record<string, unknown> {
         paint: {
           "line-color": MAP_INTERNAL_LINE_COLOR,
           "line-width": ADMIN_BORDER_PREFECTURE_WIDTH,
-          "line-opacity": 1,
+          "line-opacity": 0,
         },
         layout: { "line-join": "round", "line-cap": "round" },
       },
@@ -713,7 +715,6 @@ export type StreetHeatPaintOp = {
  * municipality fills stay in the GPU; zoom only changes these numbers.
  */
 export function sheetPaintOps(heat: HeatCellLayer, street: boolean): StreetHeatPaintOp[] {
-  const heatOn = street ? 0 : 1;
   const roads = street ? 1 : 0;
   const dots = !street && heat === "municipality" ? PIN_DOT_FILL_OPACITY : 0;
   const icons = street ? 1 : 0;
@@ -741,8 +742,16 @@ export function sheetPaintOps(heat: HeatCellLayer, street: boolean): StreetHeatP
     { layer: MAPLIBRE_LAYER_IDS.heatMacro, property: "fill-opacity", value: macro },
     { layer: MAPLIBRE_LAYER_IDS.heatPrefecture, property: "fill-opacity", value: pref },
     { layer: MAPLIBRE_LAYER_IDS.heatFill, property: "fill-opacity", value: muni },
-    { layer: MAPLIBRE_LAYER_IDS.internalMacro, property: "line-opacity", value: heatOn },
-    { layer: MAPLIBRE_LAYER_IDS.internalPrefecture, property: "line-opacity", value: heatOn },
+    {
+      layer: MAPLIBRE_LAYER_IDS.internalMacro,
+      property: "line-opacity",
+      value: adminMacroLineOpacity(heat, street),
+    },
+    {
+      layer: MAPLIBRE_LAYER_IDS.internalPrefecture,
+      property: "line-opacity",
+      value: adminPrefectureLineOpacity(heat, street),
+    },
     {
       layer: MAPLIBRE_LAYER_IDS.internalMunicipality,
       property: "line-opacity",

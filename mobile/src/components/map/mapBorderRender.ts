@@ -14,7 +14,9 @@ import {
   ADMIN_BORDER_MUNICIPALITY_WIDTH,
   ADMIN_BORDER_PREFECTURE_WIDTH,
   adminBorderKind,
+  adminMacroLineOpacity,
   adminMunicipalityLineOpacity,
+  adminPrefectureLineOpacity,
 } from "../../../../packages/map/src/adminBorders";
 import { PREFECTURE_BORDER_COLOR } from "./prefectureBorders";
 
@@ -110,7 +112,7 @@ export function prefectureBorderDisplay(
   const strokeWidth = heatLayer === "macro" ? 1.5 : heatLayer === "prefecture" ? 1.15 : 0.8;
   return {
     lod,
-    showLines: true,
+    showLines: adminPrefectureLineOpacity(heatLayer, heatLayer === "pins") > 0,
     strokeWidth,
     strokeColor: subtle ? "rgba(148, 163, 184, 0.28)" : PREFECTURE_BORDER_COLOR,
   };
@@ -143,11 +145,23 @@ export function heatPolygonStroke(
     cell.layer,
     heatLayer === "macro" || heatLayer === "prefecture" ? heatLayer : "municipality",
   );
-  if (kind === "macro") return { color: ADMIN_BORDER_COLOR, width: ADMIN_BORDER_MACRO_WIDTH };
-  if (kind === "prefecture") {
-    return { color: ADMIN_BORDER_COLOR, width: ADMIN_BORDER_PREFECTURE_WIDTH };
+  const sheet = heatLayer ?? "municipality";
+  const street = sheet === "pins";
+  if (kind === "macro") {
+    const visible = adminMacroLineOpacity(sheet, street) > 0;
+    return {
+      color: visible ? ADMIN_BORDER_COLOR : "rgba(196, 206, 218, 0)",
+      width: ADMIN_BORDER_MACRO_WIDTH,
+    };
   }
-  const visible = adminMunicipalityLineOpacity(heatLayer ?? "municipality") > 0;
+  if (kind === "prefecture") {
+    const visible = adminPrefectureLineOpacity(sheet, street) > 0;
+    return {
+      color: visible ? ADMIN_BORDER_COLOR : "rgba(196, 206, 218, 0)",
+      width: ADMIN_BORDER_PREFECTURE_WIDTH,
+    };
+  }
+  const visible = adminMunicipalityLineOpacity(sheet, street) > 0;
   return {
     color: visible ? ADMIN_BORDER_MUNICIPALITY_COLOR : "rgba(15, 23, 42, 0)",
     width: ADMIN_BORDER_MUNICIPALITY_WIDTH,

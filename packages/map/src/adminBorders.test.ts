@@ -7,18 +7,36 @@ import {
   ADMIN_BORDER_MUNICIPALITY_DASHARRAY,
   ADMIN_BORDER_MUNICIPALITY_WIDTH,
   ADMIN_BORDER_PREFECTURE_WIDTH,
+  adminMacroLineOpacity,
   adminMunicipalityLineOpacity,
+  adminPrefectureLineOpacity,
+  type AdminBorderKind,
 } from "./adminBorders";
 
-test("municipal dashes are hidden at region and street, visible from prefecture through municipality", () => {
-  assert.equal(adminMunicipalityLineOpacity("macro"), 0);
-  assert.equal(adminMunicipalityLineOpacity("macro", false), 0);
-  assert.equal(adminMunicipalityLineOpacity("prefecture"), 1);
-  assert.equal(adminMunicipalityLineOpacity("municipality"), 1);
-  assert.equal(adminMunicipalityLineOpacity("municipality", true), 0);
-  assert.equal(adminMunicipalityLineOpacity("prefecture", true), 0);
-  assert.equal(adminMunicipalityLineOpacity("pins"), 0);
-  assert.equal(adminMunicipalityLineOpacity("pins", true), 0);
+const SHEETS: Array<{
+  heat: AdminBorderKind | "pins";
+  street: boolean;
+  name: string;
+  macro: number;
+  prefecture: number;
+  municipality: number;
+}> = [
+  { heat: "macro", street: false, name: "region", macro: 1, prefecture: 0, municipality: 0 },
+  { heat: "prefecture", street: false, name: "prefecture", macro: 1, prefecture: 1, municipality: 0 },
+  { heat: "municipality", street: false, name: "municipality", macro: 1, prefecture: 1, municipality: 1 },
+  { heat: "municipality", street: true, name: "street", macro: 0, prefecture: 0, municipality: 0 },
+];
+
+test("admin borders follow the heat sheet: region always, prefecture from one region, dashes from one prefecture, none on street", () => {
+  for (const row of SHEETS) {
+    assert.equal(adminMacroLineOpacity(row.heat, row.street), row.macro, `${row.name} region`);
+    assert.equal(adminPrefectureLineOpacity(row.heat, row.street), row.prefecture, `${row.name} prefecture`);
+    assert.equal(adminMunicipalityLineOpacity(row.heat, row.street), row.municipality, `${row.name} municipality`);
+  }
+  assert.equal(adminPrefectureLineOpacity("macro"), 0);
+  assert.equal(adminMunicipalityLineOpacity("prefecture"), 0);
+  assert.equal(adminMacroLineOpacity("pins"), 0);
+  assert.equal(adminPrefectureLineOpacity("pins", true), 0);
 });
 
 test("municipal dashes are dark charcoal, not the light region/prefecture stroke", () => {

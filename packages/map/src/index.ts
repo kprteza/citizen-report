@@ -173,7 +173,9 @@ export {
   ADMIN_BORDER_MUNICIPALITY_WIDTH,
   ADMIN_BORDER_PREFECTURE_WIDTH,
   adminBorderKind,
+  adminMacroLineOpacity,
   adminMunicipalityLineOpacity,
+  adminPrefectureLineOpacity,
 } from "./adminBorders";
 export type { AdminBorderKind } from "./adminBorders";
 export {

@@ -38,6 +38,9 @@ test("national view uses coarser simplification than city view", () => {
 test("prefecture heat tier still shows precomputed border lines", () => {
   const d = prefectureBorderDisplay(JAPAN_NATIONAL_VIEW, "prefecture");
   assert.equal(d.showLines, true);
+  assert.equal(prefectureBorderDisplay(JAPAN_NATIONAL_VIEW, "macro").showLines, false);
+  assert.equal(prefectureBorderDisplay(JAPAN_NATIONAL_VIEW, "municipality").showLines, true);
+  assert.equal(prefectureBorderDisplay(JAPAN_NATIONAL_VIEW, "pins").showLines, false);
 });
 
 test("heat tier drives border LOD, not viewport area alone", () => {
@@ -78,25 +81,14 @@ test("heat polygon stroke is solid for region/prefecture and dashed for municipa
   assert.notEqual(muni.color, macro.color);
   assert.ok(macro.width > pref.width);
   assert.ok(pref.width > muni.width);
-  const hiddenAtRegion = heatPolygonStroke(
-    { id: "131016", layer: "municipality", count: 1, color: "#fff" },
-    view,
-    true,
-    "macro",
-  );
-  const hiddenAtStreet = heatPolygonStroke(
-    { id: "131016", layer: "municipality", count: 1, color: "#fff" },
-    view,
-    true,
-    "pins",
-  );
-  const shownAtPrefecture = heatPolygonStroke(
-    { id: "131016", layer: "municipality", count: 1, color: "#fff" },
-    view,
-    true,
-    "prefecture",
-  );
-  assert.match(hiddenAtRegion.color, /,\s*0\)$/);
-  assert.match(hiddenAtStreet.color, /,\s*0\)$/);
-  assert.equal(shownAtPrefecture.color, "rgba(15, 23, 42, 0.58)");
+  const muniCell = { id: "131016", layer: "municipality" as const, count: 1, color: "#fff" };
+  const prefCell = { id: "13", layer: "prefecture" as const, count: 1, color: "#fff" };
+  assert.match(heatPolygonStroke(muniCell, view, true, "macro").color, /,\s*0\)$/);
+  assert.match(heatPolygonStroke(muniCell, view, true, "prefecture").color, /,\s*0\)$/);
+  assert.match(heatPolygonStroke(muniCell, view, true, "pins").color, /,\s*0\)$/);
+  assert.equal(heatPolygonStroke(muniCell, view, true, "municipality").color, "rgba(15, 23, 42, 0.58)");
+  assert.match(heatPolygonStroke(prefCell, view, true, "macro").color, /,\s*0\)$/);
+  assert.match(heatPolygonStroke(prefCell, view, true, "pins").color, /,\s*0\)$/);
+  assert.equal(heatPolygonStroke(prefCell, view, true, "prefecture").color, pref.color);
+  assert.equal(heatPolygonStroke(prefCell, view, true, "municipality").color, pref.color);
 });

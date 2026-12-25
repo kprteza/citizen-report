@@ -34,14 +34,32 @@ export function adminBorderKind(
 }
 
 /**
- * Municipal dashes stay off the national region sheet and street, then fade
- * in from prefecture through municipality (numeric opacity so MapLibre can
- * interpolate 240ms).
+ * Admin borders follow the heat sheet 1:1 (numeric opacity, 240ms fade):
+ *   region        → region stroke only
+ *   prefecture    → region + prefecture strokes
+ *   municipality  → region + prefecture + municipal dashes
+ *   street / pins → none
  */
-export function adminMunicipalityLineOpacity(
+export function adminMacroLineOpacity(
+  heat: AdminBorderKind | "pins",
+  street = false,
+): number {
+  if (street || heat === "pins") return 0;
+  return 1;
+}
+
+export function adminPrefectureLineOpacity(
   heat: AdminBorderKind | "pins",
   street = false,
 ): number {
   if (street || heat === "macro" || heat === "pins") return 0;
+  return 1;
+}
+
+export function adminMunicipalityLineOpacity(
+  heat: AdminBorderKind | "pins",
+  street = false,
+): number {
+  if (street || heat !== "municipality") return 0;
   return 1;
 }

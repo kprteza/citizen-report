@@ -128,6 +128,8 @@ test("heatmap land and sea match the dark Japan palette", () => {
   assert.equal(pref?.layout?.["line-cap"], "round");
   assert.equal(muni?.paint?.["line-width"], ADMIN_BORDER_MUNICIPALITY_WIDTH);
   assert.deepEqual(muni?.paint?.["line-dasharray"], ADMIN_BORDER_MUNICIPALITY_DASHARRAY);
+  assert.equal(macro?.paint?.["line-opacity"], 1);
+  assert.equal(pref?.paint?.["line-opacity"], 0);
   assert.equal(muni?.paint?.["line-color"], ADMIN_BORDER_MUNICIPALITY_COLOR);
   assert.equal(muni?.paint?.["line-color"], "rgba(15, 23, 42, 0.58)");
   assert.equal(muni?.paint?.["line-opacity"], 0);
@@ -212,35 +214,68 @@ test("street heat paint zeros heat fill and raises the light street sheet", () =
   assert.equal(STREET_WATER_COLOR, "#b8d8f8");
 });
 
-test("municipal dashed lines stay off the region sheet and fade in from prefecture through municipality", () => {
-  const opacity = (heat: "macro" | "prefecture" | "municipality", street: boolean) =>
-    sheetPaintOps(heat, street).find(
-      (op) =>
-        op.layer === MAPLIBRE_LAYER_IDS.internalMunicipality && op.property === "line-opacity",
-    )?.value;
-  assert.equal(opacity("macro", false), 0);
-  assert.equal(opacity("prefecture", false), 1);
-  assert.equal(opacity("municipality", false), 1);
-  assert.equal(opacity("municipality", true), 0);
-  assert.equal(opacity("prefecture", true), 0);
-  assert.equal(opacity("macro", true), 0);
-  const street = streetHeatPaintOps(true).find(
-    (op) =>
-      op.layer === MAPLIBRE_LAYER_IDS.internalMunicipality && op.property === "line-opacity",
-  );
-  const japan = streetHeatPaintOps(false).find(
-    (op) =>
-      op.layer === MAPLIBRE_LAYER_IDS.internalMunicipality && op.property === "line-opacity",
-  );
-  assert.equal(street?.value, 0);
-  assert.equal(japan?.value, 0);
+test("heat fills and admin borders follow the four-tier zoom matrix", () => {
+  const op = (
+    heat: "macro" | "prefecture" | "municipality",
+    street: boolean,
+    layer: string,
+    property: string,
+  ) => sheetPaintOps(heat, street).find((entry) => entry.layer === layer && entry.property === property)?.value;
+  const rows = [
+    {
+      name: "region",
+      heat: "macro" as const,
+      street: false,
+      fills: { macro: 1, pref: 0, muni: 0 },
+      borders: { macro: 1, pref: 0, muni: 0 },
+      dots: 0,
+      icons: 0,
+    },
+    {
+      name: "prefecture",
+      heat: "prefecture" as const,
+      street: false,
+      fills: { macro: 0, pref: 1, muni: 0 },
+      borders: { macro: 1, pref: 1, muni: 0 },
+      dots: 0,
+      icons: 0,
+    },
+    {
+      name: "municipality",
+      heat: "municipality" as const,
+      street: false,
+      fills: { macro: 0, pref: 0, muni: 1 },
+      borders: { macro: 1, pref: 1, muni: 1 },
+      dots: PIN_DOT_FILL_OPACITY,
+      icons: 0,
+    },
+    {
+      name: "street",
+      heat: "municipality" as const,
+      street: true,
+      fills: { macro: 0, pref: 0, muni: 0 },
+      borders: { macro: 0, pref: 0, muni: 0 },
+      dots: 0,
+      icons: 1,
+    },
+  ];
+  for (const row of rows) {
+    assert.equal(op(row.heat, row.street, MAPLIBRE_LAYER_IDS.heatMacro, "fill-opacity"), row.fills.macro, `${row.name} heat-macro`);
+    assert.equal(op(row.heat, row.street, MAPLIBRE_LAYER_IDS.heatPrefecture, "fill-opacity"), row.fills.pref, `${row.name} heat-pref`);
+    assert.equal(op(row.heat, row.street, MAPLIBRE_LAYER_IDS.heatFill, "fill-opacity"), row.fills.muni, `${row.name} heat-muni`);
+    assert.equal(op(row.heat, row.street, MAPLIBRE_LAYER_IDS.internalMacro, "line-opacity"), row.borders.macro, `${row.name} border-macro`);
+    assert.equal(op(row.heat, row.street, MAPLIBRE_LAYER_IDS.internalPrefecture, "line-opacity"), row.borders.pref, `${row.name} border-pref`);
+    assert.equal(op(row.heat, row.street, MAPLIBRE_LAYER_IDS.internalMunicipality, "line-opacity"), row.borders.muni, `${row.name} border-muni`);
+    assert.equal(op(row.heat, row.street, MAPLIBRE_LAYER_IDS.dots, "circle-opacity"), row.dots, `${row.name} dots`);
+    assert.equal(op(row.heat, row.street, MAPLIBRE_LAYER_IDS.icons, "icon-opacity"), row.icons, `${row.name} icons`);
+  }
+  assert.equal(streetHeatPaintOps(true).find((e) => e.layer === MAPLIBRE_LAYER_IDS.internalPrefecture)?.value, 0);
+  assert.equal(streetHeatPaintOps(false).find((e) => e.layer === MAPLIBRE_LAYER_IDS.internalPrefecture)?.value, 0);
   for (const heat of ["macro", "prefecture", "municipality"] as const) {
-    const op = sheetPaintOps(heat, false).find(
-      (entry) =>
-        entry.layer === MAPLIBRE_LAYER_IDS.internalMunicipality &&
-        entry.property === "line-opacity",
+    const pref = sheetPaintOps(heat, false).find(
+      (entry) => entry.layer === MAPLIBRE_LAYER_IDS.internalPrefecture && entry.property === "line-opacity",
     );
-    assert.equal(typeof op?.value, "number", heat);
+    assert.equal(typeof pref?.value, "number", heat);
   }
 });
 
