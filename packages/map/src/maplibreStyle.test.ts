@@ -5,10 +5,12 @@ import {
   cameraFromView,
   HEAT_LAYER_IDS,
   japanLngLatMaxBounds,
+  japanLngLatMaxBoundsForSize,
   MAP_LAND_COLOR,
   MAP_SEA_COLOR,
   MAPLIBRE_LAYER_IDS,
   minZoomForSize,
+  OPENFREEMAP_MAXZOOM,
   OPENFREEMAP_TILES_URL,
   STREET_LAND_COLOR,
   STREET_LAYER_IDS,
@@ -24,11 +26,21 @@ test("OpenFreeMap is the vector tile source, not ESRI rasters", () => {
   const style = buildCitizenMapStyle();
   const sources = style.sources as Record<
     string,
-    { type?: string; url?: string; tiles?: string[]; minzoom?: number; attribution?: string }
+    {
+      type?: string;
+      url?: string;
+      tiles?: string[];
+      minzoom?: number;
+      maxzoom?: number;
+      attribution?: string;
+    }
   >;
   assert.equal(sources.openmaptiles?.type, "vector");
   assert.equal(sources.openmaptiles?.url, "https://tiles.openfreemap.org/planet");
   assert.equal(sources.openmaptiles?.tiles, undefined);
+  assert.equal(sources.openmaptiles?.minzoom, 0);
+  assert.equal(sources.openmaptiles?.maxzoom, OPENFREEMAP_MAXZOOM);
+  assert.equal(OPENFREEMAP_MAXZOOM, 14);
   assert.equal(sources.openmaptiles?.attribution, "");
   assert.match(OPENFREEMAP_TILES_URL, /tiles\.openfreemap\.org\/planet/);
   const json = JSON.stringify(style);
@@ -82,16 +94,19 @@ test("camera math round-trips a 412px phone viewport", () => {
   assert.ok(Math.abs(back.longitudeDelta - view.longitudeDelta) < 1e-6);
 });
 
-test("min zoom still fills 80% of the phone with Japan", () => {
+test("min zoom equals the fitted Japan camera and is not tighter", () => {
   assert.equal(
     minZoomForSize(412, 915),
     japanFillZoom(412, 915, JAPAN_MIN_FILL, MAPLIBRE_WORLD_PX),
   );
   assert.ok(minZoomForSize(412, 915) < japanFillZoom(412, 915) - 0.5);
-  assert.ok(JAPAN_MIN_FILL >= 0.8);
+  assert.equal(JAPAN_MIN_FILL, 1);
   const [[west, south], [east, north]] = japanLngLatMaxBounds();
   assert.ok(west < 122.1 && east > 145);
   assert.ok(south < 24.1 && north > 45);
+  const sized = japanLngLatMaxBoundsForSize(412, 915);
+  assert.ok(sized[0][1] < south, "tall-phone maxBounds must extend south of the land box");
+  assert.ok(sized[1][1] > north, "tall-phone maxBounds must extend north of the land box");
 });
 
 test("street heat paint zeros heat fill and raises the light street sheet", () => {

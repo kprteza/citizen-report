@@ -205,15 +205,25 @@ export function decodeJapanTopology(topology: JapanTopology): {
 }
 
 let loaded = false;
+let munisLoaded = false;
 let inflight: Promise<void> | null = null;
+let cachedTopo: JapanTopology | null = null;
+let arcCache: CompactRing[] = [];
 
 export function japanTopologyLoaded(): boolean {
   return loaded;
 }
 
+export function japanMunicipalitiesLoaded(): boolean {
+  return munisLoaded;
+}
+
 export function resetJapanTopologyForTests(): void {
   loaded = false;
+  munisLoaded = false;
   inflight = null;
+  cachedTopo = null;
+  arcCache = [];
 }
 
 function topologyFromModule(mod: unknown): JapanTopology {
@@ -261,22 +271,48 @@ async function readTopology(): Promise<JapanTopology> {
   return readBundledTopology();
 }
 
-/** Decode the compact Japan mesh into prefecture + municipality rings. */
-export async function loadJapanTopology(): Promise<void> {
+function hydratePrefectureLayer(topo: JapanTopology): void {
   if (loaded) return;
-  if (inflight) return inflight;
-  inflight = readTopology()
-    .then((topo) => {
-      const decoded = decodeJapanTopology(topo);
-      hydrateRegions(decoded.regions);
-      hydratePrefectures(decoded.prefectures);
-      hydrateMunicipalities(decoded.municipalities);
-      loaded = true;
-      inflight = null;
-    })
+  const prefectures = shapesFromObject(topo, topo.objects.prefectures, arcCache);
+  for (const pref of JAPAN_PREFECTURES) {
+    const shape = prefectures[pref.code];
+    if (shape) shape.label = [pref.latitude, pref.longitude];
+  }
+  hydrateRegions(shapesFromObject(topo, topo.objects.regions, arcCache));
+  hydratePrefectures(prefectures);
+  loaded = true;
+}
+
+function hydrateMunicipalityLayer(topo: JapanTopology): void {
+  if (munisLoaded) return;
+  hydrateMunicipalities(shapesFromObject(topo, topo.objects.municipalities, arcCache));
+  munisLoaded = true;
+}
+
+/**
+ * Decode the compact Japan mesh. National first-paint only needs the 8
+ * bundled macro fills; pass `{ municipalities: false }` to skip the 1,897
+ * municipality polygons until street / municipality heat.
+ */
+export async function loadJapanTopology(options?: { municipalities?: boolean }): Promise<void> {
+  const wantMunis = options?.municipalities !== false;
+  if (loaded && (!wantMunis || munisLoaded)) return;
+  if (inflight) {
+    await inflight;
+    if (loaded && (!wantMunis || munisLoaded)) return;
+  }
+  inflight = (async () => {
+    const topo = cachedTopo ?? (await readTopology());
+    cachedTopo = topo;
+    hydratePrefectureLayer(topo);
+    if (wantMunis) hydrateMunicipalityLayer(topo);
+  })()
     .catch((err) => {
       inflight = null;
       throw err;
+    })
+    .then(() => {
+      inflight = null;
     });
   return inflight;
 }

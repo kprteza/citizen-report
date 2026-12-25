@@ -43,7 +43,7 @@ function notify(): void {
 export async function loadMunicipalitiesForPrefectures(_codes: string[]): Promise<void> {
   if (loadedPrefs.size >= JAPAN_PREFECTURES.length) return;
   if (inflight) return inflight;
-  inflight = loadJapanTopology().finally(() => {
+  inflight = loadJapanTopology({ municipalities: true }).finally(() => {
     inflight = null;
   });
   return inflight;

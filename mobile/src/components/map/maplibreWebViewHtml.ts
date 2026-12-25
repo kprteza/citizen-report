@@ -13,15 +13,15 @@ import {
   MAPLIBRE_HOST_CSS,
   MAPLIBRE_LAYER_IDS,
   MAPLIBRE_SOURCE_IDS,
+  OPENFREEMAP_MAXZOOM,
+  OPENFREEMAP_MINZOOM,
   buildCitizenMapStyle,
-  japanLngLatMaxBounds,
   streetHeatPaintOps,
 } from "../../../../packages/map/src/maplibreStyle";
 
 export { MAPLIBRE_INJECT_CHUNK, appendPayloadScript, payloadChunks } from "./maplibreInject";
 
 const STYLE_JSON = JSON.stringify(buildCitizenMapStyle());
-const BOUNDS_JSON = JSON.stringify(japanLngLatMaxBounds());
 const PAINT_ON = JSON.stringify(streetHeatPaintOps(true));
 const PAINT_OFF = JSON.stringify(streetHeatPaintOps(false));
 const GLYPHS_JSON = JSON.stringify(ISSUE_ICON_GLYPHS);
@@ -55,9 +55,17 @@ html, body, #map {
 <div id="map"></div>
 <script>
 (function() {
+  window.__CR_T0 = Date.now();
   function post(msg) {
     if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify(msg));
   }
+  function mark(name) {
+    var t = Date.now() - window.__CR_T0;
+    post({ type: "timing", mark: name, t: t });
+    try { console.log("[citizen-map]", name, t + "ms"); } catch (e) {}
+  }
+  window.__CR_MARK = mark;
+  mark("html");
   window.__CR_POST = post;
   window.onerror = function(message, source, line, col, err) {
     post({
@@ -243,6 +251,7 @@ html, body, #map {
   window.__CR_START = function() {
     if (window.__CR_STARTED) return;
     window.__CR_STARTED = true;
+    mark("maplibre-js");
     var maplibregl = window.maplibregl;
     if (!maplibregl || !webglOk()) {
       post({ type: "webgl-unavailable" });
@@ -264,11 +273,18 @@ html, body, #map {
     var ICON_SIZE_SEL = ${ISSUE_ICON_SIZE_SELECTED};
     var EMPTY = { type: "FeatureCollection", features: [] };
 
+    function clampOpenFreeMapZoom() {
+      var src = map.getSource(SOURCE_IDS.openmaptiles);
+      if (!src) return;
+      src.minzoom = ${OPENFREEMAP_MINZOOM};
+      src.maxzoom = ${OPENFREEMAP_MAXZOOM};
+    }
     function applyJapanFill(force) {
       var c = map.getContainer();
       var w = Math.max(2, c.clientWidth), h = Math.max(2, c.clientHeight);
       var cam = crJapanCamera(w, h);
       var prevMin = map.__crMinZoom;
+      map.setMaxBounds(crJapanMaxBounds(w, h));
       map.setMinZoom(cam.zoom);
       map.__crMinZoom = cam.zoom;
       var atOldMin = prevMin == null || map.getZoom() <= prevMin + 0.08;
@@ -366,17 +382,18 @@ html, body, #map {
 
     var map;
     try {
-      var boot = crJapanCamera(
-        Math.max(2, (document.getElementById("map") || {}).clientWidth || 412),
-        Math.max(2, (document.getElementById("map") || {}).clientHeight || 915)
-      );
+      var bootW = Math.max(2, (document.getElementById("map") || {}).clientWidth || 412);
+      var bootH = Math.max(2, (document.getElementById("map") || {}).clientHeight || 915);
+      var boot = crJapanCamera(bootW, bootH);
+      mark("map-construct");
       map = new maplibregl.Map({
         container: "map",
         style: ${STYLE_JSON},
         center: boot.center,
         zoom: boot.zoom,
+        minZoom: boot.zoom,
         maxZoom: ${STREET_TILE_MAX_ZOOM},
-        maxBounds: ${BOUNDS_JSON},
+        maxBounds: crJapanMaxBounds(bootW, bootH),
         renderWorldCopies: false,
         attributionControl: false,
         dragRotate: false,
@@ -487,23 +504,46 @@ html, body, #map {
 
     function bootReady() {
       if (window.__CR_READY) return;
+      mark("style.load");
+      clampOpenFreeMapZoom();
       setFc(SOURCE_IDS.japanLand, typeof crDecodeLand === "function" ? crDecodeLand() : (window.__CR_LAND || EMPTY));
-      applyJapanFill();
+      mark("japan-land");
+      applyJapanFill(true);
       applyStreet(false, true);
       window.__CR_READY = true;
+      mark("ready");
       post({ type: "ready" });
     }
     map.once("style.load", bootReady);
     map.once("load", bootReady);
+    map.on("sourcedata", function(e) {
+      if (e && e.sourceId === SOURCE_IDS.openmaptiles) clampOpenFreeMapZoom();
+    });
 
     window.__CR_MAP = {
       getZoom: function() { return map.getZoom(); },
+      getMinZoom: function() { return map.getMinZoom(); },
+      sourceMaxZoom: function() {
+        var src = map.getSource(SOURCE_IDS.openmaptiles);
+        return src && src.maxzoom;
+      },
+      project: function(lat, lng) {
+        var p = map.project([lng, lat]);
+        return { x: p.x, y: p.y };
+      },
+      jumpToLngLatZoom: function(lng, lat, zoom) {
+        map.jumpTo({ center: [lng, lat], zoom: zoom });
+      },
       getView: currentView,
       setOverlay: function(data) {
         ensureIcons(data.pins);
         setFc(SOURCE_IDS.heat, data.heat);
         setFc(SOURCE_IDS.dots, data.dots);
         setFc(SOURCE_IDS.icons, data.icons);
+        if (!window.__CR_HEAT_MARKED && data && data.heat && data.heat.features && data.heat.features.length) {
+          window.__CR_HEAT_MARKED = true;
+          mark("first-heat");
+        }
       },
       setLabels: function(fc) { setFc(SOURCE_IDS.labels, fc); },
       setStreetTiles: function(on, instant) {

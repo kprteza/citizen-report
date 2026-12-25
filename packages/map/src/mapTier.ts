@@ -82,6 +82,10 @@ export function needsMunicipalityGeometry(view: MapRegionView): boolean {
 
 /** Prefetch the rings the current camera needs, ignoring already-warm chunks. */
 export async function loadGeometryForView(view: MapRegionView): Promise<void> {
+  const finer =
+    samplePrefectureCoverage(view).upperBound >= COVERAGE_ENTER ||
+    sampleSoloPrefecture(view).upperBound >= COVERAGE_ENTER;
+  if (!finer) return;
   await loadPrefectureBoundaries();
   if (!needsMunicipalityGeometry(view)) return;
   await loadMunicipalitiesForPrefectures(municipalityPrefecturesNeeded(view));

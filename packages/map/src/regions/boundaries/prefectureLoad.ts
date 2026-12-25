@@ -46,7 +46,7 @@ export function resetPrefectureBoundariesForTests(): void {
 export async function loadPrefectureBoundaries(): Promise<void> {
   if (loaded) return;
   if (inflight) return inflight;
-  inflight = loadJapanTopology().finally(() => {
+  inflight = loadJapanTopology({ municipalities: false }).finally(() => {
     inflight = null;
   });
   return inflight;

@@ -8,10 +8,15 @@ import {
   LABEL_COLLISION_PAD,
 } from "./areaLabels";
 import { JAPAN_NATIONAL_VIEW } from "./japanMapLimits";
-import { loadPrefectureBoundaries } from "../../regions/boundaries";
+import {
+  loadMunicipalitiesForPrefectures,
+  loadPrefectureBoundaries,
+} from "../../regions/boundaries";
 import type { MapRegionView } from "./types";
 
-before(() => loadPrefectureBoundaries());
+before(() =>
+  Promise.all([loadPrefectureBoundaries(), loadMunicipalitiesForPrefectures(["tokyo"])]),
+);
 
 function screenBox(
   label: { latitude: number; longitude: number; text: string; fontSize: number },

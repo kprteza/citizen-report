@@ -9,6 +9,7 @@ import {
   japanFillZoom,
   japanFitCamera,
   japanMaxBounds,
+  japanMaxBoundsForViewport,
   JAPAN_MIN_FILL,
   MAPLIBRE_WORLD_PX,
 } from "./lock";
@@ -21,6 +22,14 @@ export const OPENFREEMAP_TILEJSON_URL = "https://tiles.openfreemap.org/planet";
  * The undated `/planet/{z}/{x}/{y}.pbf` wildcard returns empty 0-byte tiles.
  */
 export const OPENFREEMAP_TILES_URL = "https://tiles.openfreemap.org/planet/{z}/{x}/{y}.pbf";
+/**
+ * OpenFreeMap planet tiles stop at z14. Without this, MapLibre defaults to
+ * maxzoom 22 and requests empty z15–z18 tiles instead of overzooming z14.
+ */
+export const OPENFREEMAP_MAXZOOM = 14;
+export const OPENFREEMAP_MINZOOM = 0;
+export const MAPLIBRE_CDN_URL =
+  "https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.js";
 export const OPENFREEMAP_GLYPHS_URL = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf";
 export const OPENFREEMAP_ATTRIBUTION =
   '© <a href="https://openfreemap.org" target="_blank" rel="noreferrer">OpenFreeMap</a> © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>';
@@ -144,6 +153,8 @@ export function buildCitizenMapStyle(): Record<string, unknown> {
       [MAPLIBRE_SOURCE_IDS.openmaptiles]: {
         type: "vector",
         url: OPENFREEMAP_TILEJSON_URL,
+        minzoom: OPENFREEMAP_MINZOOM,
+        maxzoom: OPENFREEMAP_MAXZOOM,
         attribution: "",
       },
       [MAPLIBRE_SOURCE_IDS.japanLand]: { type: "geojson", data: EMPTY },
@@ -456,6 +467,22 @@ export function buildCitizenMapStyle(): Record<string, unknown> {
 
 export function japanLngLatMaxBounds(): [[number, number], [number, number]] {
   const [[south, west], [north, east]] = japanMaxBounds();
+  return [
+    [west, south],
+    [east, north],
+  ];
+}
+
+/** Viewport-sized pan box so tall phones are not zoomed in by maxBounds. */
+export function japanLngLatMaxBoundsForSize(
+  width: number,
+  height: number,
+): [[number, number], [number, number]] {
+  const [[south, west], [north, east]] = japanMaxBoundsForViewport(
+    Math.max(2, width),
+    Math.max(2, height),
+    MAPLIBRE_WORLD_PX,
+  );
   return [
     [west, south],
     [east, north],

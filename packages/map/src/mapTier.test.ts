@@ -3,10 +3,13 @@ import assert from "node:assert/strict";
 import {
   createMapTierSession,
   evaluateMapTier,
+  loadGeometryForView,
+  needsMunicipalityGeometry,
   resolveMapTier,
   type MapTierSamples,
   type MapTierState,
 } from "./mapTier";
+import { samplePrefectureCoverage } from "./viewportCoverage";
 import { heatLayerForView, nextHeatLayer, nextPinMode } from "./mapDensity";
 import { loadMunicipalitiesForPrefectures, loadPrefectureBoundaries } from "./regions/boundaries";
 import type { MapRegionView } from "./mapView";
@@ -221,6 +224,12 @@ test("bbox upper bound below 50% is not a known enter", () => {
     }),
     MACRO,
   );
+});
+
+test("national camera does not load prefecture or municipality rings", async () => {
+  assert.equal(needsMunicipalityGeometry(nationalView), false);
+  assert.ok(samplePrefectureCoverage(nationalView).upperBound < 0.5);
+  await loadGeometryForView(nationalView);
 });
 
 test("warm cache: national camera is macro, pin camera is pins", () => {

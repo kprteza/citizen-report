@@ -11,6 +11,8 @@ import {
   japanFitCenter,
   japanFrameBounds,
   japanMaxBounds,
+  japanMaxBoundsForViewport,
+  japanMaxBoundsMinZoom,
   japanPointToScreen,
   japanUsableSize,
 } from "./lock.js";
@@ -24,7 +26,7 @@ function assertEighty(width: number, height: number) {
   assert.ok(zoom % 1 !== 0 || larger === JAPAN_MIN_FILL);
 }
 
-test("min zoom keeps Japan at 80% of the usable viewport (inside chips/legend)", () => {
+test("min zoom fits Japan in the usable viewport (inside chips/legend)", () => {
   for (const [width, height] of [
     [412, 915],
     [360, 800],
@@ -35,7 +37,7 @@ test("min zoom keeps Japan at 80% of the usable viewport (inside chips/legend)",
     const looser = japanFillRatios(width, height, zoom - 0.05);
     assert.ok(
       Math.max(looser.widthRatio, looser.heightRatio) < JAPAN_MIN_FILL,
-      `${width}x${height} zooming out further drops both axes under 80%`,
+      `${width}x${height} zooming out further no longer contains Japan`,
     );
   }
 });
@@ -57,9 +59,13 @@ test("the opening center is inside the Japan frame that includes Okinawa", () =>
   const center = japanFitCenter();
   assert.ok(center.latitude > 24 && center.latitude < 45.6);
   assert.ok(center.longitude > 122.9 && center.longitude < 145.9);
+  assert.ok(
+    Math.abs(center.longitude - (122.9 + 145.9) / 2) < 1e-9,
+    "longitude midpoint is linear in mercator",
+  );
 });
 
-test("frame bounds contain the 80% view and still include Okinawa", () => {
+test("frame bounds contain the fitted view and still include Okinawa", () => {
   const [[south, west], [north, east]] = japanFrameBounds(412, 915);
   assert.ok(south < 24);
   assert.ok(north > 45.6);
@@ -139,21 +145,41 @@ test("Hokkaido through Okinawa sit inside the chip/legend hole on phone and desk
   }
 });
 
-test("MapLibre national camera keeps Nemuro and Yonaguni on a portrait phone", () => {
+test("MapLibre national camera keeps Nemuro, Shiretoko, and Naha in the chip/legend hole", () => {
   const width = 412;
   const height = 915;
+  const inner = {
+    left: JAPAN_FIT_INSETS.left,
+    right: width - JAPAN_FIT_INSETS.right,
+    top: JAPAN_FIT_INSETS.top,
+    bottom: height - JAPAN_FIT_INSETS.bottom,
+  };
   for (const p of [
     { name: "Yonaguni", lat: 24.45, lng: 123.01 },
     { name: "Cape Nosappu", lat: 43.385, lng: 145.817 },
     { name: "Wakkanai", lat: 45.415, lng: 141.673 },
     { name: "Nemuro", lat: 43.33, lng: 145.58 },
+    { name: "Shiretoko", lat: 44.07, lng: 145.19 },
+    { name: "Naha", lat: 26.21, lng: 127.68 },
   ] as const) {
     const { x, y } = japanPointToScreen(p.lat, p.lng, width, height, MAPLIBRE_WORLD_PX);
     assert.ok(
-      x >= JAPAN_FIT_INSETS.left && x <= width - JAPAN_FIT_INSETS.right && y >= 0 && y <= height,
-      `${p.name} at MapLibre camera is ${x.toFixed(1)},${y.toFixed(1)}`,
+      x >= inner.left && x <= inner.right && y >= inner.top && y <= inner.bottom,
+      `${p.name} at MapLibre camera is ${x.toFixed(1)},${y.toFixed(1)} outside insets`,
     );
   }
+  const fit = japanFillZoom(width, height, JAPAN_MIN_FILL, MAPLIBRE_WORLD_PX);
+  const landClamp = japanMaxBoundsMinZoom(width, height, japanMaxBounds(), MAPLIBRE_WORLD_PX);
+  assert.ok(
+    landClamp > fit,
+    "land-only maxBounds would zoom in past the fitted camera on a tall phone",
+  );
+  const pan = japanMaxBoundsForViewport(width, height, MAPLIBRE_WORLD_PX);
+  const panClamp = japanMaxBoundsMinZoom(width, height, pan, MAPLIBRE_WORLD_PX);
+  assert.ok(
+    panClamp <= fit + 1e-9,
+    `viewport maxBounds still forces zoom ${panClamp} above fit ${fit}`,
+  );
 });
 
 test("the WebView camera script matches japanFitCamera", () => {
@@ -162,6 +188,11 @@ test("the WebView camera script matches japanFitCamera", () => {
     height: number,
   ) => { center: [number, number]; zoom: number };
   const camera = fn();
+  const boundsFn = new Function(`${japanFillZoomSource()}; return crJapanMaxBounds;`) as () => (
+    width: number,
+    height: number,
+  ) => [[number, number], [number, number]];
+  const bounds = boundsFn();
   for (const [width, height] of [
     [412, 915],
     [1440, 900],
@@ -171,6 +202,12 @@ test("the WebView camera script matches japanFitCamera", () => {
     assert.ok(Math.abs(fromScript.zoom - fromModule.zoom) < 1e-9);
     assert.ok(Math.abs(fromScript.center[0] - fromModule.center.longitude) < 1e-6);
     assert.ok(Math.abs(fromScript.center[1] - fromModule.center.latitude) < 1e-6);
+    const fromBounds = bounds(width, height);
+    const moduleBounds = japanMaxBoundsForViewport(width, height, MAPLIBRE_WORLD_PX);
+    assert.ok(Math.abs(fromBounds[0][0] - moduleBounds[0][1]) < 1e-6);
+    assert.ok(Math.abs(fromBounds[0][1] - moduleBounds[0][0]) < 1e-6);
+    assert.ok(Math.abs(fromBounds[1][0] - moduleBounds[1][1]) < 1e-6);
+    assert.ok(Math.abs(fromBounds[1][1] - moduleBounds[1][0]) < 1e-6);
   }
 });
 

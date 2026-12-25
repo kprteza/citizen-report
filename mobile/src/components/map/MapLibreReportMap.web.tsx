@@ -257,8 +257,11 @@ export default function MapLibreReportMap({
   useEffect(() => {
     const unsubMuni = subscribeMunicipalityBoundaries(() => setMuniGen((n) => n + 1));
     const unsubPref = subscribePrefectureBoundaries(() => setMuniGen((n) => n + 1));
-    void loadPrefectureBoundaries();
+    const idle = setTimeout(() => {
+      void loadPrefectureBoundaries();
+    }, 0);
     return () => {
+      clearTimeout(idle);
       unsubMuni();
       unsubPref();
     };

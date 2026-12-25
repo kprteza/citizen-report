@@ -1,9 +1,9 @@
 /**
- * Japan must still fill this much of the *usable* viewport (inside the top
- * filter chips and bottom legend) on its larger axis. The user cannot zoom
- * out to where both the width and the height of Japan are under this fraction.
+ * Fitted national camera: {@link JAPAN_FIT_BOX} is contained in the padded
+ * hole (chips / legend / 16px sides). minZoom equals this contain zoom and
+ * must never be tighter, or eastern Hokkaido and Okinawa clip.
  */
-export const JAPAN_MIN_FILL = 0.8;
+export const JAPAN_MIN_FILL = 1;
 
 /** Degrees of padding around the national land box. Panning stops here. */
 export const JAPAN_PAN_MARGIN_DEG = 1.5;
@@ -16,7 +16,7 @@ export const JAPAN_LAND_BOX = {
 } as const;
 
 /**
- * Default camera and the 80% zoom-out limit. Main islands plus Okinawa
+ * Default camera and the zoom-out limit. Main islands plus Okinawa
  * (Yonaguni through eastern Hokkaido), not the Ogasawara chain.
  */
 export const JAPAN_FIT_BOX = {
@@ -49,6 +49,42 @@ export function japanMaxBounds(): [[number, number], [number, number]] {
   ];
 }
 
+/**
+ * Zoom MapLibre would force so the full canvas fits inside `bounds`
+ * (`[[south, west], [north, east]]`). If this is above the fitted camera
+ * zoom, eastern Hokkaido and Okinawa clip.
+ */
+export function japanMaxBoundsMinZoom(
+  viewportWidth: number,
+  viewportHeight: number,
+  bounds: [[number, number], [number, number]] = japanMaxBounds(),
+  worldPx: number = MAPLIBRE_WORLD_PX,
+): number {
+  const [[south, west], [north, east]] = bounds;
+  const bw = Math.abs(mercatorX(east) - mercatorX(west));
+  const bh = Math.abs(mercatorY(north) - mercatorY(south));
+  const zW = Math.log2(Math.max(2, viewportWidth) / (bw * worldPx));
+  const zH = Math.log2(Math.max(2, viewportHeight) / (bh * worldPx));
+  return Math.max(zW, zH);
+}
+
+/**
+ * Pan box that is never smaller than the national camera's frame, so
+ * MapLibre `maxBounds` cannot raise zoom above {@link japanFillZoom}.
+ */
+export function japanMaxBoundsForViewport(
+  viewportWidth: number,
+  viewportHeight: number,
+  worldPx: number = MAPLIBRE_WORLD_PX,
+): [[number, number], [number, number]] {
+  const frame = japanFrameBounds(viewportWidth, viewportHeight, worldPx);
+  const land = japanMaxBounds();
+  return [
+    [Math.min(frame[0][0], land[0][0]), Math.min(frame[0][1], land[0][1])],
+    [Math.max(frame[1][0], land[1][0]), Math.max(frame[1][1], land[1][1])],
+  ];
+}
+
 /** Leaflet / EPSG:3857 world size at zoom 0. */
 export const LEAFLET_WORLD_PX = 256;
 /**
@@ -71,10 +107,12 @@ export function mercatorX(lng: number): number {
 }
 
 export function japanFitCenter(): { latitude: number; longitude: number } {
-  return {
-    latitude: (JAPAN_FIT_BOX.minLat + JAPAN_FIT_BOX.maxLat) / 2,
-    longitude: (JAPAN_FIT_BOX.minLng + JAPAN_FIT_BOX.maxLng) / 2,
-  };
+  const x = (mercatorX(JAPAN_FIT_BOX.minLng) + mercatorX(JAPAN_FIT_BOX.maxLng)) / 2;
+  const y = (mercatorY(JAPAN_FIT_BOX.minLat) + mercatorY(JAPAN_FIT_BOX.maxLat)) / 2;
+  const longitude = (x - 0.5) * 360;
+  const latitude =
+    (180 / Math.PI) * (2 * Math.atan(Math.exp((0.5 - y) * 2 * Math.PI)) - Math.PI / 2);
+  return { latitude, longitude };
 }
 
 export function japanUsableSize(
@@ -149,8 +187,8 @@ function unproject(
 }
 
 /**
- * National camera: Japan fills 80% of the hole between chips/legend, and the
- * geographic center is shifted so Hokkaido is not under the top chips.
+ * National camera: Japan is contained in the hole between chips/legend, and
+ * the geographic center is shifted so Hokkaido is not under the top chips.
  */
 export function japanFitCamera(
   viewportWidth: number,
@@ -226,6 +264,8 @@ export function japanFillZoomSource(): string {
   const fill = JAPAN_MIN_FILL;
   const geo = japanFitCenter();
   const world = MAPLIBRE_WORLD_PX;
+  const land = JAPAN_LAND_BOX;
+  const margin = JAPAN_PAN_MARGIN_DEG;
   return `function crJapanUsable(width, height) {
     return {
       width: Math.max(2, width - ${insets.left} - ${insets.right}),
@@ -293,5 +333,17 @@ export function japanFillZoomSource(): string {
     var nw = unproject(cx - width / 2, cy - height / 2);
     var se = unproject(cx + width / 2, cy + height / 2);
     return [[Math.min(nw[0], se[0]), Math.min(nw[1], se[1])], [Math.max(nw[0], se[0]), Math.max(nw[1], se[1])]];
+  }
+  function crJapanMaxBounds(width, height) {
+    var frame = crJapanFrameBounds(width, height);
+    var landS = ${land.minLat} - ${margin};
+    var landW = ${land.minLng} - ${margin};
+    var landN = ${land.maxLat} + ${margin};
+    var landE = ${land.maxLng} + ${margin};
+    var south = Math.min(frame[0][0], landS);
+    var west = Math.min(frame[0][1], landW);
+    var north = Math.max(frame[1][0], landN);
+    var east = Math.max(frame[1][1], landE);
+    return [[west, south], [east, north]];
   }`;
 }

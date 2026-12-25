@@ -63,7 +63,7 @@ function nearlyEqual(a: number, b: number, eps = 0.001): boolean {
 
 /** Keep Japan in view and cap zoom-out; no continuous pan nudging. */
 export function clampMapRegion(view: MapRegionView): MapRegionView {
-  // The Leaflet min zoom already stops zoom-out at the 80% Japan frame.
+  // The map min zoom already stops a real zoom-out at the fitted Japan frame.
   // Shrinking the reported span here made a tall phone look more zoomed-in
   // than the camera, so the heat tier used the wrong coverage.
   const latitudeDelta = view.latitudeDelta;

@@ -41,7 +41,7 @@ import {
 import type { HeatCellView, MapMarker, MapRegionView, ReportMapProps } from "./types";
 import { MAPLIBRE_HTML } from "./maplibreWebViewHtml";
 import { appendPayloadScript, payloadChunks } from "./maplibreInject";
-import { MAPLIBRE_JS } from "./maplibreJs";
+import { MAPLIBRE_CDN_URL } from "../../../../packages/map/src/maplibreStyle";
 
 type MapLibreHostProps = ReportMapProps & { onEngineFallback?: () => void };
 
@@ -85,6 +85,8 @@ export default function MapLibreReportMap({
   const lastScopeKey = useRef<string | undefined>(undefined);
   const lastReported = useRef<MapRegionView>(sanitizeMapRegion(view));
   const injectedRef = useRef(false);
+  const t0Ref = useRef(Date.now());
+  const overlayMarkedRef = useRef(false);
 
   const safeView = sanitizeMapRegion(view);
   const targetView = sanitizeMapRegion(recenterView ?? view);
@@ -96,14 +98,23 @@ export default function MapLibreReportMap({
   const heatDisplayLayer = showStreetTiles ? "pins" : heatPaintLayer;
   const [muniGen, setMuniGen] = useState(0);
   useEffect(() => {
+    t0Ref.current = Date.now();
+    overlayMarkedRef.current = false;
+    console.log("[citizen-map] webview mount", { t: 0 });
     const unsubMuni = subscribeMunicipalityBoundaries(() => setMuniGen((n) => n + 1));
     const unsubPref = subscribePrefectureBoundaries(() => setMuniGen((n) => n + 1));
-    void loadPrefectureBoundaries();
     return () => {
       unsubMuni();
       unsubPref();
     };
   }, []);
+  useEffect(() => {
+    if (!ready) return;
+    const idle = setTimeout(() => {
+      void loadPrefectureBoundaries();
+    }, 0);
+    return () => clearTimeout(idle);
+  }, [ready]);
   useEffect(() => {
     if (heatDisplayLayer !== "municipality" && !showPins) return;
     void loadMunicipalitiesForPrefectures(municipalityPrefecturesNeeded(_lodView ?? view));
@@ -168,7 +179,9 @@ export default function MapLibreReportMap({
             selected: item.marker.id === selectedMarkerId,
           }))
       : [];
-    const parts = buildHeatPolygonParts(heatCells, geometryLod);
+    const heatForOverlay =
+      heatPaintLayer === "macro" ? heatCells.filter((cell) => cell.layer === "macro") : heatCells;
+    const parts = buildHeatPolygonParts(heatForOverlay, geometryLod);
     return {
       heat: heatPartsToGeoJSON(parts, heatFillReveal),
       dots: dotsToGeoJSON(dots),
@@ -188,6 +201,7 @@ export default function MapLibreReportMap({
     showPins,
     showStreetTiles,
     heatCells,
+    heatPaintLayer,
     heatFillReveal,
     geometryLod,
     safeView,
@@ -235,6 +249,13 @@ export default function MapLibreReportMap({
   useEffect(() => {
     if (!ready) return;
     inject(`window.__CR_MAP && window.__CR_MAP.setOverlay(${JSON.stringify(overlayPayload)})`);
+    if (!overlayMarkedRef.current && overlayPayload.heat.features.length) {
+      overlayMarkedRef.current = true;
+      console.log("[citizen-map] first overlay inject", {
+        t: Date.now() - t0Ref.current,
+        heat: overlayPayload.heat.features.length,
+      });
+    }
   }, [ready, overlayPayload, inject]);
 
   useEffect(() => {
@@ -299,37 +320,73 @@ export default function MapLibreReportMap({
     return () => clearTimeout(timer);
   }, [ready, mountKey, onEngineFallback]);
 
+  const injectBundledMapLibre = useCallback(() => {
+    console.log("[citizen-map] injecting bundled MapLibre", { t: Date.now() - t0Ref.current });
+    void import("./maplibreJs").then(({ MAPLIBRE_JS }) => {
+      const chunks = payloadChunks(MAPLIBRE_JS);
+      chunks.forEach((chunk, index) => {
+        const append = appendPayloadScript("__CR_ML_SRC", chunk);
+        if (index < chunks.length - 1) {
+          inject(append);
+          return;
+        }
+        inject(`
+          ${append};
+          (function(){
+            try {
+              if (window.__CR_MARK) window.__CR_MARK("inject-eval");
+              (0,eval)(window.__CR_ML_SRC);
+              window.__CR_ML_SRC = "";
+              if (!window.maplibregl) throw new Error("maplibre eval produced no global");
+              if (typeof window.__CR_START !== "function") throw new Error("map bootstrap missing");
+              window.__CR_START();
+            } catch (e) {
+              var message = e && e.message ? e.message : String(e);
+              if (window.ReactNativeWebView) {
+                window.ReactNativeWebView.postMessage(JSON.stringify({ type: "init-failed", message: message }));
+              }
+            }
+          })()
+        `);
+      });
+    });
+  }, [inject]);
+
   const startMapLibre = useCallback(() => {
     if (injectedRef.current) return;
     injectedRef.current = true;
-    console.log("[citizen-map] injecting MapLibre into WebView", {
-      jsChars: MAPLIBRE_JS.length,
-    });
-    const chunks = payloadChunks(MAPLIBRE_JS);
-    chunks.forEach((chunk, index) => {
-      const append = appendPayloadScript("__CR_ML_SRC", chunk);
-      if (index < chunks.length - 1) {
-        inject(append);
-        return;
-      }
-      inject(`
-        ${append};
-        (function(){
-          try {
-            (0,eval)(window.__CR_ML_SRC);
-            window.__CR_ML_SRC = "";
-            if (!window.maplibregl) throw new Error("maplibre eval produced no global");
-            if (typeof window.__CR_START !== "function") throw new Error("map bootstrap missing");
-            window.__CR_START();
-          } catch (e) {
-            var message = e && e.message ? e.message : String(e);
-            if (window.ReactNativeWebView) {
-              window.ReactNativeWebView.postMessage(JSON.stringify({ type: "init-failed", message: message }));
-            }
+    console.log("[citizen-map] onLoadEnd", { t: Date.now() - t0Ref.current });
+    inject(`
+      (function(){
+        if (window.__CR_MARK) window.__CR_MARK("onLoadEnd");
+        if (window.maplibregl && typeof window.__CR_START === "function") {
+          window.__CR_START();
+          return;
+        }
+        var done = false;
+        function fail() {
+          if (done) return;
+          done = true;
+          s.onload = null;
+          s.onerror = null;
+          try { s.remove(); } catch (e) {}
+          if (window.ReactNativeWebView) {
+            window.ReactNativeWebView.postMessage(JSON.stringify({ type: "need-inject" }));
           }
-        })()
-      `);
-    });
+        }
+        var s = document.createElement("script");
+        s.src = ${JSON.stringify(MAPLIBRE_CDN_URL)};
+        s.onload = function() {
+          if (done) return;
+          done = true;
+          if (window.__CR_MARK) window.__CR_MARK("cdn");
+          if (typeof window.__CR_START === "function") window.__CR_START();
+        };
+        s.onerror = fail;
+        document.head.appendChild(s);
+        setTimeout(function() { if (!window.maplibregl) fail(); }, 4000);
+      })()
+    `);
   }, [inject]);
 
   const handleMessage = useCallback(
@@ -345,10 +402,16 @@ export default function MapLibreReportMap({
           | { type: "clearMarker" }
           | { type: "webgl-unavailable" }
           | { type: "init-failed"; message?: string }
+          | { type: "need-inject" }
+          | { type: "timing"; mark?: string; t?: number }
           | { type: "error"; message?: string; source?: string; line?: number; col?: number };
 
         if (msg.type === "error") {
           console.error("[citizen-map] webview", msg.source || "page", msg.message, msg.line, msg.col);
+        } else if (msg.type === "timing") {
+          console.log("[citizen-map] timing", msg.mark, msg.t);
+        } else if (msg.type === "need-inject") {
+          injectBundledMapLibre();
         } else if (msg.type === "webgl-unavailable") {
           console.error("[citizen-map] WebGL unavailable; falling back to Leaflet");
           onEngineFallback?.();
@@ -395,6 +458,7 @@ export default function MapLibreReportMap({
       onSelectCluster,
       onSelectMarker,
       onEngineFallback,
+      injectBundledMapLibre,
     ],
   );
 

@@ -101,7 +101,7 @@ async function loadPuppeteer() {
   return null;
 }
 
-async function runCase(browser, origin, shim) {
+async function openPage(browser, origin, shim) {
   const page = await browser.newPage();
   const logs = [];
   page.on("console", (msg) => logs.push(`${msg.type()}: ${msg.text()}`));
@@ -114,10 +114,15 @@ async function runCase(browser, origin, shim) {
   await page.setViewport({ width: 412, height: 915, deviceScaleFactor: 2.625 });
   const url = `${origin}/${shim ? "?crWorker=shim" : ""}`;
   await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
-  await page.waitForFunction(
-    () => window.__CR_READY === true || window.__CR_START_ERR || (window.maplibregl && window.__CR_STARTED === false),
-    { timeout: 15000 },
-  ).catch(() => undefined);
+  await page
+    .waitForFunction(
+      () =>
+        window.__CR_READY === true ||
+        window.__CR_START_ERR ||
+        (window.maplibregl && window.__CR_STARTED === false),
+      { timeout: 15000 },
+    )
+    .catch(() => undefined);
   const boot = await page.evaluate(() => ({
     ready: window.__CR_READY === true,
     started: window.__CR_STARTED === true,
@@ -125,7 +130,13 @@ async function runCase(browser, origin, shim) {
     hasStart: typeof window.__CR_START === "function",
     err: window.__CR_START_ERR || null,
   }));
+  return { page, logs, boot, shim };
+}
+
+async function runOme(browser, origin, shim) {
+  const { page, logs, boot } = await openPage(browser, origin, shim);
   if (!boot.ready) {
+    await page.close();
     return { error: `not ready ${JSON.stringify(boot)} logs=${logs.join(" | ")}`, shim, logs, boot };
   }
   const result = await page.evaluate(async () => {
@@ -142,14 +153,9 @@ async function runCase(browser, origin, shim) {
       null,
       false,
     );
-    const map = window.maplibregl && document.querySelector(".maplibregl-canvas");
     await new Promise((r) => setTimeout(r, 3500));
     const canvas = document.querySelector(".maplibregl-canvas");
     if (!canvas) return { error: "no canvas", zoom: api.getZoom() };
-    const zoom = api.getZoom();
-    const view = api.getView();
-    const w = canvas.width;
-    const h = canvas.height;
     const gl =
       canvas.getContext("webgl2", { preserveDrawingBuffer: true }) ||
       canvas.getContext("webgl", { preserveDrawingBuffer: true });
@@ -157,16 +163,18 @@ async function runCase(browser, origin, shim) {
     let sampled = 0;
     let roadish = 0;
     if (gl) {
+      const w = canvas.width;
+      const h = canvas.height;
       const pixels = new Uint8Array(w * h * 4);
       gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
       const step = 16;
       for (let y = 0; y < h; y += step) {
         for (let x = 0; x < w; x += step) {
           const i = (y * w + x) * 4;
-          const r = pixels[i],
-            g = pixels[i + 1],
-            b = pixels[i + 2],
-            a = pixels[i + 3];
+          const r = pixels[i];
+          const g = pixels[i + 1];
+          const b = pixels[i + 2];
+          const a = pixels[i + 3];
           if (a < 8) continue;
           sampled++;
           if (Math.abs(r - 244) < 18 && Math.abs(g - 243) < 18 && Math.abs(b - 239) < 18) cream++;
@@ -178,9 +186,9 @@ async function runCase(browser, origin, shim) {
       }
     }
     return {
-      zoom,
-      view,
-      canvas: { w, h },
+      zoom: api.getZoom(),
+      view: api.getView(),
+      sourceMaxZoom: api.sourceMaxZoom && api.sourceMaxZoom(),
       sampled,
       cream,
       roadish,
@@ -194,6 +202,128 @@ async function runCase(browser, origin, shim) {
   await page.screenshot({ path: shotPath, type: "png" });
   await page.close();
   return { ...result, shotPath, shim, logs };
+}
+
+async function runYamanashi(browser, origin) {
+  const { page, logs, boot } = await openPage(browser, origin, false);
+  if (!boot.ready) {
+    await page.close();
+    return { error: `not ready ${JSON.stringify(boot)} logs=${logs.join(" | ")}`, logs, boot };
+  }
+  const result = await page.evaluate(async () => {
+    const api = window.__CR_MAP;
+    if (!api || !api.jumpToLngLatZoom) return { error: "no jumpToLngLatZoom" };
+    api.setStreetTiles(true, true);
+    const zooms = [14, 15, 16, 17, 18];
+    const rows = [];
+    for (const z of zooms) {
+      api.jumpToLngLatZoom(138.55, 35.65, z);
+      await new Promise((r) => setTimeout(r, 1800));
+      const canvas = document.querySelector(".maplibregl-canvas");
+      const gl =
+        canvas &&
+        (canvas.getContext("webgl2", { preserveDrawingBuffer: true }) ||
+          canvas.getContext("webgl", { preserveDrawingBuffer: true }));
+      let cream = 0;
+      let sampled = 0;
+      let roadish = 0;
+      let orange = 0;
+      if (gl) {
+        const w = canvas.width;
+        const h = canvas.height;
+        const pixels = new Uint8Array(w * h * 4);
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        const step = 16;
+        for (let y = 0; y < h; y += step) {
+          for (let x = 0; x < w; x += step) {
+            const i = (y * w + x) * 4;
+            const r = pixels[i];
+            const g = pixels[i + 1];
+            const b = pixels[i + 2];
+            const a = pixels[i + 3];
+            if (a < 8) continue;
+            sampled++;
+            if (Math.abs(r - 244) < 18 && Math.abs(g - 243) < 18 && Math.abs(b - 239) < 18) cream++;
+            if (r > 230 && g > 230 && b > 230) roadish++;
+            if (r > 200 && g > 160 && b < 140) {
+              roadish++;
+              orange++;
+            }
+            if (g > r + 15 && g > b && g > 140) roadish++;
+            if (b > r + 20 && b > g && b > 140) roadish++;
+          }
+        }
+      }
+      rows.push({
+        want: z,
+        zoom: api.getZoom(),
+        sourceMaxZoom: api.sourceMaxZoom && api.sourceMaxZoom(),
+        sampled,
+        cream,
+        orange,
+        roadish,
+        creamRatio: sampled ? cream / sampled : 1,
+      });
+    }
+    return { rows };
+  });
+  const shotDir = join(repoRoot, ".tmp");
+  mkdirSync(shotDir, { recursive: true });
+  const shotPath = join(shotDir, "yamanashi-z18.png");
+  await page.screenshot({ path: shotPath, type: "png" });
+  await page.close();
+  return { ...result, shotPath, logs };
+}
+
+async function runNational(browser, origin) {
+  const { page, logs, boot } = await openPage(browser, origin, false);
+  if (!boot.ready) {
+    await page.close();
+    return { error: `not ready ${JSON.stringify(boot)} logs=${logs.join(" | ")}`, logs, boot };
+  }
+  const result = await page.evaluate(() => {
+    const api = window.__CR_MAP;
+    if (!api || !api.project) return { error: "no project" };
+    api.flyTo(
+      {
+        latitude: 34.8,
+        longitude: 134.4,
+        latitudeDelta: 23.328,
+        longitudeDelta: 24.84,
+      },
+      null,
+      false,
+    );
+    const inset = { top: 108, right: 16, bottom: 56, left: 16 };
+    const width = 412;
+    const height = 915;
+    const points = [
+      { name: "Nemuro", lat: 43.33, lng: 145.58 },
+      { name: "Shiretoko", lat: 44.07, lng: 145.19 },
+      { name: "Naha", lat: 26.21, lng: 127.68 },
+      { name: "Okinawa", lat: 26.5, lng: 127.9 },
+    ].map((p) => {
+      const xy = api.project(p.lat, p.lng);
+      const inside =
+        xy.x >= inset.left &&
+        xy.x <= width - inset.right &&
+        xy.y >= inset.top &&
+        xy.y <= height - inset.bottom;
+      return { ...p, ...xy, inside };
+    });
+    return {
+      zoom: api.getZoom(),
+      minZoom: api.getMinZoom(),
+      sourceMaxZoom: api.sourceMaxZoom && api.sourceMaxZoom(),
+      points,
+    };
+  });
+  const shotDir = join(repoRoot, ".tmp");
+  mkdirSync(shotDir, { recursive: true });
+  const shotPath = join(shotDir, "japan-national-412x915.png");
+  await page.screenshot({ path: shotPath, type: "png" });
+  await page.close();
+  return { ...result, shotPath, logs };
 }
 
 const tiles = await fetchTileJson();
@@ -237,9 +367,11 @@ const browser = await puppeteer.launch({
 });
 
 try {
-  const native = await runCase(browser, origin, false);
-  const shim = await runCase(browser, origin, true);
-  console.log(JSON.stringify({ tiles, native, shim }, null, 2));
+  const native = await runOme(browser, origin, false);
+  const shim = await runOme(browser, origin, true);
+  const yamanashi = await runYamanashi(browser, origin);
+  const national = await runNational(browser, origin);
+  console.log(JSON.stringify({ tiles, native, shim, yamanashi, national }, null, 2));
   const fail = [];
   for (const row of [native, shim]) {
     if (row.error) fail.push(row.error);
@@ -247,6 +379,25 @@ try {
     if (row.creamRatio > 0.92) {
       fail.push(`${row.shim ? "shim" : "worker"} cream void ${row.creamRatio}`);
     }
+    if (row.sourceMaxZoom != null && row.sourceMaxZoom > 14) {
+      fail.push(`${row.shim ? "shim" : "worker"} source maxzoom ${row.sourceMaxZoom}`);
+    }
+  }
+  if (yamanashi.error) fail.push(yamanashi.error);
+  for (const row of yamanashi.rows || []) {
+    if (row.orange < 8) {
+      fail.push(`yamanashi z${row.want} no overzoomed roads (orange=${row.orange})`);
+    }
+    if (row.sourceMaxZoom != null && row.sourceMaxZoom > 14) {
+      fail.push(`yamanashi z${row.want} source maxzoom ${row.sourceMaxZoom}`);
+    }
+  }
+  if (national.error) fail.push(national.error);
+  if (national.zoom != null && national.zoom > 4.0) {
+    fail.push(`national zoom ${national.zoom} still tighter than contain-fit`);
+  }
+  for (const p of national.points || []) {
+    if (!p.inside) fail.push(`${p.name} at ${p.x?.toFixed?.(1)},${p.y?.toFixed?.(1)} outside insets`);
   }
   if (fail.length) {
     console.error("FAIL", fail);

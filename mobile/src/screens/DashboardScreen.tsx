@@ -80,7 +80,6 @@ import {
 } from "../components/map/japanMapLimits";
 import {
   fitCoordinatesForMunicipality,
-  loadPrefectureBoundaries,
   mapViewForHeatCell,
   mapViewForMunicipality,
   subscribeMunicipalityBoundaries,
@@ -713,7 +712,6 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
   heatGestureHandlerRef.current = heatOverlay.onMapGestureChange;
 
   useEffect(() => {
-    void loadPrefectureBoundaries();
     const onGeo = () => {
       setMuniTick((n) => n + 1);
       if (mapPinchingRef.current) return;

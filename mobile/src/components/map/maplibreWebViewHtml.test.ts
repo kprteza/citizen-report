@@ -38,6 +38,10 @@ test("compiled WebView HTML embeds compact land, skips attribution, and stays un
   assert.match(MAPLIBRE_HTML, /localIdeographFontFamily/);
   assert.match(MAPLIBRE_HTML, /crJapanCamera/);
   assert.match(MAPLIBRE_HTML, /"url":"https:\/\/tiles\.openfreemap\.org\/planet"/);
+  assert.match(MAPLIBRE_HTML, /"maxzoom":14/);
+  assert.match(MAPLIBRE_HTML, /src\.maxzoom = 14/);
+  assert.match(MAPLIBRE_HTML, /crJapanMaxBounds/);
+  assert.match(MAPLIBRE_HTML, /minZoom: boot\.zoom/);
   assert.doesNotMatch(MAPLIBRE_HTML, /planet\/\{z\}\/\{x\}\/\{y\}\.pbf/);
   assert.match(MAPLIBRE_HTML, /style\.load/);
   assert.doesNotMatch(MAPLIBRE_HTML, /fetch\(String\(url\)\)/);
