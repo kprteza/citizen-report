@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "versionCode": 4,
-  "apkUrl": "https://citizen-report-japan.com/downloads/android/citizen-report-v1.0.0-c4.apk",
-  "releaseNotes": "MapLibre Japan map with inline SVG boot preview, colorful street icons, OpenFreeMap streets, and same-origin API."
+  "versionCode": 5,
+  "apkUrl": "https://citizen-report-japan.com/downloads/android/citizen-report-v1.0.0-c5.apk",
+  "releaseNotes": "MapLibre Japan map: clean full-Japan region view, 4-tier admin borders, pan-freeze lock, location-clustered dots, full N03 coasts, same-origin API."
 }
