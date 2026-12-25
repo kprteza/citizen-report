@@ -17,6 +17,8 @@ import {
   clusterDotRadius,
   clusterMarkers,
   leafletZoomFromView,
+  overlayDotFillColor,
+  overlayDotFillOpacity,
   PIN_DOT_FILL_OPACITY,
   pinDotRadiusForZoom,
   selectedPinDotRadius,
@@ -455,11 +457,12 @@ ${LEAFLET_CSS}
             } else {
               marker = L.circleMarker([pin.lat, pin.lng], {
                 pane: "markerPane",
+                className: "cr-cluster-dot",
                 radius: pin.radius,
                 stroke: false,
                 weight: 0,
                 fillColor: pin.color,
-                fillOpacity: pin.selected ? 0.9 : ${PIN_DOT_FILL_OPACITY}
+                fillOpacity: pin.fillOpacity
               }).addTo(overlayGroup);
             }
             marker.on("click", function(e) {
@@ -713,6 +716,7 @@ export default function ReportMap({
       selected: boolean;
       radius: number;
       issueType: string;
+      fillOpacity: number;
     }[] = [];
     if (showPins) {
       const items = clusterMarkers(markers, safeView);
@@ -730,12 +734,13 @@ export default function ReportMap({
           const selected = item.marker.id === selectedMarkerId;
           pins.push({
             id: item.marker.id,
-            color: item.marker.color,
+            color: overlayDotFillColor(showStreetTiles, item.marker.color),
             lat: item.marker.latitude,
             lng: item.marker.longitude,
             selected,
             radius: selected ? selectedPinDotRadius(pinZoom) : pinDotRadiusForZoom(pinZoom),
             issueType: item.marker.issueType,
+            fillOpacity: overlayDotFillOpacity(showStreetTiles, selected),
           });
         }
       }

@@ -1,5 +1,5 @@
 import type { MapMarker, MapRegionView } from "../components/map/types";
-import { CLUSTER_DOT_COLOR } from "../../../packages/map/src/basemap";
+import { CLUSTER_DOT_COLOR, PIN_DOT_FILL_OPACITY } from "../../../packages/map/src/basemap";
 
 export {
   CLUSTER_DOT_COLOR,
@@ -11,6 +11,19 @@ export {
   pinDotRadiusForZoom,
   selectedPinDotRadius,
 } from "../../../packages/map/src/basemap";
+
+/**
+ * Overlay dots (clusters and lone reports) at municipality zoom share one fill.
+ * Street-level category icons keep the issue color.
+ */
+export function overlayDotFillColor(streetIcons: boolean, markerColor: string): string {
+  return streetIcons ? markerColor : CLUSTER_DOT_COLOR;
+}
+
+export function overlayDotFillOpacity(streetIcons: boolean, selected: boolean): number {
+  if (streetIcons) return selected ? 0.9 : PIN_DOT_FILL_OPACITY;
+  return PIN_DOT_FILL_OPACITY;
+}
 
 /** Street-level camera (~z16) centered on a cluster or sparse municipality dot. */
 export const STREET_CLUSTER_LNG_DELTA = 0.008;
@@ -73,10 +86,7 @@ function expansionViewFor(members: MapMarker[]): MapRegionView {
  * Lightweight screen-grid marker clustering. Nearby reports converge into one
  * greyish-purple dot and split back into exact pins as the camera zooms in.
  */
-export function clusterMarkers(
-  markers: MapMarker[],
-  view: MapRegionView,
-): ClusteredMapItem[] {
+export function clusterMarkers(markers: MapMarker[], view: MapRegionView): ClusteredMapItem[] {
   if (markers.length <= 1 || view.latitudeDelta <= MIN_CLUSTER_LAT_DELTA) {
     return markers.map((marker) => ({ kind: "pin", marker }));
   }

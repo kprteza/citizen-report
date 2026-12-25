@@ -1,6 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CLUSTER_DOT_COLOR, clusterDotRadius, clusterMarkers, streetViewAround } from "./mapClustering";
+import {
+  CLUSTER_DOT_COLOR,
+  clusterDotRadius,
+  clusterMarkers,
+  overlayDotFillColor,
+  overlayDotFillOpacity,
+  PIN_DOT_FILL_OPACITY,
+  streetViewAround,
+} from "./mapClustering";
 import type { MapMarker, MapRegionView } from "../components/map/types";
 
 function marker(id: string, latitude: number, longitude: number, color = "#dc2626"): MapMarker {
@@ -31,6 +39,16 @@ test("merges nearby markers into a cluster with expansionView", () => {
     assert.equal(clusters[0].color, CLUSTER_DOT_COLOR);
     assert.ok(clusters[0].expansionView.latitudeDelta < view.latitudeDelta);
   }
+});
+
+test("lone municipality overlay dots match cluster greyish-purple, not issue color", () => {
+  assert.equal(overlayDotFillColor(false, "#dc2626"), CLUSTER_DOT_COLOR);
+  assert.equal(overlayDotFillColor(false, "#16a34a"), CLUSTER_DOT_COLOR);
+  assert.equal(overlayDotFillColor(false, "#7c3aed"), CLUSTER_DOT_COLOR);
+  assert.equal(overlayDotFillOpacity(false, false), PIN_DOT_FILL_OPACITY);
+  assert.equal(overlayDotFillOpacity(false, true), PIN_DOT_FILL_OPACITY);
+  assert.equal(overlayDotFillColor(true, "#dc2626"), "#dc2626");
+  assert.equal(overlayDotFillColor(true, "#16a34a"), "#16a34a");
 });
 
 test("cluster fill is greyish-purple, not a heatmap bucket", () => {

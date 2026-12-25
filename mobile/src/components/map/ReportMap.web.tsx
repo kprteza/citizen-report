@@ -20,15 +20,13 @@ import {
   clusterDotRadius,
   clusterMarkers,
   leafletZoomFromView,
+  overlayDotFillColor,
+  overlayDotFillOpacity,
   PIN_DOT_FILL_OPACITY,
   pinDotRadiusForZoom,
   selectedPinDotRadius,
 } from "../../domain/mapClustering";
-import {
-  clampMapRegion,
-  mapRegionsEqual,
-  sanitizeMapRegion,
-} from "./japanMapLimits";
+import { clampMapRegion, mapRegionsEqual, sanitizeMapRegion } from "./japanMapLimits";
 import {
   installLeafletPinchLock,
   japanFillZoom,
@@ -216,8 +214,7 @@ function StreetHeatFade({
   useLayoutEffect(() => {
     ensureStreetHeatPanes(map);
     const snap =
-      first.current ||
-      (instant && instantKey != null && instantKey !== lastSnapKey.current);
+      first.current || (instant && instantKey != null && instantKey !== lastSnapKey.current);
     if (instant && instantKey != null) lastSnapKey.current = instantKey;
     if (snap) {
       first.current = false;
@@ -293,11 +290,7 @@ function FocusController({ focusTarget }: { focusTarget?: MapFocusTarget | null 
         );
       } else {
         const z = zoomForDelta(focusTarget.view.longitudeDelta);
-        map.setView(
-          [focusTarget.view.latitude, focusTarget.view.longitude],
-          z,
-          { animate: false },
-        );
+        map.setView([focusTarget.view.latitude, focusTarget.view.longitude], z, { animate: false });
       }
       markMapFlightEnd();
       return;
@@ -899,52 +892,52 @@ export default function ReportMap({
               ));
             })}
           {heatPolygonParts.flatMap((entry) => {
-              const isLit = entry.cell.count > 0;
-              const stroke = heatPolygonStroke(entry.cell, view, isLit, heatPaintLayer);
-              const fill = heatCellFillColor(entry.cell, isLit, heatFillWeights.incoming);
-              const fillOpacity = heatOverlayOpacity(
-                entry.cell.count,
-                heatFillWeights.incoming * heatFillReveal,
-              );
-              return entry.rings.map((ring, ringIndex) => (
-                <Polygon
-                  key={`in-${entry.cell.id}-${entry.partId}-${ringIndex}`}
-                  pane="cr-heat"
-                  positions={ring.map((p) => [p.latitude, p.longitude] as [number, number])}
-                  pathOptions={
-                    {
-                      pane: "cr-heat",
-                      color: stroke.color,
-                      fillColor: fill,
-                      fillOpacity,
-                      opacity: fillOpacity > 0 ? 1 : 0.45,
-                      weight: stroke.width,
-                      fillRule: "nonzero",
-                      smoothFactor: pathSmoothFactor,
-                      lineJoin: "round",
-                      lineCap: "round",
-                    } as L.PathOptions
-                  }
-                  interactive={Boolean(
-                    !showStreetTiles &&
-                      onSelectCell &&
-                      heatFillWeights.incoming > 0.35 &&
-                      entry.cell.count >= 0,
-                  )}
-                  eventHandlers={
-                    !showStreetTiles && onSelectCell && heatFillWeights.incoming > 0.35
-                      ? {
-                          click: (event) => {
-                            const original = (event as { originalEvent?: Event }).originalEvent;
-                            if (original) L.DomEvent.stopPropagation(original);
-                            onSelectCell(entry.cell);
-                          },
-                        }
-                      : undefined
-                  }
-                />
-              ));
-            })}
+            const isLit = entry.cell.count > 0;
+            const stroke = heatPolygonStroke(entry.cell, view, isLit, heatPaintLayer);
+            const fill = heatCellFillColor(entry.cell, isLit, heatFillWeights.incoming);
+            const fillOpacity = heatOverlayOpacity(
+              entry.cell.count,
+              heatFillWeights.incoming * heatFillReveal,
+            );
+            return entry.rings.map((ring, ringIndex) => (
+              <Polygon
+                key={`in-${entry.cell.id}-${entry.partId}-${ringIndex}`}
+                pane="cr-heat"
+                positions={ring.map((p) => [p.latitude, p.longitude] as [number, number])}
+                pathOptions={
+                  {
+                    pane: "cr-heat",
+                    color: stroke.color,
+                    fillColor: fill,
+                    fillOpacity,
+                    opacity: fillOpacity > 0 ? 1 : 0.45,
+                    weight: stroke.width,
+                    fillRule: "nonzero",
+                    smoothFactor: pathSmoothFactor,
+                    lineJoin: "round",
+                    lineCap: "round",
+                  } as L.PathOptions
+                }
+                interactive={Boolean(
+                  !showStreetTiles &&
+                  onSelectCell &&
+                  heatFillWeights.incoming > 0.35 &&
+                  entry.cell.count >= 0,
+                )}
+                eventHandlers={
+                  !showStreetTiles && onSelectCell && heatFillWeights.incoming > 0.35
+                    ? {
+                        click: (event) => {
+                          const original = (event as { originalEvent?: Event }).originalEvent;
+                          if (original) L.DomEvent.stopPropagation(original);
+                          onSelectCell(entry.cell);
+                        },
+                      }
+                    : undefined
+                }
+              />
+            ));
+          })}
           {!showStreetTiles &&
             heatFillWeights.incoming > 0.5 &&
             labelBadges.map(({ cell, coordinate }) => (
@@ -1014,10 +1007,11 @@ export default function ReportMap({
                   center={[m.latitude, m.longitude]}
                   radius={selected ? selectedPinDotRadius(pinZoom) : pinDotRadiusForZoom(pinZoom)}
                   pathOptions={{
+                    className: "cr-cluster-dot",
                     stroke: false,
                     weight: 0,
-                    fillColor: m.color,
-                    fillOpacity: selected ? 0.9 : PIN_DOT_FILL_OPACITY,
+                    fillColor: overlayDotFillColor(false, m.color),
+                    fillOpacity: overlayDotFillOpacity(false, selected),
                   }}
                   eventHandlers={
                     onSelectMarker
