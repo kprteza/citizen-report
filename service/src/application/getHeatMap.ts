@@ -24,7 +24,7 @@ export async function incrementHeatForReport(
 ): Promise<void> {
   if (report.isCorrelated) return;
   for (const { layer, regionId } of regionsForReport(report)) {
-    const count = await repo.increment(layer, regionId, report.issueType);
+    const count = await repo.increment(layer, regionId, report.issueType, 1, report.observedAt);
     logger.heat("count incremented", {
       reportId: report.id,
       layer,

@@ -1,4 +1,4 @@
-import { test, before, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
 import {
@@ -11,9 +11,6 @@ const RUN = process.env.RUN_DB_TESTS === "1";
 const CONNECTION =
   process.env.DATABASE_URL ??
   "postgres://citizen:citizen@127.0.0.1:5432/citizen_report";
-
-let pool: pg.Pool;
-let repo: PostgresReportRepository;
 
 function report(overrides: Partial<Report> = {}): Report {
   return {
@@ -32,56 +29,69 @@ function report(overrides: Partial<Report> = {}): Report {
   };
 }
 
-before(async () => {
-  if (!RUN) return;
-  pool = new pg.Pool({ connectionString: CONNECTION });
-  await ensureSchema(pool);
-  await pool.query("TRUNCATE TABLE reports");
-  repo = new PostgresReportRepository(pool);
+test("saves and reads back a report", async (t) => {
+  if (!RUN) {
+    t.skip("set RUN_DB_TESTS=1 to check Postgres reports");
+    return;
+  }
+  const pool = new pg.Pool({ connectionString: CONNECTION });
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await ensureSchema(client);
+    const repo = new PostgresReportRepository(client);
+    const r = report({ note: "near the crossing", photoKey: "img-1" });
+    await repo.save(r);
+    const fetched = await repo.getById(r.id);
+    assert.ok(fetched);
+    assert.equal(fetched!.id, r.id);
+    assert.equal(fetched!.note, "near the crossing");
+    assert.equal(fetched!.photoKey, "img-1");
+    assert.equal(fetched!.createdAt, "2026-08-29T12:00:00.000Z");
+  } finally {
+    await client.query("ROLLBACK");
+    client.release();
+    await pool.end();
+  }
 });
 
-after(async () => {
-  if (pool) await pool.end();
-});
-
-test("saves and reads back a report", { skip: !RUN }, async () => {
-  const r = report({ note: "near the crossing", photoKey: "img-1" });
-  await repo.save(r);
-  const fetched = await repo.getById(r.id);
-  assert.ok(fetched);
-  assert.equal(fetched!.id, r.id);
-  assert.equal(fetched!.note, "near the crossing");
-  assert.equal(fetched!.photoKey, "img-1");
-  assert.equal(fetched!.createdAt, "2026-08-29T12:00:00.000Z");
-});
-
-test(
-  "findCandidates filters by type, time window and bounding box",
-  { skip: !RUN },
-  async () => {
+test("findCandidates filters by type, time window and bounding box", async (t) => {
+  if (!RUN) {
+    t.skip("set RUN_DB_TESTS=1 to check Postgres reports");
+    return;
+  }
+  const pool = new pg.Pool({ connectionString: CONNECTION });
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await ensureSchema(client);
+    const repo = new PostgresReportRepository(client);
     const center = { latitude: 35.6812, longitude: 139.7671 };
     const near = report({
-      id: "near",
+      id: `it-near-${Math.random().toString(36).slice(2)}`,
       latitude: 35.7262, // ~5km north
       longitude: 139.7671,
       createdAt: "2026-08-29T11:30:00.000Z",
     });
     const far = report({
-      id: "far",
+      id: `it-far-${Math.random().toString(36).slice(2)}`,
       latitude: 35.0, // ~75km south
       longitude: 139.7671,
       createdAt: "2026-08-29T11:30:00.000Z",
     });
     const old = report({
-      id: "old",
+      id: `it-old-${Math.random().toString(36).slice(2)}`,
       createdAt: "2026-08-20T00:00:00.000Z",
     });
     const otherType = report({
-      id: "other",
+      id: `it-other-${Math.random().toString(36).slice(2)}`,
       issueType: "accident",
       createdAt: "2026-08-29T11:30:00.000Z",
     });
-    await Promise.all([repo.save(near), repo.save(far), repo.save(old), repo.save(otherType)]);
+    await repo.save(near);
+    await repo.save(far);
+    await repo.save(old);
+    await repo.save(otherType);
 
     const found = await repo.findCandidates({
       issueType: "biker_gang",
@@ -90,9 +100,13 @@ test(
       since: new Date("2026-08-29T09:00:00.000Z"),
     });
     const ids = found.map((r) => r.id);
-    assert.ok(ids.includes("near"), "near report should match");
-    assert.ok(!ids.includes("far"), "far report is outside the bounding box");
-    assert.ok(!ids.includes("old"), "old report is outside the time window");
-    assert.ok(!ids.includes("other"), "other issue type must be excluded");
-  },
-);
+    assert.ok(ids.includes(near.id), "near report should match");
+    assert.ok(!ids.includes(far.id), "far report is outside the bounding box");
+    assert.ok(!ids.includes(old.id), "old report is outside the time window");
+    assert.ok(!ids.includes(otherType.id), "other issue type must be excluded");
+  } finally {
+    await client.query("ROLLBACK");
+    client.release();
+    await pool.end();
+  }
+});

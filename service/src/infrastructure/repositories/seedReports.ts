@@ -98,7 +98,8 @@ export async function seedReports(
 ): Promise<number> {
   if (options.force) {
     await pool.query("TRUNCATE TABLE reports");
-    await pool.query("TRUNCATE TABLE report_heat_counts");
+    await pool.query("TRUNCATE TABLE report_area_rollups");
+    await pool.query("TRUNCATE TABLE report_area_daily_rollups");
   } else if ((await countReports(pool)) > 0) {
     return 0;
   }

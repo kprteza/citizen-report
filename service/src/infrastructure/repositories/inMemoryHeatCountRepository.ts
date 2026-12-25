@@ -6,22 +6,34 @@ import type {
   HeatLayer,
 } from "../../application/heatCounts.js";
 
+interface HeatEvent {
+  layer: HeatLayer;
+  regionId: string;
+  issueType: IssueType;
+  observedAtMs: number;
+  delta: number;
+}
+
 function key(layer: HeatLayer, regionId: string, issueType: IssueType): string {
   return `${layer}:${regionId}:${issueType}`;
 }
 
 export class InMemoryHeatCountRepository implements HeatCountRepository {
-  private readonly counts = new Map<string, number>();
+  private readonly events: HeatEvent[] = [];
+  private readonly totals = new Map<string, number>();
 
   async increment(
     layer: HeatLayer,
     regionId: string,
     issueType: IssueType,
     delta = 1,
+    observedAt?: Date | string,
   ): Promise<number> {
+    const observedAtMs = observedAt ? new Date(observedAt).getTime() : Date.now();
+    this.events.push({ layer, regionId, issueType, observedAtMs, delta });
     const k = key(layer, regionId, issueType);
-    const count = (this.counts.get(k) ?? 0) + delta;
-    this.counts.set(k, count);
+    const count = Math.max(0, (this.totals.get(k) ?? 0) + delta);
+    this.totals.set(k, count);
     return count;
   }
 
@@ -30,25 +42,26 @@ export class InMemoryHeatCountRepository implements HeatCountRepository {
     regionId: string,
     issueType: IssueType,
     delta = 1,
+    observedAt?: Date | string,
   ): Promise<number> {
-    const k = key(layer, regionId, issueType);
-    const count = Math.max(0, (this.counts.get(k) ?? 0) - delta);
-    this.counts.set(k, count);
-    return count;
+    return this.increment(layer, regionId, issueType, -Math.abs(delta), observedAt);
   }
 
   async list(query: HeatCountQuery): Promise<HeatCountCell[]> {
     const byRegion = new Map<string, number>();
-    for (const [k, count] of this.counts) {
-      const [layer, regionId, issueType] = k.split(":");
-      if (layer !== query.layer) continue;
-      if (query.issueType && issueType !== query.issueType) continue;
-      byRegion.set(regionId, (byRegion.get(regionId) ?? 0) + count);
+    const sinceMs = query.since?.getTime();
+    for (const event of this.events) {
+      if (event.layer !== query.layer) continue;
+      if (query.issueType && event.issueType !== query.issueType) continue;
+      if (sinceMs !== undefined && event.observedAtMs < sinceMs) continue;
+      byRegion.set(event.regionId, (byRegion.get(event.regionId) ?? 0) + event.delta);
     }
-    return [...byRegion.entries()].map(([regionId, c]) => ({ regionId, count: c }));
+    return [...byRegion.entries()]
+      .filter(([, count]) => count > 0)
+      .map(([regionId, count]) => ({ regionId, count }));
   }
 
   async rebuildFromReports(): Promise<number> {
-    return this.counts.size;
+    return this.totals.size;
   }
 }

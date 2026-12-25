@@ -35,6 +35,11 @@ export interface ListReportsQuery {
 
 /** Persistence port. RDS/Postgres today; DynamoDB or others can be swapped in. */
 export interface ReportRepository {
+  /**
+   * When true, `save` / `markCorrelated` already bump area rollups in the same
+   * database transaction. Submit must not increment heat a second time.
+   */
+  readonly maintainsHeatRollups?: boolean;
   save(report: Report): Promise<void>;
   findCandidates(query: CandidateQuery): Promise<Report[]>;
   getById(id: string): Promise<Report | null>;

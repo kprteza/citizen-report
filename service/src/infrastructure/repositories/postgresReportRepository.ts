@@ -9,6 +9,11 @@ import type {
 } from "../../application/ports.js";
 import { boundingBox } from "../../domain/geoBounds.js";
 import type { Report } from "../../domain/report.js";
+import { bumpAreaRollupsForReport } from "./areaRollups.js";
+
+function isPool(db: Pool | PoolClient): db is Pool {
+  return "totalCount" in db;
+}
 
 interface ReportRow {
   id: string;
@@ -58,36 +63,64 @@ function rowToReport(row: ReportRow): Report {
  * the pure domain layer, so swapping to DynamoDB requires no use-case changes.
  */
 export class PostgresReportRepository implements ReportRepository {
-  constructor(private readonly pool: Pool) {}
+  readonly maintainsHeatRollups = true;
+
+  constructor(private readonly db: Pool | PoolClient) {}
+
+  private async inTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+    if (!isPool(this.db)) {
+      return fn(this.db);
+    }
+    const client = await this.db.connect();
+    try {
+      await client.query("BEGIN");
+      const result = await fn(client);
+      await client.query("COMMIT");
+      return result;
+    } catch (err) {
+      try {
+        await client.query("ROLLBACK");
+      } catch {
+        // The original error is more useful than a rollback failure.
+      }
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
 
   async save(report: Report): Promise<void> {
-    await this.pool.query(
-      `INSERT INTO reports
-         (id, device_id, issue_type, latitude, longitude, note, photo_key, observed_at, created_at, country, is_correlated,
-          macro_region_code, prefecture_code, municipality_lg_code)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-       ON CONFLICT (id) DO NOTHING`,
-      [
-        report.id,
-        report.deviceId,
-        report.issueType,
-        report.latitude,
-        report.longitude,
-        report.note,
-        report.photoKey,
-        report.observedAt,
-        report.createdAt,
-        report.country,
-        report.isCorrelated,
-        report.macroRegionCode ?? null,
-        report.prefectureCode ?? null,
-        report.municipalityLgCode ?? null,
-      ],
-    );
+    await this.inTransaction(async (client) => {
+      const { rowCount } = await client.query(
+        `INSERT INTO reports
+           (id, device_id, issue_type, latitude, longitude, note, photo_key, observed_at, created_at, country, is_correlated,
+            macro_region_code, prefecture_code, municipality_lg_code)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+         ON CONFLICT (id) DO NOTHING`,
+        [
+          report.id,
+          report.deviceId,
+          report.issueType,
+          report.latitude,
+          report.longitude,
+          report.note,
+          report.photoKey,
+          report.observedAt,
+          report.createdAt,
+          report.country,
+          report.isCorrelated,
+          report.macroRegionCode ?? null,
+          report.prefectureCode ?? null,
+          report.municipalityLgCode ?? null,
+        ],
+      );
+      if ((rowCount ?? 0) === 0 || report.isCorrelated) return;
+      await bumpAreaRollupsForReport(client, report, 1);
+    });
   }
 
   async getById(id: string): Promise<Report | null> {
-    const { rows } = await this.pool.query<ReportRow>(
+    const { rows } = await this.db.query<ReportRow>(
       "SELECT * FROM reports WHERE id = $1",
       [id],
     );
@@ -96,7 +129,7 @@ export class PostgresReportRepository implements ReportRepository {
 
   async findCandidates(query: CandidateQuery): Promise<Report[]> {
     const box = boundingBox(query.center, query.radiusKm);
-    const { rows } = await this.pool.query<ReportRow>(
+    const { rows } = await this.db.query<ReportRow>(
       `SELECT * FROM reports
         WHERE issue_type = $1
           AND created_at >= $2
@@ -116,10 +149,17 @@ export class PostgresReportRepository implements ReportRepository {
   }
 
   async markCorrelated(id: string): Promise<void> {
-    await this.pool.query(
-      "UPDATE reports SET is_correlated = TRUE WHERE id = $1",
-      [id],
-    );
+    await this.inTransaction(async (client) => {
+      const { rows } = await client.query<ReportRow>(
+        `UPDATE reports SET is_correlated = TRUE
+          WHERE id = $1 AND is_correlated = FALSE
+          RETURNING *`,
+        [id],
+      );
+      const row = rows[0];
+      if (!row) return;
+      await bumpAreaRollupsForReport(client, rowToReport(row), -1);
+    });
   }
 
   async recordSocialPost(
@@ -127,13 +167,13 @@ export class PostgresReportRepository implements ReportRepository {
     post: { postId: string; postUrl: string; followUp?: boolean },
   ): Promise<void> {
     if (post.followUp) {
-      await this.pool.query(
+      await this.db.query(
         `UPDATE reports SET social_follow_up_posted = TRUE, social_post_url = COALESCE(social_post_url, $2) WHERE id = $1`,
         [id, post.postUrl],
       );
       return;
     }
-    await this.pool.query(
+    await this.db.query(
       `UPDATE reports SET social_post_id = $2, social_post_url = $3 WHERE id = $1`,
       [id, post.postId, post.postUrl],
     );
@@ -141,7 +181,7 @@ export class PostgresReportRepository implements ReportRepository {
 
   async findSocialThreadOrigin(query: CandidateQuery): Promise<Report | null> {
     const box = boundingBox(query.center, query.radiusKm);
-    const { rows } = await this.pool.query<ReportRow>(
+    const { rows } = await this.db.query<ReportRow>(
       `SELECT * FROM reports
         WHERE issue_type = $1
           AND created_at >= $2
@@ -187,7 +227,7 @@ export class PostgresReportRepository implements ReportRepository {
     params.push(query.limit ?? 5000);
     const limitIdx = params.length;
     const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
-    const { rows } = await this.pool.query<ReportRow>(
+    const { rows } = await this.db.query<ReportRow>(
       `SELECT * FROM reports ${where} ORDER BY created_at DESC LIMIT $${limitIdx}`,
       params,
     );
@@ -195,13 +235,16 @@ export class PostgresReportRepository implements ReportRepository {
   }
 }
 
-/** Applies db/schema.sql. Safe to run repeatedly. */
+/** Applies db/schema.sql and the area-rollup migration. Safe to run repeatedly. */
 export async function ensureSchema(client: Pool | PoolClient): Promise<void> {
-  const { ensureHeatSchema } = await import("./postgresHeatCountRepository.js");
-  await ensureHeatSchema(client as Pool);
+  const { applyAreaRollupMigration, ensureHeatSchema } = await import(
+    "./postgresHeatCountRepository.js"
+  );
 
   const here = dirname(fileURLToPath(import.meta.url));
   const schemaPath = join(here, "../../../db/schema.sql");
   const sql = readFileSync(schemaPath, "utf8");
   await client.query(sql);
+  await ensureHeatSchema(client);
+  await applyAreaRollupMigration(client);
 }
