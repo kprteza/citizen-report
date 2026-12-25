@@ -1,5 +1,6 @@
 import { heatOverlayOpacity } from "./heatFillStyle";
-import { japanLandFillRings, macroFillRings } from "./regions/boundaries/prefectureDisplay";
+import { decodeJapanLandCompact, encodeJapanLandCompact } from "./japanLandCompact";
+import { macroFillRings } from "./regions/boundaries/prefectureDisplay";
 import { getMunicipalityBoundary, getPrefectureBoundary } from "./regions/boundaries";
 import type { HeatCell } from "./mapDensity";
 import type { MapCoordinate } from "./regions/boundaries/types";
@@ -41,11 +42,17 @@ function ringsToMultiPolygon(rings: MapCoordinate[][]): {
 }
 
 export function japanLandGeoJSON(): GeoJsonFC {
-  const geom = ringsToMultiPolygon(japanLandFillRings());
-  if (!geom) return EMPTY_FC;
+  const rings = decodeJapanLandCompact(encodeJapanLandCompact()).filter((ring) => ring.length >= 4);
+  if (!rings.length) return EMPTY_FC;
   return {
     type: "FeatureCollection",
-    features: [{ type: "Feature", properties: {}, geometry: geom }],
+    features: [
+      {
+        type: "Feature",
+        properties: {},
+        geometry: { type: "MultiPolygon", coordinates: rings.map((ring) => [ring]) },
+      },
+    ],
   };
 }
 

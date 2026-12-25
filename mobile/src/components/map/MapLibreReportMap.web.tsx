@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import maplibregl, { type GeoJSONSource, type Map as MapLibreMap, type MapMouseEvent } from "maplibre-gl";
-import { JAPAN_NATIONAL } from "../../regions/catalog";
+import { isNationalView } from "../../../../packages/map/src/lock";
 import { buildHeatPolygonParts } from "./heatMapPolygons";
 import { clusterDotRadius, clusterMarkers, leafletZoomFromView, pinDotRadiusForZoom } from "../../domain/mapClustering";
 import { clampMapRegion, sanitizeMapRegion } from "./japanMapLimits";
@@ -28,6 +28,7 @@ import {
   japanLandGeoJSON,
   japanLngLatMaxBounds,
   labelsToGeoJSON,
+  municipalityDotsFromHeat,
   loadMunicipalitiesForPrefectures,
   loadPrefectureBoundaries,
   minZoomForSize,
@@ -178,10 +179,7 @@ function prefetchStreetTiles(map: MapLibreMap) {
 }
 
 function isNationalFocus(view: MapRegionView): boolean {
-  return (
-    Math.abs(view.longitudeDelta - JAPAN_NATIONAL.longitudeDelta) < 0.01 &&
-    Math.abs(view.latitude - JAPAN_NATIONAL.latitude) < 0.05
-  );
+  return isNationalView(view);
 }
 
 function bindDebug(map: MapLibreMap) {
@@ -244,8 +242,8 @@ export default function MapLibreReportMap({
   const displayView = useMemo(() => sanitizeMapRegion(clampMapRegion(view)), [view]);
   const pinZoom = leafletZoomFromView(displayView.longitudeDelta);
   const clusteredItems = useMemo(
-    () => (showPins ? clusterMarkers(markers, displayView) : []),
-    [showPins, markers, displayView],
+    () => (showPins ? clusterMarkers(markers, displayView, { cluster: !showStreetTiles }) : []),
+    [showPins, markers, displayView, showStreetTiles],
   );
   const heatPaintLayer = useMemo(
     () => heatTier ?? resolveHeatDisplayLayer(false, heatCells),
@@ -277,6 +275,8 @@ export default function MapLibreReportMap({
 
   const dotsFc = useMemo(() => {
     if (!showPins || showStreetTiles) return dotsToGeoJSON([]);
+    const heatDots = municipalityDotsFromHeat(heatCells, pinZoom);
+    if (heatDots.length) return dotsToGeoJSON(heatDots);
     const dots = clusteredItems.map((item) => {
       if (item.kind === "cluster") {
         return {
@@ -302,7 +302,7 @@ export default function MapLibreReportMap({
       };
     });
     return dotsToGeoJSON(dots);
-  }, [clusteredItems, pinZoom, showPins, showStreetTiles]);
+  }, [clusteredItems, pinZoom, showPins, showStreetTiles, heatCells]);
 
   const iconsFc = useMemo(() => {
     if (!showStreetTiles) return iconsToGeoJSON([]);
@@ -368,6 +368,7 @@ export default function MapLibreReportMap({
         touchPitch: false,
         fadeDuration: 0,
         maxTileCacheSize: 250,
+        localIdeographFontFamily: "sans-serif",
         canvasContextAttributes: {
           antialias: true,
           failIfMajorPerformanceCaveat: false,
@@ -382,10 +383,6 @@ export default function MapLibreReportMap({
     }
     map.touchZoomRotate.disableRotation();
     map.keyboard.disableRotation();
-    map.addControl(
-      new maplibregl.AttributionControl({ compact: true }),
-      "bottom-right",
-    );
     mapRef.current = map;
     bindDebug(map);
 
@@ -446,11 +443,20 @@ export default function MapLibreReportMap({
       if (streetRef.current) prefetchStreetTiles(map);
     });
 
+    let lastMinZoom = minZoomForSize(width, height);
     const onResize = () => {
       const size = map.getContainer();
-      const minZoom = minZoomForSize(Math.max(2, size.clientWidth), Math.max(2, size.clientHeight));
-      map.setMinZoom(minZoom);
-      if (map.getZoom() < minZoom) map.setZoom(minZoom);
+      const w = Math.max(2, size.clientWidth);
+      const h = Math.max(2, size.clientHeight);
+      const cam = nationalCamera(w, h);
+      const atOldMin = map.getZoom() <= lastMinZoom + 0.08;
+      map.setMinZoom(cam.zoom);
+      if (atOldMin && Math.abs(cam.zoom - lastMinZoom) > 0.02) {
+        map.jumpTo({ center: cam.center, zoom: cam.zoom });
+      } else if (map.getZoom() < cam.zoom) {
+        map.setZoom(cam.zoom);
+      }
+      lastMinZoom = cam.zoom;
     };
     map.on("resize", onResize);
 

@@ -595,7 +595,7 @@ ${LEAFLET_CSS}
 
     flyTo: function(view, fitCoords, animate) {
       beginFlight();
-      var national = !fitCoords && view && view.longitudeDelta > 15 && Math.abs(view.latitude - 37.85) < 0.05;
+      var national = !fitCoords && view && view.longitudeDelta > 15;
       if (national) {
         streetWanted = false;
         if (streetFadeTimer) {
@@ -743,7 +743,7 @@ export default function LeafletReportMap({
       fillOpacity: number;
     }[] = [];
     if (showPins) {
-      const items = clusterMarkers(markers, safeView);
+      const items = clusterMarkers(markers, safeView, { cluster: !showStreetTiles });
       for (const item of items) {
         if (item.kind === "cluster") {
           clusters.push({

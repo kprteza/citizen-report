@@ -9,8 +9,11 @@ import {
   MAP_SEA_COLOR,
   MAPLIBRE_LAYER_IDS,
   minZoomForSize,
-  OPENFREEMAP_TILEJSON_URL,
+  OPENFREEMAP_TILES_URL,
+  STREET_LAND_COLOR,
   STREET_LAYER_IDS,
+  STREET_PARK_COLOR,
+  STREET_WATER_COLOR,
   streetHeatPaintOps,
   viewFromBounds,
 } from "./maplibreStyle";
@@ -19,10 +22,15 @@ import { JAPAN_MIN_FILL, japanFillZoom } from "./lock";
 
 test("OpenFreeMap is the vector tile source, not ESRI rasters", () => {
   const style = buildCitizenMapStyle();
-  const sources = style.sources as Record<string, { type?: string; url?: string }>;
+  const sources = style.sources as Record<
+    string,
+    { type?: string; url?: string; tiles?: string[]; minzoom?: number; attribution?: string }
+  >;
   assert.equal(sources.openmaptiles?.type, "vector");
-  assert.equal(sources.openmaptiles?.url, OPENFREEMAP_TILEJSON_URL);
-  assert.match(OPENFREEMAP_TILEJSON_URL, /tiles\.openfreemap\.org\/planet/);
+  assert.deepEqual(sources.openmaptiles?.tiles, [OPENFREEMAP_TILES_URL]);
+  assert.equal(sources.openmaptiles?.minzoom, 11);
+  assert.equal(sources.openmaptiles?.attribution, "");
+  assert.match(OPENFREEMAP_TILES_URL, /tiles\.openfreemap\.org\/planet/);
   const json = JSON.stringify(style);
   assert.doesNotMatch(json, /arcgisonline|World_Dark_Gray|World_Street_Map|cartocdn/i);
 });
@@ -81,15 +89,33 @@ test("min zoom still fills 80% of the phone with Japan", () => {
   assert.ok(south < 24.1 && north > 45);
 });
 
-test("street heat paint zeros heat fill and raises roads", () => {
+test("street heat paint zeros heat fill and raises the light street sheet", () => {
   const on = streetHeatPaintOps(true);
   const off = streetHeatPaintOps(false);
   const heatOn = on.find((op) => op.layer === MAPLIBRE_LAYER_IDS.heatFill);
   const heatOff = off.find((op) => op.layer === MAPLIBRE_LAYER_IDS.heatFill);
   const roadOn = on.find((op) => op.layer === MAPLIBRE_LAYER_IDS.roadMinor);
   const roadOff = off.find((op) => op.layer === MAPLIBRE_LAYER_IDS.roadMinor);
+  const landOn = on.find(
+    (op) => op.layer === MAPLIBRE_LAYER_IDS.japanLand && op.property === "fill-color",
+  );
   assert.equal(heatOn?.value, 0);
   assert.ok(Array.isArray(heatOff?.value));
   assert.equal(roadOn?.value, 1);
   assert.equal(roadOff?.value, 0);
+  assert.equal(landOn?.value, STREET_LAND_COLOR);
+  assert.equal(STREET_LAND_COLOR, "#f4f3ef");
+  assert.equal(STREET_PARK_COLOR, "#d9ead3");
+  assert.equal(STREET_WATER_COLOR, "#b8d8f8");
+});
+
+test("street icons overlap so All-time extras cannot hide neighbors", () => {
+  const style = buildCitizenMapStyle();
+  const layers = style.layers as Array<{
+    id: string;
+    layout?: Record<string, unknown>;
+  }>;
+  const icons = layers.find((l) => l.id === MAPLIBRE_LAYER_IDS.icons);
+  assert.equal(icons?.layout?.["icon-allow-overlap"], true);
+  assert.equal(icons?.layout?.["icon-ignore-placement"], true);
 });

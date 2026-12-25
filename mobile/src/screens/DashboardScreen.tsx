@@ -59,6 +59,7 @@ import {
   mergePinReports,
   bboxOfView,
   paddedBboxOfView,
+  PIN_FETCH_LIMIT,
   PIN_FETCH_PAD,
   type Bbox,
 } from "../domain/mapViewportCache";
@@ -461,7 +462,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
                 JAPAN_GEO_BOUNDS.maxLat,
               ]
             : bboxOfView(scopeView.view),
-        limit: 2000,
+        limit: PIN_FETCH_LIMIT,
         observedSince,
       });
       if (seq !== loadSeq.current) return;
@@ -660,7 +661,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
               {
                 issueType: layer === "all" ? undefined : layer,
                 bbox: fetchBbox,
-                limit: 500,
+                limit: PIN_FETCH_LIMIT,
                 observedSince,
               },
               fetch,

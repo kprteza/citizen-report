@@ -53,7 +53,7 @@ export function issueIconSvg(
   const fill = color || "#64748b";
   const opacity = selected ? 0.94 : 0.8;
   const glyph = issueIconGlyph(type);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.6" fill="${fill}" fill-opacity="${opacity}"/><g fill="#fff">${glyph}</g></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.6" fill="${fill}" fill-opacity="${opacity}" stroke="#1a1a1a" stroke-width="1.15"/><g fill="#fff">${glyph}</g></svg>`;
 }
 
 export function issueIconHtml(

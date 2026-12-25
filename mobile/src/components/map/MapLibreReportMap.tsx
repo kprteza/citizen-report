@@ -34,16 +34,14 @@ import {
   heatPartsToGeoJSON,
   iconsToGeoJSON,
   issueIconImageId,
-  japanLandGeoJSON,
   labelsToGeoJSON,
+  municipalityDotsFromHeat,
   municipalityPrefecturesNeeded,
 } from "../../../../packages/map/src/index";
 import type { HeatCellView, MapMarker, MapRegionView, ReportMapProps } from "./types";
 import { MAPLIBRE_HTML } from "./maplibreWebViewHtml";
 import { appendPayloadScript, payloadChunks } from "./maplibreInject";
 import { MAPLIBRE_JS } from "./maplibreJs";
-
-const JAPAN_LAND_JSON = JSON.stringify(japanLandGeoJSON());
 
 type MapLibreHostProps = ReportMapProps & { onEngineFallback?: () => void };
 
@@ -126,32 +124,38 @@ export default function MapLibreReportMap({
 
   const overlayPayload = useMemo(() => {
     const pinZoom = leafletZoomFromView(safeView.longitudeDelta);
-    const items = showPins ? clusterMarkers(markers, safeView) : [];
+    const heatDots =
+      showPins && !showStreetTiles ? municipalityDotsFromHeat(heatCells, pinZoom) : [];
+    const items = showPins
+      ? clusterMarkers(markers, safeView, { cluster: !showStreetTiles && heatDots.length === 0 })
+      : [];
     const dots =
       showPins && !showStreetTiles
-        ? items.map((item) =>
-            item.kind === "cluster"
-              ? {
-                  id: item.id,
-                  latitude: item.latitude,
-                  longitude: item.longitude,
-                  radius: clusterDotRadius(item.count, pinZoom),
-                  kind: "cluster" as const,
-                  expansionLatitude: item.expansionView.latitude,
-                  expansionLongitude: item.expansionView.longitude,
-                  expansionLatitudeDelta: item.expansionView.latitudeDelta,
-                  expansionLongitudeDelta: item.expansionView.longitudeDelta,
-                }
-              : {
-                  id: item.marker.id,
-                  latitude: item.marker.latitude,
-                  longitude: item.marker.longitude,
-                  radius: pinDotRadiusForZoom(pinZoom),
-                  kind: "pin" as const,
-                  expansionLatitude: item.marker.latitude,
-                  expansionLongitude: item.marker.longitude,
-                },
-          )
+        ? heatDots.length
+          ? heatDots
+          : items.map((item) =>
+              item.kind === "cluster"
+                ? {
+                    id: item.id,
+                    latitude: item.latitude,
+                    longitude: item.longitude,
+                    radius: clusterDotRadius(item.count, pinZoom),
+                    kind: "cluster" as const,
+                    expansionLatitude: item.expansionView.latitude,
+                    expansionLongitude: item.expansionView.longitude,
+                    expansionLatitudeDelta: item.expansionView.latitudeDelta,
+                    expansionLongitudeDelta: item.expansionView.longitudeDelta,
+                  }
+                : {
+                    id: item.marker.id,
+                    latitude: item.marker.latitude,
+                    longitude: item.marker.longitude,
+                    radius: pinDotRadiusForZoom(pinZoom),
+                    kind: "pin" as const,
+                    expansionLatitude: item.marker.latitude,
+                    expansionLongitude: item.marker.longitude,
+                  },
+            )
         : [];
     const icons = showStreetTiles
       ? items
@@ -300,21 +304,15 @@ export default function MapLibreReportMap({
     injectedRef.current = true;
     console.log("[citizen-map] injecting MapLibre into WebView", {
       jsChars: MAPLIBRE_JS.length,
-      landChars: JAPAN_LAND_JSON.length,
     });
     for (const chunk of payloadChunks(MAPLIBRE_JS)) {
       inject(appendPayloadScript("__CR_ML_SRC", chunk));
-    }
-    for (const chunk of payloadChunks(JAPAN_LAND_JSON)) {
-      inject(appendPayloadScript("__CR_LAND_SRC", chunk));
     }
     inject(`
       (function(){
         try {
           (0,eval)(window.__CR_ML_SRC);
           window.__CR_ML_SRC = "";
-          window.__CR_LAND = JSON.parse(window.__CR_LAND_SRC || '{"type":"FeatureCollection","features":[]}');
-          window.__CR_LAND_SRC = "";
           if (!window.maplibregl) throw new Error("maplibre eval produced no global");
           if (typeof window.__CR_START !== "function") throw new Error("map bootstrap missing");
           window.__CR_START();

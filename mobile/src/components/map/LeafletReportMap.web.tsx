@@ -776,13 +776,12 @@ export default function LeafletReportMap({
   const displayView = useMemo(() => sanitizeMapRegion(clampMapRegion(view)), [view]);
   const zoom = zoomForDelta(displayView.longitudeDelta);
   const pinZoom = leafletZoomFromView(displayView.longitudeDelta);
+  const showStreetTiles = showStreetTilesProp ?? false;
 
   const clusteredItems = useMemo(
-    () => (showPins ? clusterMarkers(markers, displayView) : []),
-    [showPins, markers, displayView],
+    () => (showPins ? clusterMarkers(markers, displayView, { cluster: !showStreetTiles }) : []),
+    [showPins, markers, displayView, showStreetTiles],
   );
-
-  const showStreetTiles = showStreetTilesProp ?? false;
   const instantStreetSwap = Boolean(focusTarget?.instant);
   const [mountStreet, setMountStreet] = useState(showStreetTiles);
   const heatPaintLayer = useMemo(

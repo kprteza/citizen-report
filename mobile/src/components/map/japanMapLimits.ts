@@ -17,8 +17,8 @@ const LAND_LNG_SPAN = JAPAN_GEO_BOUNDS.maxLng - JAPAN_GEO_BOUNDS.minLng;
 export const JAPAN_VIEW_PADDING = 1.06;
 
 export const JAPAN_NATIONAL_CENTER = {
-  latitude: (JAPAN_GEO_BOUNDS.minLat + JAPAN_GEO_BOUNDS.maxLat) / 2,
-  longitude: (JAPAN_GEO_BOUNDS.minLng + JAPAN_GEO_BOUNDS.maxLng) / 2,
+  latitude: (24.0 + 45.65) / 2,
+  longitude: (122.93 + 145.82) / 2,
 };
 
 /** Furthest the user can zoom out — Japan landmass plus 10% border on every side. */
@@ -28,14 +28,13 @@ export const JAPAN_MAX_ZOOM_OUT = {
 };
 
 /**
- * Opening frame: Hokkaido through Kyushu, with a little padding.
- * Okinawa sits in a corner inset so the main islands can fill the phone.
+ * Opening frame: Hokkaido through Okinawa, with a little padding.
  */
 export const JAPAN_MAIN_ISLANDS = {
-  minLat: 30.05,
+  minLat: 24.0,
   maxLat: 45.65,
-  minLng: 129.15,
-  maxLng: 145.95,
+  minLng: 122.93,
+  maxLng: 145.82,
 } as const;
 
 const MAIN_LAT_SPAN = JAPAN_MAIN_ISLANDS.maxLat - JAPAN_MAIN_ISLANDS.minLat;

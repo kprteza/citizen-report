@@ -13,6 +13,8 @@ export function bboxOfView(view: MapRegionView): Bbox {
 
 /** 2× width × 2× height = 4× viewport area, centered on the current view. */
 export const PIN_FETCH_PAD = 2;
+/** Match the HTTP max so All-time never truncates a viewport that 30 days fits in. */
+export const PIN_FETCH_LIMIT = 5000;
 /** Prefetch the next 4× box when the view reaches this fraction of the cached edge. */
 export const PIN_FETCH_EDGE = 0.2;
 

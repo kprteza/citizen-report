@@ -1,13 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  JAPAN_FIT_INSETS,
   JAPAN_MIN_FILL,
   japanFillRatios,
   japanFillZoom,
   japanFillZoomSource,
+  japanFitCamera,
   japanFitCenter,
   japanFrameBounds,
   japanMaxBounds,
+  japanPointToScreen,
+  japanUsableSize,
 } from "./lock.js";
 
 function assertEighty(width: number, height: number) {
@@ -19,7 +23,7 @@ function assertEighty(width: number, height: number) {
   assert.ok(zoom % 1 !== 0 || larger === JAPAN_MIN_FILL);
 }
 
-test("min zoom keeps Japan at 80% of the larger viewport axis", () => {
+test("min zoom keeps Japan at 80% of the usable viewport (inside chips/legend)", () => {
   for (const [width, height] of [
     [412, 915],
     [360, 800],
@@ -93,6 +97,55 @@ test("the WebView zoom script matches the module at the three viewports", () => 
     [1440, 900],
   ] as const) {
     assert.ok(Math.abs(zoom(width, height) - japanFillZoom(width, height)) < 1e-9);
+  }
+});
+
+test("Hokkaido through Okinawa sit inside the chip/legend hole on phone and desktop", () => {
+  const points = [
+    { name: "Hokkaido", lat: 45.4, lng: 141.35 },
+    { name: "Nemuro", lat: 43.33, lng: 145.58 },
+    { name: "Okinawa", lat: 26.21, lng: 127.68 },
+    { name: "Kyushu", lat: 31.56, lng: 130.56 },
+  ];
+  for (const [width, height] of [
+    [412, 915],
+    [1440, 900],
+  ] as const) {
+    const inner = {
+      left: JAPAN_FIT_INSETS.left,
+      right: width - JAPAN_FIT_INSETS.right,
+      top: JAPAN_FIT_INSETS.top,
+      bottom: height - JAPAN_FIT_INSETS.bottom,
+    };
+    for (const p of points) {
+      const { x, y } = japanPointToScreen(p.lat, p.lng, width, height);
+      assert.ok(
+        x >= inner.left && x <= inner.right && y >= inner.top && y <= inner.bottom,
+        `${p.name} at ${width}x${height} is ${x.toFixed(1)},${y.toFixed(1)} outside insets`,
+      );
+    }
+    const cam = japanFitCamera(width, height);
+    const usable = japanUsableSize(width, height);
+    assert.ok(cam.zoom === japanFillZoom(width, height));
+    assert.ok(usable.width < width && usable.height < height);
+  }
+});
+
+test("the WebView camera script matches japanFitCamera", () => {
+  const fn = new Function(`${japanFillZoomSource()}; return crJapanCamera;`) as () => (
+    width: number,
+    height: number,
+  ) => { center: [number, number]; zoom: number };
+  const camera = fn();
+  for (const [width, height] of [
+    [412, 915],
+    [1440, 900],
+  ] as const) {
+    const fromScript = camera(width, height);
+    const fromModule = japanFitCamera(width, height);
+    assert.ok(Math.abs(fromScript.zoom - fromModule.zoom) < 1e-9);
+    assert.ok(Math.abs(fromScript.center[0] - fromModule.center.longitude) < 1e-6);
+    assert.ok(Math.abs(fromScript.center[1] - fromModule.center.latitude) < 1e-6);
   }
 });
 

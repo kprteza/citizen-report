@@ -6,8 +6,13 @@ import {
   bboxOfView,
   mergePinReports,
   paddedBboxOfView,
+  PIN_FETCH_LIMIT,
   PIN_FETCH_PAD,
 } from "./mapViewportCache";
+
+test("pin fetch limit matches the HTTP max so All time is not truncated below 30 days", () => {
+  assert.equal(PIN_FETCH_LIMIT, 5000);
+});
 
 test("paddedBboxOfView expands symmetrically and covers the inner view", () => {
   const view = {

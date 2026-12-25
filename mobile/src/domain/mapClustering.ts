@@ -1,5 +1,10 @@
 import type { MapMarker, MapRegionView } from "../components/map/types";
-import { CLUSTER_DOT_COLOR, PIN_DOT_FILL_OPACITY } from "../../../packages/map/src/basemap";
+import {
+  CLUSTER_DOT_COLOR,
+  PIN_DOT_FILL_OPACITY,
+  STREET_CLUSTER_LAT_DELTA,
+  STREET_CLUSTER_LNG_DELTA,
+} from "../../../packages/map/src/basemap";
 
 export {
   CLUSTER_DOT_COLOR,
@@ -10,6 +15,8 @@ export {
   PIN_DOT_SELECTED_RADIUS,
   pinDotRadiusForZoom,
   selectedPinDotRadius,
+  STREET_CLUSTER_LAT_DELTA,
+  STREET_CLUSTER_LNG_DELTA,
 } from "../../../packages/map/src/basemap";
 
 /**
@@ -24,10 +31,6 @@ export function overlayDotFillOpacity(streetIcons: boolean, selected: boolean): 
   if (streetIcons) return selected ? 0.9 : PIN_DOT_FILL_OPACITY;
   return PIN_DOT_FILL_OPACITY;
 }
-
-/** Street-level camera (~z16) centered on a cluster or sparse municipality dot. */
-export const STREET_CLUSTER_LNG_DELTA = 0.008;
-export const STREET_CLUSTER_LAT_DELTA = 0.0055;
 
 export function streetViewAround(latitude: number, longitude: number): MapRegionView {
   return {
@@ -55,8 +58,8 @@ export interface SinglePinItem {
 
 export type ClusteredMapItem = MarkerCluster | SinglePinItem;
 
-/** Below this latitude span (~450m), skip clustering so individual street pins separate. */
-const MIN_CLUSTER_LAT_DELTA = 0.004;
+/** At or below street-block span, never cluster — All-time extras must not swallow nearby icons. */
+const MIN_CLUSTER_LAT_DELTA = 0.006;
 
 /** Grid cell size as a fraction of the current viewport span (~9% ≈ 32–40px). */
 const GRID_FRACTION = 0.09;
@@ -86,8 +89,16 @@ function expansionViewFor(members: MapMarker[]): MapRegionView {
  * Lightweight screen-grid marker clustering. Nearby reports converge into one
  * greyish-purple dot and split back into exact pins as the camera zooms in.
  */
-export function clusterMarkers(markers: MapMarker[], view: MapRegionView): ClusteredMapItem[] {
-  if (markers.length <= 1 || view.latitudeDelta <= MIN_CLUSTER_LAT_DELTA) {
+export function clusterMarkers(
+  markers: MapMarker[],
+  view: MapRegionView,
+  options?: { cluster?: boolean },
+): ClusteredMapItem[] {
+  if (
+    options?.cluster === false ||
+    markers.length <= 1 ||
+    view.latitudeDelta <= MIN_CLUSTER_LAT_DELTA
+  ) {
     return markers.map((marker) => ({ kind: "pin", marker }));
   }
 

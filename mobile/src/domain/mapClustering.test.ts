@@ -112,3 +112,24 @@ test("streetViewAround is pin-tier tight around the tapped group", () => {
   assert.ok(view.longitudeDelta <= 0.01);
   assert.ok(view.latitudeDelta <= 0.008);
 });
+
+test("All-time extras at street zoom never cluster away 30-day icons", () => {
+  const view = streetViewAround(35.788, 139.276);
+  const thirty = [
+    marker("warn", 35.7881, 139.2759),
+    marker("bear", 35.7879, 139.2761),
+    marker("bike", 35.7882, 139.2762),
+  ];
+  const all = [
+    ...thirty,
+    marker("old-a", 35.78805, 139.27605),
+    marker("old-b", 35.78785, 139.27585),
+  ];
+  const thirtyIcons = clusterMarkers(thirty, view, { cluster: false });
+  const allIcons = clusterMarkers(all, view, { cluster: false });
+  const thirtyIds = thirtyIcons.map((item) => (item.kind === "pin" ? item.marker.id : item.id));
+  const allIds = new Set(allIcons.map((item) => (item.kind === "pin" ? item.marker.id : item.id)));
+  for (const id of thirtyIds) assert.ok(allIds.has(id), `${id} missing from All time`);
+  const clustered = clusterMarkers(all, view);
+  assert.ok(clustered.every((item) => item.kind === "pin"));
+});

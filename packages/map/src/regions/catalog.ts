@@ -58,12 +58,12 @@ export const JAPAN_PREFECTURES: Prefecture[] = [
 ];
 
 /**
- * Opening national camera — Hokkaido through Kyushu, matching
- * {@link JAPAN_NATIONAL_VIEW} in japanMapLimits. Okinawa is a corner inset.
+ * Opening national camera — Hokkaido through Okinawa/Kyushu, matching
+ * {@link JAPAN_FIT_BOX} in lock.ts.
  */
 export const JAPAN_NATIONAL = {
-  latitude: (30.05 + 45.65) / 2,
-  longitude: (129.15 + 145.95) / 2,
-  latitudeDelta: (45.65 - 30.05) * 1.08,
-  longitudeDelta: (145.95 - 129.15) * 1.08,
+  latitude: (24.0 + 45.65) / 2,
+  longitude: (122.93 + 145.82) / 2,
+  latitudeDelta: (45.65 - 24.0) * 1.08,
+  longitudeDelta: (145.82 - 122.93) * 1.08,
 };

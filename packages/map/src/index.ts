@@ -1,16 +1,21 @@
 export {
   JAPAN_FIT_BOX,
+  JAPAN_FIT_INSETS,
   JAPAN_LAND_BOX,
   JAPAN_MIN_FILL,
   JAPAN_PAN_MARGIN_DEG,
   OUTSIDE_JAPAN_COLOR,
+  isNationalView,
   japanFillRatios,
   japanFillZoom,
   japanFillZoomSource,
+  japanFitCamera,
   japanFitCenter,
   japanFitPixels,
   japanFrameBounds,
   japanMaxBounds,
+  japanPointToScreen,
+  japanUsableSize,
   mercatorX,
   mercatorY,
 } from "./lock";
@@ -99,6 +104,8 @@ export {
   STREET_TILE_URL,
   STREET_TILE_WARM_EXTRA,
   USER_DOT_RADIUS,
+  STREET_CLUSTER_LAT_DELTA,
+  STREET_CLUSTER_LNG_DELTA,
   streetTileUrlFor,
   streetTilesAroundView,
   clusterDotRadius,
@@ -156,6 +163,10 @@ export {
   OPENFREEMAP_ATTRIBUTION,
   OPENFREEMAP_GLYPHS_URL,
   OPENFREEMAP_TILEJSON_URL,
+  OPENFREEMAP_TILES_URL,
+  STREET_LAND_COLOR,
+  STREET_PARK_COLOR,
+  STREET_WATER_COLOR,
   STREET_LAYER_IDS,
   HEAT_LAYER_IDS,
   buildCitizenMapStyle,
@@ -177,3 +188,11 @@ export {
   labelsToGeoJSON,
   userDotGeoJSON,
 } from "./maplibreGeo";
+export {
+  encodeJapanLandCompact,
+  decodeJapanLandCompact,
+  japanLandCompactSource,
+} from "./japanLandCompact";
+export { municipalityDotsFromHeat } from "./municipalityDots";
+export type { MunicipalityHeatDot } from "./municipalityDots";
+export { idsAreSuperset, reportsAreSuperset } from "./timeFilterSuperset";

@@ -184,7 +184,7 @@ export class PostgresReportRepository implements ReportRepository {
         `latitude BETWEEN $${n - 3} AND $${n - 2} AND longitude BETWEEN $${n - 1} AND $${n}`,
       );
     }
-    params.push(query.limit ?? 1000);
+    params.push(query.limit ?? 5000);
     const limitIdx = params.length;
     const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
     const { rows } = await this.pool.query<ReportRow>(

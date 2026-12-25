@@ -72,6 +72,10 @@ export const CLUSTER_DOT_COLOR = "#7f759c";
 export const PIN_DOT_HIT_RADIUS = 14;
 export const USER_DOT_RADIUS = 5;
 
+/** Street-level camera (~z16) centered on a cluster or municipality overlay dot. */
+export const STREET_CLUSTER_LNG_DELTA = 0.008;
+export const STREET_CLUSTER_LAT_DELTA = 0.0055;
+
 export const STREET_TILE_LEAFLET_OPTIONS = {
   attribution: STREET_TILE_ATTRIBUTION,
   className: STREET_TILE_CLASS,

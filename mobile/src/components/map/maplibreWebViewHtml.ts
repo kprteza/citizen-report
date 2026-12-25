@@ -5,6 +5,7 @@ import {
   ISSUE_ICON_SIZE_SELECTED,
   ISSUE_ICON_TYPES,
 } from "../../../../packages/map/src/issueIcons";
+import { japanLandCompactSource } from "../../../../packages/map/src/japanLandCompact";
 import { japanFillZoomSource } from "../../../../packages/map/src/lock";
 import {
   MAP_SEA_COLOR,
@@ -15,7 +16,6 @@ import {
   japanLngLatMaxBounds,
   streetHeatPaintOps,
 } from "../../../../packages/map/src/maplibreStyle";
-import { JAPAN_NATIONAL_VIEW } from "./japanMapLimits";
 
 export { MAPLIBRE_INJECT_CHUNK, appendPayloadScript, payloadChunks } from "./maplibreInject";
 
@@ -194,6 +194,7 @@ html, body, #map {
       if (maplibregl.setWorkerCount) maplibregl.setWorkerCount(1);
     } catch (e) {}
     ${japanFillZoomSource()}
+    ${japanLandCompactSource()}
     var SOURCE_IDS = ${SOURCE_IDS};
     var LAYER_IDS = ${LAYER_IDS};
     var PAINT_ON = ${PAINT_ON};
@@ -205,17 +206,19 @@ html, body, #map {
     var ICON_SIZE_SEL = ${ISSUE_ICON_SIZE_SELECTED};
     var EMPTY = { type: "FeatureCollection", features: [] };
 
-    function applyJapanFill() {
+    function applyJapanFill(force) {
       var c = map.getContainer();
       var w = Math.max(2, c.clientWidth), h = Math.max(2, c.clientHeight);
-      var z = crJapanFillZoom(w, h);
-      map.setMinZoom(z);
-      if (!map.__crPlaced) {
-        var cc = crJapanCenter();
-        map.jumpTo({ center: [cc[1], cc[0]], zoom: z });
+      var cam = crJapanCamera(w, h);
+      var prevMin = map.__crMinZoom;
+      map.setMinZoom(cam.zoom);
+      map.__crMinZoom = cam.zoom;
+      var atOldMin = prevMin == null || map.getZoom() <= prevMin + 0.08;
+      if (force || !map.__crPlaced || (atOldMin && Math.abs(cam.zoom - (prevMin || cam.zoom)) > 0.02)) {
+        map.jumpTo({ center: cam.center, zoom: cam.zoom });
         map.__crPlaced = true;
-      } else if (map.getZoom() < z) {
-        map.setZoom(z);
+      } else if (map.getZoom() < cam.zoom) {
+        map.setZoom(cam.zoom);
       }
     }
     function applyStreet(street, instant) {
@@ -247,7 +250,7 @@ html, body, #map {
       var glyph = ISSUE_GLYPHS[type] || '<circle cx="12" cy="12" r="3.2"/>';
       var opacity = selected ? 0.94 : 0.8;
       var fill = color || "#64748b";
-      return '<svg xmlns="http://www.w3.org/2000/svg" width="' + size + '" height="' + size + '" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10.6" fill="' + fill + '" fill-opacity="' + opacity + '"/><g fill="#fff">' + glyph + '</g></svg>';
+      return '<svg xmlns="http://www.w3.org/2000/svg" width="' + size + '" height="' + size + '" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10.6" fill="' + fill + '" fill-opacity="' + opacity + '" stroke="#1a1a1a" stroke-width="1.15"/><g fill="#fff">' + glyph + '</g></svg>';
     }
     function addIcon(id, svg, size) {
       if (map.hasImage(id)) return;
@@ -305,11 +308,15 @@ html, body, #map {
 
     var map;
     try {
+      var boot = crJapanCamera(
+        Math.max(2, (document.getElementById("map") || {}).clientWidth || 412),
+        Math.max(2, (document.getElementById("map") || {}).clientHeight || 915)
+      );
       map = new maplibregl.Map({
         container: "map",
         style: ${STYLE_JSON},
-        center: [${JAPAN_NATIONAL_VIEW.longitude}, ${JAPAN_NATIONAL_VIEW.latitude}],
-        zoom: 5,
+        center: boot.center,
+        zoom: boot.zoom,
         maxZoom: ${STREET_TILE_MAX_ZOOM},
         maxBounds: ${BOUNDS_JSON},
         renderWorldCopies: false,
@@ -318,6 +325,7 @@ html, body, #map {
         touchPitch: false,
         fadeDuration: 0,
         maxTileCacheSize: 250,
+        localIdeographFontFamily: "sans-serif",
         canvasContextAttributes: { antialias: true, failIfMajorPerformanceCaveat: false, powerPreference: "high-performance" },
         clickTolerance: 10,
         cooperativeGestures: false
@@ -329,7 +337,6 @@ html, body, #map {
       else post({ type: "init-failed", message: message });
       return;
     }
-    map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
     map.touchZoomRotate.disableRotation();
     map.on("error", function(e) {
       var err = e && e.error;
@@ -421,13 +428,16 @@ html, body, #map {
     });
 
     map.on("load", function() {
-      setFc(SOURCE_IDS.japanLand, window.__CR_LAND || EMPTY);
+      setFc(SOURCE_IDS.japanLand, typeof crDecodeLand === "function" ? crDecodeLand() : (window.__CR_LAND || EMPTY));
       applyJapanFill();
       applyStreet(false, true);
+      window.__CR_READY = true;
       post({ type: "ready" });
     });
 
     window.__CR_MAP = {
+      getZoom: function() { return map.getZoom(); },
+      getView: currentView,
       setOverlay: function(data) {
         ensureIcons(data.pins);
         setFc(SOURCE_IDS.heat, data.heat);
@@ -457,14 +467,12 @@ html, body, #map {
       },
       flyTo: function(view, fitCoords, animate) {
         beginFlight();
-        var national = !fitCoords && view && view.longitudeDelta > 15 && Math.abs(view.latitude - 37.85) < 0.05;
+        var national = !fitCoords && view && view.longitudeDelta > 15;
         if (national) {
           streetWanted = false;
           applyStreet(false, true);
+          map.__crPlaced = false;
           applyJapanFill();
-          var cc = crJapanCenter();
-          var z = crJapanFillZoom(map.getContainer().clientWidth, map.getContainer().clientHeight);
-          map.jumpTo({ center: [cc[1], cc[0]], zoom: z });
           inFlight = false;
           post({ type: "view", view: currentView() });
           return;
@@ -483,9 +491,18 @@ html, body, #map {
         }
         var halfLat = view.latitudeDelta / 2;
         var halfLng = view.longitudeDelta / 2;
+        var width = Math.max(2, map.getContainer().clientWidth);
+        var zoom = Math.log(360 * width / (Math.max(view.longitudeDelta, 1e-6) * 256)) / Math.LN2;
+        zoom = Math.max(map.getMinZoom(), Math.min(16, zoom));
+        if (!animate) {
+          map.jumpTo({ center: [view.longitude, view.latitude], zoom: zoom });
+          inFlight = false;
+          post({ type: "view", view: currentView() });
+          return;
+        }
         map.fitBounds(
           [[view.longitude - halfLng, view.latitude - halfLat], [view.longitude + halfLng, view.latitude + halfLat]],
-          { padding: 0, maxZoom: 16, duration: animate ? 720 : 0 }
+          { padding: 0, maxZoom: 16, duration: 720 }
         );
       }
     };

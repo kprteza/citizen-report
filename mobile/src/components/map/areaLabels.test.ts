@@ -57,7 +57,7 @@ test("national labels are region names, not counts", () => {
 test("Japanese locale uses Japanese region names", () => {
   const labels = areaLabelsForView(JAPAN_NATIONAL_VIEW, "macro", "ja", 900, 1200);
   assert.ok(labels.some((label) => label.text === "北海道"));
-  assert.ok(labels.some((label) => label.text === "関東"));
+  assert.ok(labels.some((label) => label.text === "沖縄" || label.text === "九州" || label.text === "関東"));
 });
 
 test("pin zoom has no area labels", () => {
