@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "versionCode": 3,
-  "apkUrl": "https://github.com/kprteza/citizen-report/releases/download/android/v1.0.0-preview3/citizen-report-v1.0.0-c3.apk",
-  "releaseNotes": "Free Leaflet WebView map (no Google Maps API key needed) + new app icon."
+  "versionCode": 4,
+  "apkUrl": "https://citizen-report-japan.com/downloads/android/citizen-report-v1.0.0-c4.apk",
+  "releaseNotes": "MapLibre Japan map with inline SVG boot preview, colorful street icons, OpenFreeMap streets, and same-origin API."
 }
