@@ -1,11 +1,15 @@
 {
   "bundledInApp": true,
-  "municipalitySource": "niiyz/JapanCityGeoJson (MLIT N03)",
+  "municipalitySource": "geoshape.ex.nii.ac.jp city geojson/latest (MLIT N03)",
   "prefectureSource": "dataofjapan/land japan.geojson (shared prefecture borders)",
-  "municipalityCount": 1916,
+  "municipalityCount": 1896,
   "missingMunicipalities": 0,
   "missingCodes": [],
-  "muniMaxRingPoints": 700,
+  "skippedDesignatedCityParents": 20,
+  "undecidedLand": [
+    "u:chiba"
+  ],
+  "muniMaxRingPoints": 1600,
   "prefMaxRingPoints": 0,
   "prefectureGeojson": "s0001",
   "regenerate": "npm run build:boundaries"

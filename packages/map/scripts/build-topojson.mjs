@@ -3,10 +3,10 @@
  * Compact quantized TopoJSON of Japan: 9 regions, 47 prefectures, ~1,900
  * municipalities.
  *
- * mapshaper snaps shared vertices, simplifies with weighted Visvalingam
- * (keep-shapes), then dissolves prefectures/regions so leftover interior
- * arcs cannot become evenodd holes. Quantization is 1e5 (~25 m), not the
- * ~1 km grid that stair-stepped municipality coasts.
+ * mapshaper snaps shared vertices, fills sub-km² slivers, simplifies with
+ * weighted Visvalingam (keep-shapes), then dissolves prefectures/regions so
+ * leftover interior arcs cannot become evenodd holes. Quantization is 1e5
+ * (~25 m), not the ~1 km grid that stair-stepped municipality coasts.
  *
  *   node packages/map/scripts/build-topojson.mjs
  */
@@ -29,7 +29,7 @@ const outFile = path.join(boundaries, "japan.topo.generated.json");
 
 const QUANTIZATION = 1e5;
 const SIMPLIFY_PERCENT = "18%";
-const SNAP_DEG = 0.00008;
+const SNAP_DEG = 0.00006;
 
 const munis = JSON.parse(
   fs.readFileSync(path.join(boundaries, "municipalities.generated.json"), "utf8"),
@@ -146,6 +146,7 @@ execFileSync(
     "id = prefecture",
     "target=prefectures",
     "-clean",
+    "gap-fill-area=2e-7",
     "rewind",
     "target=prefectures",
     "-dissolve",
@@ -157,6 +158,7 @@ execFileSync(
     "id = region",
     "target=regions",
     "-clean",
+    "gap-fill-area=2e-7",
     "rewind",
     "target=regions",
     "-o",
@@ -190,12 +192,7 @@ function quantizeRing(ring, transform) {
   return deltas;
 }
 
-let restored = 0;
-for (const geom of topo.objects.municipalities.geometries) {
-  if (geom.type && geom.arcs?.length) continue;
-  const shape = munis[geom.id];
-  const rings = shape ? shapeToLngLatRings(shape) : [];
-  if (!rings.length || !topo.transform) continue;
+function restoreGeometry(geom, rings) {
   geom.type = rings.length === 1 ? "Polygon" : "MultiPolygon";
   geom.arcs =
     rings.length === 1
@@ -206,6 +203,25 @@ for (const geom of topo.objects.municipalities.geometries) {
           return [idx];
         });
   if (rings.length === 1) topo.arcs.push(quantizeRing(rings[0], topo.transform));
+}
+
+let restored = 0;
+for (const geom of topo.objects.municipalities.geometries) {
+  if (geom.type && geom.arcs?.length) continue;
+  const rings = geom.id && munis[geom.id] ? shapeToLngLatRings(munis[geom.id]) : [];
+  if (!rings.length || !topo.transform) continue;
+  restoreGeometry(geom, rings);
+  restored += 1;
+}
+
+const haveIds = new Set(topo.objects.municipalities.geometries.map((g) => g.id));
+for (const [id, shape] of Object.entries(munis)) {
+  if (haveIds.has(id)) continue;
+  const rings = shapeToLngLatRings(shape);
+  if (!rings.length || !topo.transform) continue;
+  const geom = { type: "", id, arcs: [] };
+  restoreGeometry(geom, rings);
+  topo.objects.municipalities.geometries.push(geom);
   restored += 1;
 }
 
@@ -281,7 +297,7 @@ if (meters[0] > 120 || meters[1] > 120) {
 const muniCount = topo.objects.municipalities.geometries.filter((g) => g.type && g.arcs?.length).length;
 if (topo.objects.regions.geometries.length !== 9) throw new Error("expected 9 regions");
 if (topo.objects.prefectures.geometries.length !== 47) throw new Error("expected 47 prefectures");
-if (muniCount < 1900) throw new Error(`expected ~1916 municipalities, got ${muniCount}`);
+if (muniCount < 1850) throw new Error(`expected ~1,890 municipalities, got ${muniCount}`);
 
 const json = JSON.stringify(topo);
 fs.writeFileSync(outFile, json);

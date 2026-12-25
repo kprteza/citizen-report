@@ -28,7 +28,7 @@ test("compact TopoJSON hydrates every prefecture and municipality", () => {
   assert.equal(Object.keys(getLoadedRegions()).length, 9);
   assert.ok(JAPAN_PREFECTURES.every((p) => municipalityPrefectureLoaded(p.code)));
   assert.ok(getMunicipalityBoundary("132055"));
-  assert.ok(getMunicipalityBoundary("011002"));
+  assert.ok(getMunicipalityBoundary("011011"));
 });
 
 test("TopoJSON rings still place Ōme in Tōkyō / Ōme", () => {
@@ -134,6 +134,55 @@ test("Takahagi / Kitaibaraki / Hitachi stay distinct neighboring municipalities"
   assert.equal(municipalityCodeForPoint({ latitude: 36.7136, longitude: 140.7097 }), "082147");
   assert.equal(municipalityCodeForPoint({ latitude: 36.8019, longitude: 140.7511 }), "082155");
   assert.equal(municipalityCodeForPoint({ latitude: 36.5992, longitude: 140.6517 }), "082023");
+});
+
+function ringArea(rings: [number, number][][]): number {
+  let area = 0;
+  for (const ring of rings) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [lat0, lng0] = ring[j]!;
+      const [lat1, lng1] = ring[i]!;
+      area += lng0 * lat1 - lng1 * lat0;
+    }
+  }
+  return Math.abs(area) / 2;
+}
+
+test("Kanto land that sits in a prefecture also sits in a municipality", () => {
+  const holes: string[] = [];
+  for (let lat = 35.25; lat <= 36.35; lat += 0.08) {
+    for (let lng = 138.75; lng <= 140.25; lng += 0.08) {
+      const point = { latitude: lat, longitude: lng };
+      const pref = prefectureCodeForPoint(point);
+      if (!pref) continue;
+      if (!municipalityCodeForPoint(point)) holes.push(`${lat.toFixed(2)},${lng.toFixed(2)} ${pref}`);
+    }
+  }
+  assert.deepEqual(holes, []);
+});
+
+test("coastal and inland cities keep real land rings, not 2-point slivers", () => {
+  const samples: { id: string; lat: number; lng: number }[] = [
+    { id: "122033", lat: 35.72, lng: 139.93 }, // Ichikawa
+    { id: "122041", lat: 35.694, lng: 139.983 }, // Funabashi
+    { id: "142018", lat: 35.281, lng: 139.672 }, // Yokosuka
+    { id: "143014", lat: 35.276, lng: 139.586 }, // Hayama
+    { id: "192023", lat: 35.4875, lng: 138.808 }, // Fujiyoshida
+    { id: "112071", lat: 35.9917, lng: 139.0856 }, // Chichibu
+    { id: "152242", lat: 38.018, lng: 138.368 }, // Sado
+  ];
+  for (const sample of samples) {
+    const shape = getMunicipalityBoundary(sample.id);
+    assert.ok(shape, `${sample.id} missing from mesh`);
+    const pts = shape.rings.reduce((n, ring) => n + ring.length, 0);
+    assert.ok(pts >= 8, `${sample.id} collapsed to ${pts} points`);
+    assert.ok(ringArea(shape.rings) > 1e-5, `${sample.id} has near-zero area`);
+    assert.equal(
+      municipalityCodeForPoint({ latitude: sample.lat, longitude: sample.lng }),
+      sample.id,
+      `${sample.id} should contain its city center`,
+    );
+  }
 });
 
 test("municipality counts roll up to prefecture and region locally", () => {

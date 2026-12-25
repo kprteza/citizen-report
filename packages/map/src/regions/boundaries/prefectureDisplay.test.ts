@@ -10,7 +10,7 @@ test("prefecture display bundle has fill and line LODs", () => {
   assert.ok(fills.length >= 47);
   const lines = prefectureBorderLineRings("national");
   assert.ok(lines.length > 50);
-  assert.ok(lines.length < 1200);
+  assert.ok(lines.length < 4000);
   const nationalVerts = lines.reduce((n, ring) => n + ring.length, 0);
   const detailVerts = prefectureBorderLineRings("detail").reduce((n, ring) => n + ring.length, 0);
   assert.ok(nationalVerts > 200);

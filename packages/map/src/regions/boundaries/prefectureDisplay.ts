@@ -50,23 +50,10 @@ function sourcePrefectureFills(): PrefectureFillEntry[] {
   });
 }
 
-export function prefectureFillEntries(lod: PrefectureDisplayLod): PrefectureFillEntry[] {
-  // Every tier uses the same prefecture coastline. A coarser copy made the
-  // edge jump when the heat tier changed.
-  if (
-    lod === "detail" ||
-    !bundle.lod[lod]?.fills ||
-    Object.keys(bundle.lod[lod].fills).length === 0
-  ) {
-    return sourcePrefectureFills();
-  }
-
-  const fills = bundle.lod[lod].fills;
-  return JAPAN_PREFECTURES.flatMap((pref) => {
-    const rings = fills[pref.code];
-    if (!rings?.length) return [];
-    return [{ code: pref.code, rings: toMapRings(rings) }];
-  });
+export function prefectureFillEntries(_lod: PrefectureDisplayLod): PrefectureFillEntry[] {
+  // Dissolved Geoshape municipalities — the same land as municipality heat.
+  // The older dataofjapan LOD fills punched municipality-shaped holes.
+  return sourcePrefectureFills();
 }
 
 /** Linework follows the active zoom tier. Detail coasts stay off the national frame. */

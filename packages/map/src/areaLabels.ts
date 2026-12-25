@@ -6,7 +6,6 @@ import {
   macroLabelCoordinate,
   municipalityCodesInView,
 } from "./regions/boundaries";
-import { getLoadedRegionBoundary } from "./regions/boundaries/regionLoad";
 import type { BoundaryBbox } from "./regions/boundaries/types";
 import { JAPAN_PREFECTURES } from "./regions/catalog";
 import { getCity } from "./regions/cities";
@@ -124,14 +123,22 @@ function unionBbox(bboxes: BoundaryBbox[]): BoundaryBbox | undefined {
   return [minLat, minLng, maxLat, maxLng];
 }
 
+function mainlandPrefectureBbox(pref: string): BoundaryBbox | undefined {
+  const stored = getPrefectureBoundary(pref)?.bbox;
+  const seat = JAPAN_PREFECTURES.find((item) => item.code === pref);
+  if (!stored) return undefined;
+  const [minLat, minLng, maxLat, maxLng] = stored;
+  if (maxLat - minLat < 8 && maxLng - minLng < 8) return stored;
+  if (!seat) return stored;
+  return [seat.latitude - 0.8, seat.longitude - 0.9, seat.latitude + 0.8, seat.longitude + 0.9];
+}
+
 function bboxForMacro(code: string): BoundaryBbox | undefined {
-  const loaded = getLoadedRegionBoundary(code);
-  if (loaded) return loaded.bbox;
   const macro = getMacroRegion(code);
   if (!macro) return undefined;
   return unionBbox(
     macro.prefectureCodes
-      .map((pref) => getPrefectureBoundary(pref)?.bbox)
+      .map((pref) => mainlandPrefectureBbox(pref))
       .filter((bbox): bbox is BoundaryBbox => Boolean(bbox)),
   );
 }
