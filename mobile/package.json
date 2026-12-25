@@ -41,11 +41,10 @@
     "expo-status-bar": "~58.0.6",
     "expo-updates": "~58.0.23",
     "i18next": "^26.4.0",
-    "leaflet": "^1.9.4",
+    "maplibre-gl": "^5.24.2",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-i18next": "^17.0.12",
-    "react-leaflet": "^5.0.0",
     "react-native": "0.88.2",
     "react-native-maps": "1.29.11",
     "react-native-safe-area-context": "~5.11.1",
@@ -53,7 +52,6 @@
     "react-native-webview": "14.0.1"
   },
   "devDependencies": {
-    "@types/leaflet": "^1.9.22",
     "@types/react": "~19.3.0",
     "polygon-clipping": "^0.15.7",
     "topojson-client": "^3.1.0",

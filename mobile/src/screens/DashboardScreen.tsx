@@ -774,7 +774,8 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
   useEffect(() => {
     if (Platform.OS !== "web" || typeof window === "undefined") return;
     const media = window.matchMedia("(pointer: coarse)");
-    const apply = () => setTouchUi(media.matches);
+    const apply = () =>
+      setTouchUi(media.matches || (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0));
     apply();
     media.addEventListener("change", apply);
     return () => media.removeEventListener("change", apply);

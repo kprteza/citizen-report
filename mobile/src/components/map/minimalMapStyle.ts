@@ -28,7 +28,7 @@ export const DETAIL_MAP_STYLE = [
 ];
 
 /** Shown until the raster tiles arrive. Matches the old dark sea. */
-export const WEB_MAP_BACKGROUND = "#0f172a";
+export const WEB_MAP_BACKGROUND = "#0c121f";
 export const WEB_JAPAN_LAND_FILL = "#1e293b";
 
 /**

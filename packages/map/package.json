@@ -2,7 +2,7 @@
   "name": "@citizen-report/map",
   "version": "1.0.0",
   "private": true,
-  "description": "Shared Japan map: tier rule, coverage, palette, and Leaflet lock used by the web dashboard and the app.",
+  "description": "Shared Japan map: MapLibre style, tier rule, coverage, and palette used by the web dashboard and the app.",
   "type": "module",
   "main": "./src/index.ts",
   "exports": {

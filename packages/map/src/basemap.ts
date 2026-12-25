@@ -1,29 +1,11 @@
 /**
- * Street tiles load only in the pin/dot tier. National, region, prefecture,
- * and municipality frames stay dark sea plus Japan heat polygons — no raster
- * wait and no tile seams on first paint.
- *
- * OpenFreeMap vector (MapLibre GL) is on a Tokyo CDN, but a GL pane does not
- * share Leaflet's CSS pinch transform with the heat canvas — that desync is
- * the clipped-right-edge bug. Humanitarian OSM Carto (`openstreetmap.fr/hot`)
- * is a slow French community server (~1.3s/tile from Japan) and throttles
- * under keepBuffer bursts. CARTO Voyager is a 2 KB watermark.
- *
- * ESRI World Street Map is a global CDN raster (~70ms/tile from Japan), no
- * API key, no watermark, colorful streets/parks/water, and it lives in the
- * same Leaflet tile level as the heat canvas.
+ * @deprecated Raster URLs kept for unused Leaflet pinch-lock tests. The live
+ * map is MapLibre GL + OpenFreeMap vector tiles (`OPENFREEMAP_TILEJSON_URL`).
  */
 export const STREET_TILE_URL =
-  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}";
-/**
- * Dark basemap under the translucent heat overlay. CARTO Dark Matter
- * (`dark_all`) returns a 2 KB "API key required" watermark from Japan.
- * ESRI Dark Gray Canvas is the same CDN as the street sheet (~60ms, no key).
- * Country-name "JAPAN" is baked into World_Dark_Gray_Base; World_Dark_Gray_Reference
- * is a separate city-label sheet we do not load.
- */
-export const DARK_TILE_URL =
-  "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}";
+  "https://tiles.openfreemap.org/planet/{z}/{x}/{y}.pbf";
+/** @deprecated See STREET_TILE_URL. Land color is still the heatmap underlay. */
+export const DARK_TILE_URL = STREET_TILE_URL;
 /**
  * World_Dark_Gray_Base Honshu land at municipality tile zoom (z11 inland Aichi).
  * Low-zoom sheets sample lighter (~#3f3f41) and some adjacent z11 tiles are a

@@ -114,6 +114,7 @@ export {
   ISSUE_ICON_TYPES,
   issueIconGlyph,
   issueIconHtml,
+  issueIconImageId,
   issueIconSvg,
 } from "./issueIcons";
 export type { IssueIconType } from "./issueIcons";
@@ -128,6 +129,39 @@ export {
   loadAllMunicipalityBoundaries,
   loadJapanTopology,
   loadPrefectureBoundaries,
+  subscribeMunicipalityBoundaries,
   subscribePrefectureBoundaries,
 } from "./regions/boundaries";
 export { japanLandFillRings } from "./regions/boundaries/prefectureDisplay";
+export {
+  MAP_COAST_COLOR,
+  MAP_LAND_COLOR,
+  MAP_MAX_ZOOM,
+  MAP_SEA_COLOR,
+  MAPLIBRE_HOST_CSS,
+  MAPLIBRE_LAYER_IDS,
+  MAPLIBRE_SOURCE_IDS,
+  OPENFREEMAP_ATTRIBUTION,
+  OPENFREEMAP_GLYPHS_URL,
+  OPENFREEMAP_TILEJSON_URL,
+  STREET_LAYER_IDS,
+  HEAT_LAYER_IDS,
+  buildCitizenMapStyle,
+  cameraFromView,
+  japanLngLatMaxBounds,
+  minZoomForSize,
+  nationalCamera,
+  streetHeatPaintOps,
+  viewFromBounds,
+} from "./maplibreStyle";
+export type { StreetHeatPaintOp } from "./maplibreStyle";
+export {
+  EMPTY_FC,
+  dotsToGeoJSON,
+  heatCellsToGeoJSON,
+  heatPartsToGeoJSON,
+  iconsToGeoJSON,
+  japanLandGeoJSON,
+  labelsToGeoJSON,
+  userDotGeoJSON,
+} from "./maplibreGeo";

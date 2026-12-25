@@ -1,6 +1,6 @@
 /**
- * Translucent Google Weather overlay. Dark ESRI Gray Canvas shows through
- * Japan; the canvas sea fill still hides Korea/China.
+ * Translucent Google Weather overlay. Dark Japan land (`#232227`) shows
+ * through; the navy sea fill hides Korea/China.
  */
 export const HEAT_FILL_OPACITY = 0.42;
 export const LAND_FILL_OPACITY = 0.38;

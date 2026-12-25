@@ -246,7 +246,7 @@ const PAGE_STYLES = `
   }
   .hero-grid .hero { margin-bottom: 0; }
   .map-preview {
-    background: #0f172a;
+    background: #0c121f;
     border: 1px solid var(--border);
     border-radius: 18px;
     padding: 0.75rem 0.75rem 0.9rem;
@@ -255,7 +255,7 @@ const PAGE_STYLES = `
     gap: 0.65rem;
   }
   .map-preview a { display: block; }
-  .map-preview svg { width: 100%; height: auto; display: block; background: #0f172a; border-radius: 12px; }
+  .map-preview svg { width: 100%; height: auto; aspect-ratio: ${LANDING_MAP_WIDTH} / ${LANDING_MAP_HEIGHT}; display: block; background: #0c121f; border-radius: 12px; }
   .map-preview path { stroke-linejoin: round; stroke-linecap: round; }
   .map-ranges { display: flex; flex-wrap: wrap; gap: 0.35rem; }
   .map-ranges button {

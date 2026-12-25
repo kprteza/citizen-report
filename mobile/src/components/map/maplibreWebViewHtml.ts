@@ -1,0 +1,344 @@
+import {
+  ISSUE_ICON_GLYPHS,
+  ISSUE_ICON_SIZE,
+  ISSUE_ICON_SIZE_SELECTED,
+  ISSUE_ICON_TYPES,
+  MAP_SEA_COLOR,
+  MAPLIBRE_HOST_CSS,
+  MAPLIBRE_LAYER_IDS,
+  MAPLIBRE_SOURCE_IDS,
+  STREET_CROSSFADE_MS,
+  STREET_TILE_MAX_ZOOM,
+  buildCitizenMapStyle,
+  japanFillZoomSource,
+  japanLandGeoJSON,
+  japanLngLatMaxBounds,
+  streetHeatPaintOps,
+} from "../../../../packages/map/src/index";
+import { MAPLIBRE_JS } from "./maplibreJs";
+import { JAPAN_NATIONAL_VIEW } from "./japanMapLimits";
+
+const STYLE_JSON = JSON.stringify(buildCitizenMapStyle());
+const LAND_JSON = JSON.stringify(japanLandGeoJSON());
+const BOUNDS_JSON = JSON.stringify(japanLngLatMaxBounds());
+const PAINT_ON = JSON.stringify(streetHeatPaintOps(true));
+const PAINT_OFF = JSON.stringify(streetHeatPaintOps(false));
+const GLYPHS_JSON = JSON.stringify(ISSUE_ICON_GLYPHS);
+const TYPES_JSON = JSON.stringify(ISSUE_ICON_TYPES);
+const SOURCE_IDS = JSON.stringify(MAPLIBRE_SOURCE_IDS);
+const LAYER_IDS = JSON.stringify(MAPLIBRE_LAYER_IDS);
+
+export const MAPLIBRE_HTML = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<style>
+${MAPLIBRE_HOST_CSS}
+html, body, #map {
+  margin: 0; padding: 0; width: 100%; height: 100%;
+  background: ${MAP_SEA_COLOR};
+  overflow: hidden;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<script>${MAPLIBRE_JS}</script>
+<script>
+(function() {
+  var maplibregl = window.maplibregl;
+  function post(msg) {
+    if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify(msg));
+  }
+  try {
+    if (maplibregl.setWorkerCount) {
+      var ua = navigator.userAgent || "";
+      if (/; wv\\)|WebView/i.test(ua)) maplibregl.setWorkerCount(0);
+    }
+  } catch (e) {}
+  ${japanFillZoomSource()}
+  var SOURCE_IDS = ${SOURCE_IDS};
+  var LAYER_IDS = ${LAYER_IDS};
+  var PAINT_ON = ${PAINT_ON};
+  var PAINT_OFF = ${PAINT_OFF};
+  var ISSUE_GLYPHS = ${GLYPHS_JSON};
+  var ISSUE_TYPES = ${TYPES_JSON};
+  var CROSSFADE = ${STREET_CROSSFADE_MS};
+  var ICON_SIZE = ${ISSUE_ICON_SIZE};
+  var ICON_SIZE_SEL = ${ISSUE_ICON_SIZE_SELECTED};
+
+  function applyJapanFill() {
+    var c = map.getContainer();
+    var w = Math.max(2, c.clientWidth), h = Math.max(2, c.clientHeight);
+    var z = crJapanFillZoom(w, h);
+    map.setMinZoom(z);
+    if (!map.__crPlaced) {
+      var cc = crJapanCenter();
+      map.jumpTo({ center: [cc[1], cc[0]], zoom: z });
+      map.__crPlaced = true;
+    } else if (map.getZoom() < z) {
+      map.setZoom(z);
+    }
+  }
+  function applyStreet(street, instant) {
+    var ops = street ? PAINT_ON : PAINT_OFF;
+    var duration = instant ? 0 : CROSSFADE;
+    for (var i = 0; i < ops.length; i++) {
+      var op = ops[i];
+      if (!map.getLayer(op.layer)) continue;
+      try { map.setPaintProperty(op.layer, op.property + "-transition", { duration: duration, delay: 0 }); } catch (e) {}
+      map.setPaintProperty(op.layer, op.property, op.value);
+    }
+  }
+  function currentView() {
+    var c = map.getCenter();
+    var b = map.getBounds();
+    return {
+      latitude: c.lat,
+      longitude: c.lng,
+      latitudeDelta: Math.max(0.0005, Math.abs(b.getNorth() - b.getSouth())),
+      longitudeDelta: Math.max(0.0005, Math.abs(b.getEast() - b.getWest()))
+    };
+  }
+  function setFc(id, data) {
+    var src = map.getSource(id);
+    if (src && src.setData) src.setData(data || { type: "FeatureCollection", features: [] });
+  }
+  function svgFor(type, color, selected) {
+    var size = selected ? ICON_SIZE_SEL : ICON_SIZE;
+    var glyph = ISSUE_GLYPHS[type] || '<circle cx="12" cy="12" r="3.2"/>';
+    var opacity = selected ? 0.94 : 0.8;
+    var fill = color || "#64748b";
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="' + size + '" height="' + size + '" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10.6" fill="' + fill + '" fill-opacity="' + opacity + '"/><g fill="#fff">' + glyph + '</g></svg>';
+  }
+  function addIcon(id, svg, size) {
+    if (map.hasImage(id)) return;
+    var img = new Image();
+    img.onload = function() {
+      var canvas = document.createElement("canvas");
+      canvas.width = size; canvas.height = size;
+      var ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.drawImage(img, 0, 0, size, size);
+      if (!map.hasImage(id)) map.addImage(id, ctx.getImageData(0, 0, size, size));
+    };
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  }
+  function ensureIcons(pins) {
+    var byType = {};
+    for (var i = 0; i < (pins || []).length; i++) byType[pins[i].issueType] = pins[i].color;
+    var types = ISSUE_TYPES.slice();
+    for (var t in byType) if (types.indexOf(t) < 0) types.push(t);
+    for (var j = 0; j < types.length; j++) {
+      var type = types[j];
+      var color = byType[type] || "#64748b";
+      addIcon("cr-icon-" + type, svgFor(type, color, false), ICON_SIZE);
+      addIcon("cr-icon-" + type + "-sel", svgFor(type, color, true), ICON_SIZE_SEL);
+    }
+  }
+  function prefetch() {
+    var source = map.getSource(SOURCE_IDS.openmaptiles);
+    var template = source && source.tiles && source.tiles[0];
+    if (!template) return;
+    var b = map.getBounds();
+    var c = map.getCenter();
+    var z = Math.min(14, Math.max(0, Math.round(map.getZoom())));
+    var west = c.lng - Math.abs(b.getEast() - b.getWest());
+    var east = c.lng + Math.abs(b.getEast() - b.getWest());
+    var south = c.lat - Math.abs(b.getNorth() - b.getSouth());
+    var north = c.lat + Math.abs(b.getNorth() - b.getSouth());
+    function lngToX(lng) { return ((lng + 180) / 360) * Math.pow(2, z); }
+    function latToY(lat) {
+      var sin = Math.sin(lat * Math.PI / 180);
+      return (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * Math.pow(2, z);
+    }
+    var minX = Math.floor(lngToX(west)), maxX = Math.floor(lngToX(east));
+    var minY = Math.floor(latToY(north)), maxY = Math.floor(latToY(south));
+    var n = Math.pow(2, z);
+    for (var x = minX; x <= maxX; x++) {
+      for (var y = minY; y <= maxY; y++) {
+        if (y < 0 || y >= n) continue;
+        var wrapX = ((x % n) + n) % n;
+        var url = template.replace("{z}", String(z)).replace("{x}", String(wrapX)).replace("{y}", String(y));
+        try { fetch(url, { mode: "cors" }).catch(function(){}); } catch (e) {}
+      }
+    }
+  }
+
+  var map = new maplibregl.Map({
+    container: "map",
+    style: ${STYLE_JSON},
+    center: [${JAPAN_NATIONAL_VIEW.longitude}, ${JAPAN_NATIONAL_VIEW.latitude}],
+    zoom: 5,
+    maxZoom: ${STREET_TILE_MAX_ZOOM},
+    maxBounds: ${BOUNDS_JSON},
+    renderWorldCopies: false,
+    attributionControl: false,
+    dragRotate: false,
+    touchPitch: false,
+    fadeDuration: 0,
+    maxTileCacheSize: 250,
+    canvasContextAttributes: { antialias: true, failIfMajorPerformanceCaveat: false, powerPreference: "high-performance" },
+    clickTolerance: 10,
+    cooperativeGestures: false
+  });
+  map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
+  map.touchZoomRotate.disableRotation();
+
+  var flightId = 0;
+  var inFlight = false;
+  var gesture = false;
+  var endTimer = null;
+  var streetWanted = false;
+
+  function beginFlight() {
+    inFlight = true;
+    var id = ++flightId;
+    map.once("moveend", function() {
+      if (id !== flightId) return;
+      inFlight = false;
+      post({ type: "view", view: currentView() });
+    });
+  }
+  function scheduleGestureEnd() {
+    if (endTimer) clearTimeout(endTimer);
+    endTimer = setTimeout(function() {
+      endTimer = null;
+      if (inFlight) return;
+      var was = gesture;
+      gesture = false;
+      if (was) post({ type: "gesture", active: false, view: currentView() });
+      else post({ type: "view", view: currentView() });
+    }, 90);
+  }
+  map.on("dragstart", function() {
+    if (inFlight) { inFlight = false; flightId++; }
+    if (endTimer) { clearTimeout(endTimer); endTimer = null; }
+    if (!gesture) { gesture = true; post({ type: "gesture", active: true }); }
+  });
+  map.on("zoomstart", function() {
+    if (inFlight) return;
+    if (endTimer) { clearTimeout(endTimer); endTimer = null; }
+    if (!gesture) { gesture = true; post({ type: "gesture", active: true }); }
+  });
+  map.on("zoomend", function() {
+    if (inFlight) return;
+    if (gesture) scheduleGestureEnd();
+    else post({ type: "view", view: currentView() });
+  });
+  map.on("moveend", function() {
+    if (streetWanted) prefetch();
+    if (inFlight) return;
+    if (gesture) scheduleGestureEnd();
+    else post({ type: "view", view: currentView() });
+  });
+  map.on("resize", applyJapanFill);
+  map.on("click", function(ev) {
+    var hits = map.queryRenderedFeatures(ev.point, { layers: [LAYER_IDS.dots, LAYER_IDS.icons, LAYER_IDS.heatFill] });
+    if (!hits.length) post({ type: "clearMarker" });
+  });
+  map.on("click", LAYER_IDS.dots, function(ev) {
+    if (ev.originalEvent && ev.originalEvent.stopPropagation) ev.originalEvent.stopPropagation();
+    var props = ev.features && ev.features[0] && ev.features[0].properties;
+    if (!props) return;
+    if (props.kind === "cluster") {
+      post({ type: "selectCluster", view: {
+        latitude: Number(props.expansionLatitude),
+        longitude: Number(props.expansionLongitude),
+        latitudeDelta: Number(props.expansionLatitudeDelta || 0.0055),
+        longitudeDelta: Number(props.expansionLongitudeDelta || 0.008)
+      }});
+      return;
+    }
+    post({ type: "selectMarker", id: props.id });
+  });
+  map.on("click", LAYER_IDS.icons, function(ev) {
+    if (ev.originalEvent && ev.originalEvent.stopPropagation) ev.originalEvent.stopPropagation();
+    var props = ev.features && ev.features[0] && ev.features[0].properties;
+    if (props && props.id) post({ type: "selectMarker", id: props.id });
+  });
+  map.on("click", LAYER_IDS.heatFill, function(ev) {
+    if (streetWanted) return;
+    if (ev.originalEvent && ev.originalEvent.stopPropagation) ev.originalEvent.stopPropagation();
+    var feat = ev.features && ev.features[0];
+    var id = feat && (feat.properties && feat.properties.id || feat.id);
+    if (id) post({ type: "selectCell", id: String(id) });
+  });
+
+  map.on("load", function() {
+    setFc(SOURCE_IDS.japanLand, ${LAND_JSON});
+    applyJapanFill();
+    applyStreet(false, true);
+    post({ type: "ready" });
+  });
+
+  window.__CR_MAP = {
+    setOverlay: function(data) {
+      ensureIcons(data.pins);
+      setFc(SOURCE_IDS.heat, data.heat);
+      setFc(SOURCE_IDS.dots, data.dots);
+      setFc(SOURCE_IDS.icons, data.icons);
+    },
+    setLabels: function(fc) { setFc(SOURCE_IDS.labels, fc); },
+    setStreetTiles: function(on, instant) {
+      streetWanted = !!on;
+      applyStreet(!!on, !!instant);
+      if (on) prefetch();
+    },
+    setUser: function(lat, lng) {
+      if (typeof lat !== "number" || typeof lng !== "number") {
+        setFc(SOURCE_IDS.user, { type: "FeatureCollection", features: [] });
+        return;
+      }
+      setFc(SOURCE_IDS.user, { type: "FeatureCollection", features: [{
+        type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [lng, lat] }
+      }]});
+    },
+    resize: function() { map.resize(); applyJapanFill(); },
+    zoomBy: function(delta) {
+      var next = Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), map.getZoom() + delta));
+      beginFlight();
+      map.easeTo({ zoom: next, duration: 280, essential: true });
+    },
+    flyTo: function(view, fitCoords, animate) {
+      beginFlight();
+      var national = !fitCoords && view && view.longitudeDelta > 15 && Math.abs(view.latitude - 37.85) < 0.05;
+      if (national) {
+        streetWanted = false;
+        applyStreet(false, true);
+        applyJapanFill();
+        var cc = crJapanCenter();
+        var z = crJapanFillZoom(map.getContainer().clientWidth, map.getContainer().clientHeight);
+        map.jumpTo({ center: [cc[1], cc[0]], zoom: z });
+        inFlight = false;
+        post({ type: "view", view: currentView() });
+        return;
+      }
+      if (fitCoords && fitCoords.length >= 2) {
+        var minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
+        for (var i = 0; i < fitCoords.length; i++) {
+          var lat = fitCoords[i][0], lng = fitCoords[i][1];
+          if (lat < minLat) minLat = lat; if (lat > maxLat) maxLat = lat;
+          if (lng < minLng) minLng = lng; if (lng > maxLng) maxLng = lng;
+        }
+        map.fitBounds([[minLng, minLat], [maxLng, maxLat]], {
+          padding: 36, maxZoom: 13, duration: animate ? 450 : 0
+        });
+        return;
+      }
+      var halfLat = view.latitudeDelta / 2;
+      var halfLng = view.longitudeDelta / 2;
+      map.fitBounds(
+        [[view.longitude - halfLng, view.latitude - halfLat], [view.longitude + halfLng, view.latitude + halfLat]],
+        { padding: 0, maxZoom: 16, duration: animate ? 720 : 0 }
+      );
+    }
+  };
+})();
+</script>
+</body>
+</html>`;

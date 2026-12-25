@@ -64,3 +64,7 @@ export function issueIconHtml(
   const size = selected ? ISSUE_ICON_SIZE_SELECTED : ISSUE_ICON_SIZE;
   return issueIconSvg(type, color, size, selected);
 }
+
+export function issueIconImageId(type: string, selected = false): string {
+  return `cr-icon-${type}${selected ? "-sel" : ""}`;
+}
