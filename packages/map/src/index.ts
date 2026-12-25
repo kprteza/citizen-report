@@ -51,6 +51,8 @@ export {
   stillCovered,
 } from "./mapTier";
 export type { MapTierSamples, MapTierState } from "./mapTier";
+export { mapLayerState } from "./mapLayerState";
+export type { MapLayerState } from "./mapLayerState";
 export {
   HEAT_BORDER_COLOR,
   HEAT_BORDER_WIDTH,

@@ -181,9 +181,34 @@ function warmStreetTiles(map: L.Map) {
   }
 }
 
+type CrHeatWindow = Window & {
+  __CR_JAPAN_LAND?: unknown;
+  __CR_JAPAN_BACKDROP_HEAT?: Array<{
+    fillColor: string;
+    fillOpacity: number;
+    rings: Array<Array<{ lat: number; lng: number }>>;
+  }>;
+};
+
 function publishJapanLandRings() {
   if (typeof window === "undefined") return;
-  (window as Window & { __CR_JAPAN_LAND?: unknown }).__CR_JAPAN_LAND = japanLandFillRings();
+  (window as CrHeatWindow).__CR_JAPAN_LAND = japanLandFillRings();
+}
+
+function publishJapanBackdropHeat(
+  parts: Array<{
+    cell: HeatCellView;
+    rings: Array<Array<{ latitude: number; longitude: number }>>;
+  }>,
+) {
+  if (typeof window === "undefined") return;
+  const macros = parts.filter((entry) => entry.cell.layer === "macro");
+  if (!macros.length) return;
+  (window as CrHeatWindow).__CR_JAPAN_BACKDROP_HEAT = macros.map((entry) => ({
+    fillColor: heatCellFillColor(entry.cell, entry.cell.count > 0, 1),
+    fillOpacity: heatOverlayOpacity(entry.cell.count, 1),
+    rings: entry.rings.map((ring) => ring.map((p) => ({ lat: p.latitude, lng: p.longitude }))),
+  }));
 }
 
 function JapanLandFill() {
@@ -844,8 +869,15 @@ export default function ReportMap({
     return () => clearTimeout(timer);
   }, []);
   useEffect(() => {
+    publishJapanBackdropHeat(heatPolygonParts);
     mapRef.current?.fire("cr-heat-style");
-  }, [heatCells, heatFillReveal, heatFillWeights.incoming, heatFillWeights.outgoing]);
+  }, [
+    heatCells,
+    heatFillReveal,
+    heatFillWeights.incoming,
+    heatFillWeights.outgoing,
+    heatPolygonParts,
+  ]);
 
   return (
     <View style={styles.host} onLayout={handleHostLayout}>

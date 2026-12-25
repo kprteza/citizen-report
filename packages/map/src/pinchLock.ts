@@ -1,11 +1,12 @@
 /**
- * Mask, heat fills, and area names are painted on one canvas that is a child of
- * the active tile container. Leaflet scales that container during a pinch or a
- * wheel zoom, so the fills and the tiles share one transform. The canvas is
- * redrawn when the tile zoom changes, or when a pan or pinch would otherwise
- * slide the viewport off the painted area.
+ * Double-buffered lock: a persistent full-Japan backdrop under a transparent
+ * high-res viewport canvas, both children of the active tile container so
+ * Leaflet scales them with the tiles. The high-res sheet is redrawn when the
+ * tile zoom changes or the viewport would slide off the painted pad; the
+ * backdrop rebuilds only when the tile zoom or national heat signature changes.
  */
 import { DARK_TILE_LAND_COLOR, STREET_CROSSFADE_CSS, TILE_BLEED_PX } from "./basemap";
+import { JAPAN_LAND_BOX } from "./lock";
 
 /** Street tiles are a regular light sheet; do not invert the pane Leaflet transforms. */
 export const DARK_TILE_IMAGE_FILTER = "none";
@@ -29,13 +30,16 @@ export const LEAFLET_PINCH_CSS =
   STREET_CROSSFADE_CSS +
   ";}" +
   ".leaflet-container.cr-streets .leaflet-cr-street-pane{opacity:1;}" +
-  "[data-cr-lock-wrap]{transition:" +
+  "[data-cr-lock-wrap],[data-cr-backdrop-wrap]{transition:" +
   STREET_CROSSFADE_CSS +
   ";opacity:1;}" +
-  ".leaflet-container.cr-streets [data-cr-lock-wrap]{opacity:0;}" +
+  ".leaflet-container.cr-streets [data-cr-lock-wrap],.leaflet-container.cr-streets [data-cr-backdrop-wrap]{opacity:0;}" +
   ".leaflet-container.cr-streets-snap [data-cr-lock-wrap]," +
+  ".leaflet-container.cr-streets-snap [data-cr-backdrop-wrap]," +
   ".leaflet-container.cr-streets-snap .leaflet-cr-street-pane{transition:none !important;}" +
-  "canvas[data-cr-lock]{opacity:1;}" +
+  "canvas[data-cr-lock],canvas[data-cr-backdrop]{opacity:1;}" +
+  "[data-cr-backdrop-wrap]{z-index:0;}" +
+  "[data-cr-lock-wrap]{z-index:1;}" +
   ".cr-lock-tile{background:transparent;}" +
   ".leaflet-overlay-pane svg,.leaflet-cr-heat-pane svg{visibility:hidden !important;}" +
   ".cr-area-label-wrap,.cr-cluster-wrap{visibility:hidden !important;}" +
@@ -134,6 +138,23 @@ export const PINCH_LOCK_BODY = `
     canvas.__crMap = map;
     wrap.appendChild(canvas);
     var ctx = canvas.getContext("2d");
+    var backWrap = document.createElement("div");
+    backWrap.setAttribute("data-cr-backdrop-wrap", "1");
+    backWrap.style.position = "absolute";
+    backWrap.style.zIndex = "0";
+    backWrap.style.pointerEvents = "none";
+    backWrap.style.transform = "none";
+    var backCanvas = document.createElement("canvas");
+    backCanvas.setAttribute("data-cr-backdrop", "1");
+    backCanvas.style.position = "absolute";
+    backCanvas.style.left = "0";
+    backCanvas.style.top = "0";
+    backCanvas.style.width = "100%";
+    backCanvas.style.height = "100%";
+    backCanvas.style.pointerEvents = "none";
+    backWrap.appendChild(backCanvas);
+    var backCtx = backCanvas.getContext("2d");
+    var drawnBackSig = null;
     var drawnZoom = null;
     var drawnEl = null;
     var cover = null;
@@ -186,15 +207,43 @@ export const PINCH_LOCK_BODY = `
       return { x: abs.x - level.origin.x, y: abs.y - level.origin.y };
     }
 
-    function traceRing(ring, level) {
+    function japanLevelBox(level) {
+      var nw = toLevel({ lat: ${JAPAN_LAND_BOX.maxLat}, lng: ${JAPAN_LAND_BOX.minLng} }, level);
+      var se = toLevel({ lat: ${JAPAN_LAND_BOX.minLat}, lng: ${JAPAN_LAND_BOX.maxLng} }, level);
+      return {
+        x: Math.min(nw.x, se.x),
+        y: Math.min(nw.y, se.y),
+        w: Math.abs(se.x - nw.x),
+        h: Math.abs(se.y - nw.y)
+      };
+    }
+
+    function asLatLng(pt) {
+      if (!pt) return null;
+      if (typeof pt.lat === "number") return pt;
+      if (typeof pt.latitude === "number") return { lat: pt.latitude, lng: pt.longitude };
+      if (pt.length >= 2) return { lat: pt[0], lng: pt[1] };
+      return null;
+    }
+
+    function backdropSig() {
+      var heat = (typeof window !== "undefined" && window.__CR_JAPAN_BACKDROP_HEAT) || [];
+      var s = String(heat.length);
+      for (var i = 0; i < heat.length; i++) {
+        s += ":" + (heat[i].fillColor || "") + "," + (heat[i].fillOpacity == null ? "" : heat[i].fillOpacity);
+      }
+      return s;
+    }
+
+    function traceRing(c, ring, level) {
       if (!ring.length) return;
       var p0 = toLevel(ring[0], level);
-      ctx.moveTo(p0.x, p0.y);
+      c.moveTo(p0.x, p0.y);
       for (var i = 1; i < ring.length; i++) {
         var p = toLevel(ring[i], level);
-        ctx.lineTo(p.x, p.y);
+        c.lineTo(p.x, p.y);
       }
-      ctx.closePath();
+      c.closePath();
     }
 
     function viewportBox(level) {
@@ -225,6 +274,82 @@ export const PINCH_LOCK_BODY = `
     function maybeReveal() {
       if (!wrap.parentNode || canvas.getAttribute("data-cr-drawn") !== "1") return;
       map.getContainer().classList.add("cr-ready");
+    }
+
+    function attachWraps(level) {
+      if (backWrap.parentNode !== level.el) {
+        if (level.el.firstChild) level.el.insertBefore(backWrap, level.el.firstChild);
+        else level.el.appendChild(backWrap);
+      }
+      if (wrap.parentNode !== level.el) level.el.appendChild(wrap);
+    }
+
+    function rebuildBackdrop() {
+      var level = tileLevel();
+      if (!level || !level.el || !backCtx) return;
+      var box = japanLevelBox(level);
+      if (!(box.w > 1) || !(box.h > 1)) return;
+      var sig = level.zoom + "|" + backdropSig();
+      if (sig === drawnBackSig && backWrap.parentNode === level.el) return;
+      var maxPx = 2048;
+      var fit = Math.min(1, maxPx / Math.max(box.w, box.h));
+      var w = Math.max(1, Math.round(box.w * fit));
+      var h = Math.max(1, Math.round(box.h * fit));
+      if (backCanvas.width !== w) backCanvas.width = w;
+      if (backCanvas.height !== h) backCanvas.height = h;
+      backWrap.style.left = box.x + "px";
+      backWrap.style.top = box.y + "px";
+      backWrap.style.width = box.w + "px";
+      backWrap.style.height = box.h + "px";
+      var sx = w / box.w, sy = h / box.h;
+      backCtx.setTransform(sx, 0, 0, sy, -box.x * sx, -box.y * sy);
+      backCtx.imageSmoothingEnabled = true;
+      backCtx.globalCompositeOperation = "source-over";
+      backCtx.globalAlpha = 1;
+      backCtx.fillStyle = "#0b1220";
+      backCtx.fillRect(box.x, box.y, box.w, box.h);
+      backCtx.globalCompositeOperation = "destination-out";
+      backCtx.beginPath();
+      var landRings = (typeof window !== "undefined" && window.__CR_JAPAN_LAND) || [];
+      for (var li = 0; li < landRings.length; li++) {
+        var raw = landRings[li];
+        if (!raw || raw.length < 3) continue;
+        var landRing = [];
+        for (var lp = 0; lp < raw.length; lp++) {
+          var ll = asLatLng(raw[lp]);
+          if (ll) landRing.push(ll);
+        }
+        if (landRing.length < 3) continue;
+        traceRing(backCtx, landRing, level);
+      }
+      backCtx.fill();
+      backCtx.globalCompositeOperation = "destination-over";
+      backCtx.fillStyle = "${DARK_TILE_LAND_COLOR}";
+      backCtx.fillRect(box.x, box.y, box.w, box.h);
+      backCtx.globalCompositeOperation = "source-over";
+      var heats = (typeof window !== "undefined" && window.__CR_JAPAN_BACKDROP_HEAT) || [];
+      for (var hi = 0; hi < heats.length; hi++) {
+        var cell = heats[hi];
+        var rings = cell.rings || [];
+        backCtx.fillStyle = cell.fillColor || "#86efac";
+        for (var hr = 0; hr < rings.length; hr++) {
+          var ring = [];
+          var src = rings[hr] || [];
+          for (var rp = 0; rp < src.length; rp++) {
+            var pt = asLatLng(src[rp]);
+            if (pt) ring.push(pt);
+          }
+          if (ring.length < 3) continue;
+          backCtx.beginPath();
+          traceRing(backCtx, ring, level);
+          backCtx.globalAlpha = cell.fillOpacity == null ? 0.42 : cell.fillOpacity;
+          backCtx.fill("nonzero");
+        }
+        backCtx.globalAlpha = 1;
+      }
+      attachWraps(level);
+      drawnBackSig = sig;
+      backCanvas.__crBackdrop = 1;
     }
 
     function rebuild() {
@@ -284,8 +409,6 @@ export const PINCH_LOCK_BODY = `
         else if (cls.indexOf("cr-cluster") >= 0) clusters.push(layer);
         else if (layer.getRadius) dots.push(layer);
       });
-      ctx.fillStyle = "#0b1220";
-      ctx.fillRect(minX, minY, w, h);
       var viewLatLng = map.getBounds();
       var south = viewLatLng.getSouth();
       var north = viewLatLng.getNorth();
@@ -299,15 +422,9 @@ export const PINCH_LOCK_BODY = `
         return box.maxLat >= south - latPad && box.minLat <= north + latPad &&
           box.maxLng >= west - lngPad && box.minLng <= east + lngPad;
       }
-      function asLatLng(pt) {
-        if (!pt) return null;
-        if (typeof pt.lat === "number") return pt;
-        if (typeof pt.latitude === "number") return { lat: pt.latitude, lng: pt.longitude };
-        if (pt.length >= 2) return { lat: pt[0], lng: pt[1] };
-        return null;
-      }
-      var punched = 0;
-      ctx.globalCompositeOperation = "destination-out";
+      var painted = 0;
+      ctx.globalCompositeOperation = "source-over";
+      ctx.fillStyle = "${DARK_TILE_LAND_COLOR}";
       ctx.beginPath();
       var landRings = (typeof window !== "undefined" && window.__CR_JAPAN_LAND) || [];
       for (var li = 0; li < landRings.length; li++) {
@@ -319,29 +436,15 @@ export const PINCH_LOCK_BODY = `
           if (ll) landRing.push(ll);
         }
         if (landRing.length < 3 || !ringOnScreen(landRing)) continue;
-        traceRing(landRing, level);
-        punched += 1;
-      }
-      for (var m = 0; m < heats.length; m++) {
-        var punchRings = [];
-        flattenRings(heats[m].getLatLngs(), punchRings);
-        for (var r = 0; r < punchRings.length; r++) {
-          if (!ringOnScreen(punchRings[r])) continue;
-          traceRing(punchRings[r], level);
-          punched += 1;
-        }
+        traceRing(ctx, landRing, level);
+        painted += 1;
       }
       ctx.fill();
-      ctx.globalCompositeOperation = "destination-over";
-      ctx.fillStyle = "${DARK_TILE_LAND_COLOR}";
-      ctx.fillRect(minX, minY, w, h);
-      ctx.globalCompositeOperation = "source-over";
       for (var hi = 0; hi < heats.length; hi++) {
         var layer = heats[hi];
         var opt = layer.options || {};
         var heatRings = [];
         flattenRings(layer.getLatLngs(), heatRings);
-        ctx.fillStyle = opt.fillColor || opt.color || "#000";
         ctx.strokeStyle = opt.color || "#000";
         ctx.lineWidth = opt.weight || 0;
         ctx.lineJoin = opt.lineJoin || "round";
@@ -349,13 +452,18 @@ export const PINCH_LOCK_BODY = `
         for (var hr = 0; hr < heatRings.length; hr++) {
           if (!ringOnScreen(heatRings[hr])) continue;
           ctx.beginPath();
-          traceRing(heatRings[hr], level);
+          traceRing(ctx, heatRings[hr], level);
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = "${DARK_TILE_LAND_COLOR}";
+          ctx.fill("nonzero");
+          ctx.fillStyle = opt.fillColor || opt.color || "#000";
           ctx.globalAlpha = opt.fillOpacity == null ? 0 : opt.fillOpacity;
           ctx.fill("nonzero");
           if (opt.stroke !== false && opt.weight) {
             ctx.globalAlpha = opt.opacity == null ? 1 : opt.opacity;
             ctx.stroke();
           }
+          painted += 1;
         }
         ctx.globalAlpha = 1;
         if (opt.interactive) hitLayers.push({ layer: layer, rings: heatRings });
@@ -432,11 +540,11 @@ export const PINCH_LOCK_BODY = `
         ctx.globalAlpha = 1;
         pinHits.push({ layer: cl, x: cAt.x, y: cAt.y, r: Math.max(cR, 14 / scale) });
       }
-      if (wrap.parentNode !== level.el) level.el.appendChild(wrap);
+      attachWraps(level);
       drawnZoom = level.zoom;
       drawnEl = level.el;
       cover = { x: minX, y: minY, w: w, h: h };
-      canvas.setAttribute("data-cr-drawn", heats.length || punched || dots.length || clusters.length ? "1" : "0");
+      canvas.setAttribute("data-cr-drawn", painted || dots.length || clusters.length ? "1" : "0");
       canvas.__crRebuilds = (canvas.__crRebuilds || 0) + 1;
       canvas.__crLastRebuildMs = (typeof performance !== "undefined" ? performance.now() : 0) - t0;
       canvas.__crWidth = canvas.width;
@@ -499,9 +607,10 @@ export const PINCH_LOCK_BODY = `
         scheduled = false;
         var level = tileLevel();
         if (!level || !level.el) return;
+        rebuildBackdrop();
         if (wrap.parentNode !== level.el) dirty = true;
         if (!dirty && coversViewport(level)) {
-          if (wrap.parentNode !== level.el) level.el.appendChild(wrap);
+          attachWraps(level);
           maybeReveal();
           return;
         }
@@ -529,7 +638,7 @@ export const PINCH_LOCK_BODY = `
     map.on("zoom move", function () {
       var level = tileLevel();
       if (!level || !level.el) return;
-      if (wrap.parentNode !== level.el || !coversViewport(level)) schedule(true);
+      if (wrap.parentNode !== level.el || backWrap.parentNode !== level.el || !coversViewport(level)) schedule(true);
     });
     map.on("resize", function () { schedule(true); });
     map.on("tileload", function () {

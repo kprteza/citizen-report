@@ -26,6 +26,8 @@ export {
   needsMunicipalityGeometry,
   resolveMapTier,
 } from "./mapTier";
+export { mapLayerState } from "./mapLayerState";
+export type { MapLayerState } from "./mapLayerState";
 export { sameMapZoom } from "./mapView";
 export type { MapTierState } from "./mapTier";
 

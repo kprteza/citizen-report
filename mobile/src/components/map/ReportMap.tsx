@@ -169,6 +169,7 @@ ${LEAFLET_CSS}
   window.__CR_JAPAN_LAND = ${JSON.stringify(
     japanLandFillRings().map((ring) => ring.map((pt) => [pt.latitude, pt.longitude])),
   )};
+  window.__CR_JAPAN_BACKDROP_HEAT = window.__CR_JAPAN_BACKDROP_HEAT || [];
   var ISSUE_GLYPHS = ${JSON.stringify(ISSUE_ICON_GLYPHS)};
   function issueIconHtml(type, color, selected) {
     var size = selected ? ${ISSUE_ICON_SIZE_SELECTED} : ${ISSUE_ICON_SIZE};
@@ -394,6 +395,9 @@ ${LEAFLET_CSS}
 
     setOverlay: function(data) {
       overlayGroup.clearLayers();
+      if (data.backdropHeat && data.backdropHeat.length) {
+        window.__CR_JAPAN_BACKDROP_HEAT = data.backdropHeat;
+      }
       var heatInteractive = !data.showStreetTiles && data.heatPolys && data.heatPolys.length;
 
       if (data.heatPolys) {
@@ -802,6 +806,14 @@ export default function ReportMap({
       showPins: showStreetTiles ? true : showPins,
       showStreetTiles,
       heatPolys,
+      backdropHeat:
+        heatPaintLayer === "macro"
+          ? heatPolys.map((hp) => ({
+              fillColor: hp.fillColor,
+              fillOpacity: hp.fillOpacity,
+              rings: hp.rings,
+            }))
+          : undefined,
       badges,
       clusters,
       pins,

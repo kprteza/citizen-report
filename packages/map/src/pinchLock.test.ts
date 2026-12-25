@@ -85,8 +85,11 @@ test("the tile filter is not on the pane leaflet transforms", () => {
   assert.doesNotMatch(LEAFLET_PINCH_CSS, /cr-streets \.leaflet-cr-dark-pane\{opacity:0/);
   assert.match(LEAFLET_PINCH_CSS, /leaflet-cr-street-pane\{opacity:0;transition:/);
   assert.match(LEAFLET_PINCH_CSS, /cr-streets \.leaflet-cr-street-pane\{opacity:1/);
-  assert.match(LEAFLET_PINCH_CSS, /cr-streets \[data-cr-lock-wrap\]\{opacity:0/);
-  assert.match(LEAFLET_PINCH_CSS, /\[data-cr-lock-wrap\]\{transition:/);
+  assert.match(
+    LEAFLET_PINCH_CSS,
+    /cr-streets \[data-cr-lock-wrap\].*\[data-cr-backdrop-wrap\]\{opacity:0/,
+  );
+  assert.match(LEAFLET_PINCH_CSS, /\[data-cr-lock-wrap\],\[data-cr-backdrop-wrap\]\{transition:/);
   assert.match(LEAFLET_PINCH_CSS, /cr-streets-snap \.leaflet-cr-street-pane/);
   assert.match(LEAFLET_PINCH_CSS, /transition:none/);
   assert.match(LEAFLET_PINCH_CSS, /cr-ready/);
@@ -149,6 +152,11 @@ test("the lock paints onto the tile container and does not steal the pinch", () 
   assert.match(PINCH_LOCK_BODY, /devicePixelRatio \|\| 1, 2/);
   assert.match(PINCH_LOCK_BODY, /padFrac = 1\.6/);
   assert.match(PINCH_LOCK_BODY, /__CR_JAPAN_LAND/);
+  assert.match(PINCH_LOCK_BODY, /__CR_JAPAN_BACKDROP_HEAT/);
+  assert.match(PINCH_LOCK_BODY, /data-cr-backdrop-wrap/);
+  assert.match(PINCH_LOCK_BODY, /rebuildBackdrop/);
+  assert.match(PINCH_LOCK_BODY, /insertBefore\(backWrap/);
+  assert.match(PINCH_LOCK_BODY, /maxPx = 2048/);
   assert.match(PINCH_LOCK_BODY, /__crSingleLevel/);
   assert.match(PINCH_LOCK_BODY, /updateWhenIdle: false/);
   assert.match(PINCH_LOCK_BODY, /cr-japan-land-fill/);
@@ -204,4 +212,16 @@ test("the lock does not reproject Japan on every pinch or pan frame", () => {
   assert.match(PINCH_LOCK_BODY, /devicePixelRatio \|\| 1, 2/);
   assert.match(PINCH_LOCK_BODY, /maxPx = \/iP\(hone\|ad\|od\)\/\.test\(ua\) \? 4096 : 8192/);
   assert.doesNotMatch(PINCH_LOCK_BODY, /android \? 1/);
+});
+
+test("high-res sheet stays transparent outside land so the Japan backdrop shows through", () => {
+  assert.match(PINCH_LOCK_BODY, /rebuildBackdrop/);
+  assert.match(PINCH_LOCK_BODY, /backCanvas.setAttribute\("data-cr-backdrop"/);
+  const rebuildStart = PINCH_LOCK_BODY.indexOf("function rebuild()");
+  const rebuildEnd = PINCH_LOCK_BODY.indexOf("function schedule(");
+  assert.ok(rebuildStart >= 0 && rebuildEnd > rebuildStart);
+  const rebuild = PINCH_LOCK_BODY.slice(rebuildStart, rebuildEnd);
+  assert.doesNotMatch(rebuild, /fillStyle = "#0b1220"/);
+  assert.doesNotMatch(rebuild, /destination-out/);
+  assert.match(rebuild, /fillStyle = "#232227"/);
 });

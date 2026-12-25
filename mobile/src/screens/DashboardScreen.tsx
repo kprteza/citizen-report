@@ -44,7 +44,7 @@ import {
   rollupMunicipalityHeat,
   createMapTierSession,
   loadGeometryForView,
-  resolveMapTier,
+  mapLayerState,
   sameMapZoom,
   type HeatCellLayer,
   PIN_MODE_ON_MAX_SQ_KM,
@@ -216,7 +216,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
 
   const [mapView, setMapView] = useState<MapRegionView>(scopeView.view);
   const mapViewRef = useRef(mapView);
-  /** Camera whose zoom last ran `resolveMapTier`. Pans do not retier. */
+  /** Camera whose zoom last ran `mapLayerState`. Pans do not retier. */
   const lastTierViewRef = useRef<MapRegionView | null>(scopeView.view);
   const [pinMode, setPinMode] = useState(false);
   const pinModeRef = useRef(pinMode);
@@ -276,13 +276,13 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     lastScopeCameraKey.current = scopeCameraKey;
     mapViewRef.current = scopeView.view;
     lastTierViewRef.current = scopeView.view;
-    const nextHeat = heatLayerForView(scopeView.view);
-    pinModeRef.current = false;
-    heatLayerRef.current = nextHeat;
-    setPinMode(false);
+    const sheet = mapLayerState(scopeView.view);
+    pinModeRef.current = sheet.street;
+    heatLayerRef.current = sheet.heat;
+    setPinMode(sheet.street);
     setSelectedMarker(null);
     setPickedCell(null);
-    setHeatLayer(nextHeat);
+    setHeatLayer(sheet.heat);
     focusSeqRef.current += 1;
     setFocusTarget({
       view: scopeView.view,
@@ -324,14 +324,14 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
   );
 
   const handleRecenter = useCallback(() => {
-    const nextHeat = heatLayerForView(scopeView.view);
+    const sheet = mapLayerState(scopeView.view);
     const nextView = sanitizeMapRegion(clampMapRegion(scopeView.view));
-    pinModeRef.current = false;
-    heatLayerRef.current = nextHeat;
+    pinModeRef.current = sheet.street;
+    heatLayerRef.current = sheet.heat;
     lastTierViewRef.current = nextView;
     mapViewRef.current = nextView;
-    setPinMode(false);
-    setHeatLayer(nextHeat);
+    setPinMode(sheet.street);
+    setHeatLayer(sheet.heat);
     setMapView(nextView);
     setSelectedMarker(null);
     setPickedCell(null);
@@ -425,27 +425,21 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     if (lastTier && sameMapZoom(lastTier, clamped)) return;
     lastTierViewRef.current = clamped;
     const token = tierSessionRef.current.begin();
-    const immediate = resolveMapTier(
-      { heat: heatLayerRef.current, pins: pinModeRef.current },
-      clamped,
-    );
+    const immediate = mapLayerState(clamped);
     heatLayerRef.current = immediate.heat;
-    pinModeRef.current = immediate.pins;
+    pinModeRef.current = immediate.street;
     setHeatLayer(immediate.heat);
-    setPinMode(immediate.pins);
-    if (immediate.pins) setPickedCell(null);
+    setPinMode(immediate.street);
+    if (immediate.street) setPickedCell(null);
     void loading.then(() => {
       if (!tierSessionRef.current.isCurrent(token)) return;
       const zoomView = lastTierViewRef.current ?? mapViewRef.current;
-      const settled = resolveMapTier(
-        { heat: heatLayerRef.current, pins: pinModeRef.current },
-        zoomView,
-      );
+      const settled = mapLayerState(zoomView);
       heatLayerRef.current = settled.heat;
-      pinModeRef.current = settled.pins;
+      pinModeRef.current = settled.street;
       setHeatLayer(settled.heat);
-      setPinMode(settled.pins);
-      if (settled.pins) setPickedCell(null);
+      setPinMode(settled.street);
+      if (settled.street) setPickedCell(null);
     });
   }, []);
 
@@ -615,6 +609,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     );
   }, [displayHeatLayer, layer, observedSince]);
 
+  /** Overlay markers: same as `mapLayerState(view).overlayMarkers`. Pans do not recompute the sheet. */
   const overlayDots = pinMode || displayHeatLayer === "municipality";
 
   useEffect(() => {
@@ -655,35 +650,38 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     const sameFilter = Boolean(cached && cached.filter === layer && cached.since === sinceKey);
     pinInflightRef.current = { filter: layer, since: sinceKey, bbox: fetchBbox };
 
-    const timer = setTimeout(() => {
-      void (async () => {
-        try {
-          const data = await fetchReports(
-            clientConfig(deviceId ?? "dashboard"),
-            {
-              issueType: layer === "all" ? undefined : layer,
-              bbox: fetchBbox,
-              limit: 500,
-              observedSince,
-            },
-            fetch,
-          );
-          if (seq !== pinFetchSeqRef.current) return;
-          pinCacheRef.current = { filter: layer, since: sinceKey, bbox: fetchBbox };
-          setPinReports((prev) => (sameFilter ? mergePinReports(prev, data) : data));
-          mapLog("pin reports loaded", { count: data.length });
-        } catch (err) {
-          if (seq !== pinFetchSeqRef.current || isAbortError(err)) return;
-          reportError(err, {
-            area: "dashboard",
-            action: "fetchPinReports",
-            extra: { scope, layer },
-          });
-        } finally {
-          if (pinInflightRef.current?.bbox === fetchBbox) pinInflightRef.current = null;
-        }
-      })();
-    }, cached ? 50 : 0);
+    const timer = setTimeout(
+      () => {
+        void (async () => {
+          try {
+            const data = await fetchReports(
+              clientConfig(deviceId ?? "dashboard"),
+              {
+                issueType: layer === "all" ? undefined : layer,
+                bbox: fetchBbox,
+                limit: 500,
+                observedSince,
+              },
+              fetch,
+            );
+            if (seq !== pinFetchSeqRef.current) return;
+            pinCacheRef.current = { filter: layer, since: sinceKey, bbox: fetchBbox };
+            setPinReports((prev) => (sameFilter ? mergePinReports(prev, data) : data));
+            mapLog("pin reports loaded", { count: data.length });
+          } catch (err) {
+            if (seq !== pinFetchSeqRef.current || isAbortError(err)) return;
+            reportError(err, {
+              area: "dashboard",
+              action: "fetchPinReports",
+              extra: { scope, layer },
+            });
+          } finally {
+            if (pinInflightRef.current?.bbox === fetchBbox) pinInflightRef.current = null;
+          }
+        })();
+      },
+      cached ? 50 : 0,
+    );
 
     return () => {
       clearTimeout(timer);
@@ -736,15 +734,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
       mapLog("heat cells", { layer: displayHeatLayer, cells: cells.length, ms: +ms.toFixed(1) });
     }
     return cells;
-  }, [
-    heatState,
-    mapView,
-    observedSince,
-    displayHeatLayer,
-    layer,
-    scopeReports,
-    muniTick,
-  ]);
+  }, [heatState, mapView, observedSince, displayHeatLayer, layer, scopeReports, muniTick]);
 
   const heatOverlay = useHeatOverlayTransition(displayHeatLayer, heatCellsImmediate);
   heatGestureHandlerRef.current = heatOverlay.onMapGestureChange;
@@ -755,15 +745,12 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
       setMuniTick((n) => n + 1);
       if (mapPinchingRef.current) return;
       const zoomView = lastTierViewRef.current ?? mapViewRef.current;
-      const settled = resolveMapTier(
-        { heat: heatLayerRef.current, pins: pinModeRef.current },
-        zoomView,
-      );
+      const settled = mapLayerState(zoomView);
       heatLayerRef.current = settled.heat;
-      pinModeRef.current = settled.pins;
+      pinModeRef.current = settled.street;
       setHeatLayer(settled.heat);
-      setPinMode(settled.pins);
-      if (settled.pins) setPickedCell(null);
+      setPinMode(settled.street);
+      if (settled.street) setPickedCell(null);
     };
     const unsubMuni = subscribeMunicipalityBoundaries(onGeo);
     const unsubPref = subscribePrefectureBoundaries(onGeo);
