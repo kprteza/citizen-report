@@ -34,11 +34,16 @@ import {
   heatPartsToGeoJSON,
   iconsToGeoJSON,
   issueIconImageId,
+  japanLandGeoJSON,
   labelsToGeoJSON,
   municipalityPrefecturesNeeded,
 } from "../../../../packages/map/src/index";
 import type { HeatCellView, MapMarker, MapRegionView, ReportMapProps } from "./types";
 import { MAPLIBRE_HTML } from "./maplibreWebViewHtml";
+import { appendPayloadScript, payloadChunks } from "./maplibreInject";
+import { MAPLIBRE_JS } from "./maplibreJs";
+
+const JAPAN_LAND_JSON = JSON.stringify(japanLandGeoJSON());
 
 type MapLibreHostProps = ReportMapProps & { onEngineFallback?: () => void };
 
@@ -81,6 +86,7 @@ export default function MapLibreReportMap({
   const [mapSize, setMapSize] = useState({ width: 0, height: 0 });
   const lastScopeKey = useRef<string | undefined>(undefined);
   const lastReported = useRef<MapRegionView>(sanitizeMapRegion(view));
+  const injectedRef = useRef(false);
 
   const safeView = sanitizeMapRegion(view);
   const targetView = sanitizeMapRegion(recenterView ?? view);
@@ -277,13 +283,50 @@ export default function MapLibreReportMap({
   useEffect(() => {
     setReady(false);
     setFailed(false);
+    injectedRef.current = false;
   }, [mountKey]);
 
   useEffect(() => {
     if (ready) return;
-    const timer = setTimeout(() => setFailed(true), 12000);
+    const timer = setTimeout(() => {
+      setFailed(true);
+      onEngineFallback?.();
+    }, 16000);
     return () => clearTimeout(timer);
-  }, [ready, mountKey]);
+  }, [ready, mountKey, onEngineFallback]);
+
+  const startMapLibre = useCallback(() => {
+    if (injectedRef.current) return;
+    injectedRef.current = true;
+    console.log("[citizen-map] injecting MapLibre into WebView", {
+      jsChars: MAPLIBRE_JS.length,
+      landChars: JAPAN_LAND_JSON.length,
+    });
+    for (const chunk of payloadChunks(MAPLIBRE_JS)) {
+      inject(appendPayloadScript("__CR_ML_SRC", chunk));
+    }
+    for (const chunk of payloadChunks(JAPAN_LAND_JSON)) {
+      inject(appendPayloadScript("__CR_LAND_SRC", chunk));
+    }
+    inject(`
+      (function(){
+        try {
+          (0,eval)(window.__CR_ML_SRC);
+          window.__CR_ML_SRC = "";
+          window.__CR_LAND = JSON.parse(window.__CR_LAND_SRC || '{"type":"FeatureCollection","features":[]}');
+          window.__CR_LAND_SRC = "";
+          if (!window.maplibregl) throw new Error("maplibre eval produced no global");
+          if (typeof window.__CR_START !== "function") throw new Error("map bootstrap missing");
+          window.__CR_START();
+        } catch (e) {
+          var message = e && e.message ? e.message : String(e);
+          if (window.ReactNativeWebView) {
+            window.ReactNativeWebView.postMessage(JSON.stringify({ type: "init-failed", message: message }));
+          }
+        }
+      })()
+    `);
+  }, [inject]);
 
   const handleMessage = useCallback(
     (event: WebViewMessageEvent) => {
@@ -296,9 +339,17 @@ export default function MapLibreReportMap({
           | { type: "selectCluster"; view: MapRegionView }
           | { type: "selectMarker"; id: string }
           | { type: "clearMarker" }
-          | { type: "webgl-unavailable" };
+          | { type: "webgl-unavailable" }
+          | { type: "init-failed"; message?: string }
+          | { type: "error"; message?: string; source?: string; line?: number; col?: number };
 
-        if (msg.type === "webgl-unavailable") {
+        if (msg.type === "error") {
+          console.error("[citizen-map] webview", msg.source || "page", msg.message, msg.line, msg.col);
+        } else if (msg.type === "webgl-unavailable") {
+          console.error("[citizen-map] WebGL unavailable; falling back to Leaflet");
+          onEngineFallback?.();
+        } else if (msg.type === "init-failed") {
+          console.error("[citizen-map] MapLibre init failed", msg.message);
           onEngineFallback?.();
         } else if (msg.type === "ready") {
           setReady(true);
@@ -370,6 +421,10 @@ export default function MapLibreReportMap({
         originWhitelist={["*"]}
         javaScriptEnabled
         domStorageEnabled
+        allowFileAccess
+        allowUniversalAccessFromFileURLs
+        mixedContentMode="always"
+        setSupportMultipleWindows={false}
         scrollEnabled={false}
         nestedScrollEnabled
         bounces={false}
@@ -380,9 +435,16 @@ export default function MapLibreReportMap({
         showsVerticalScrollIndicator={false}
         androidLayerType="hardware"
         style={styles.webview}
+        onLoadEnd={startMapLibre}
         onMessage={handleMessage}
-        onError={() => setFailed(true)}
-        onHttpError={() => setFailed(true)}
+        onError={() => {
+          console.error("[citizen-map] WebView onError");
+          setFailed(true);
+        }}
+        onHttpError={() => {
+          console.error("[citizen-map] WebView onHttpError");
+          setFailed(true);
+        }}
       />
       {!ready ? (
         <View style={styles.loading} pointerEvents="none">
