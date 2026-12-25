@@ -1,5 +1,4 @@
 import { STREET_CROSSFADE_MS, STREET_TILE_MAX_ZOOM } from "../../../../packages/map/src/basemap";
-import { japanBootPreviewCss, japanBootPreviewHtml } from "../../../../packages/map/src/japanBootPreview";
 import {
   ISSUE_ICON_COLORS,
   ISSUE_ICON_FALLBACK_COLOR,
@@ -45,7 +44,6 @@ export const MAPLIBRE_HTML = `<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
 <style>
 ${MAPLIBRE_HOST_CSS}
-${japanBootPreviewCss()}
 html, body, #map {
   margin: 0; padding: 0; width: 100%; height: 100%;
   background: ${MAP_SEA_COLOR};
@@ -58,7 +56,6 @@ html, body, #map {
 </head>
 <body>
 <div id="map"></div>
-${japanBootPreviewHtml()}
 <script>
 (function() {
   window.__CR_T0 = Date.now();
@@ -513,12 +510,6 @@ ${japanBootPreviewHtml()}
       if (id) post({ type: "selectCell", id: String(id) });
     });
 
-    function hideBootPreview() {
-      var el = document.getElementById("cr-boot");
-      if (!el || el.classList.contains("cr-boot-hide")) return;
-      el.classList.add("cr-boot-hide");
-      setTimeout(function() { el.style.display = "none"; }, ${STREET_CROSSFADE_MS} + 40);
-    }
     function bootReady() {
       if (window.__CR_READY) return;
       mark("style.load");
@@ -531,8 +522,6 @@ ${japanBootPreviewHtml()}
       window.__CR_READY = true;
       mark("ready");
       post({ type: "ready" });
-      map.once("idle", hideBootPreview);
-      setTimeout(hideBootPreview, 2400);
     }
     map.once("style.load", bootReady);
     map.once("load", bootReady);

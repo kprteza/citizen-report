@@ -4,7 +4,13 @@ import {
   PIN_DOT_FILL_OPACITY,
   STREET_CROSSFADE_MS,
 } from "./basemap";
-import { HEAT_BORDER_COLOR } from "./heatFillStyle";
+import {
+  ADMIN_BORDER_COLOR,
+  ADMIN_BORDER_MACRO_WIDTH,
+  ADMIN_BORDER_MUNICIPALITY_DASHARRAY,
+  ADMIN_BORDER_MUNICIPALITY_WIDTH,
+  ADMIN_BORDER_PREFECTURE_WIDTH,
+} from "./adminBorders";
 import {
   japanFillZoom,
   japanFitCamera,
@@ -38,7 +44,7 @@ export const MAP_SEA_COLOR = "#0c121f";
 export const MAP_LAND_COLOR = DARK_TILE_LAND_COLOR;
 export const MAP_LAND_CHARCOAL = "#1d2230";
 export const MAP_COAST_COLOR = "rgba(232, 238, 247, 0.58)";
-export const MAP_INTERNAL_LINE_COLOR = HEAT_BORDER_COLOR;
+export const MAP_INTERNAL_LINE_COLOR = ADMIN_BORDER_COLOR;
 export const MAP_LABEL_COLOR = "#e8eef7";
 export const MAP_LABEL_HALO = "rgba(11, 18, 32, 0.92)";
 export const MAP_MAX_ZOOM = 18;
@@ -78,7 +84,9 @@ export const MAPLIBRE_LAYER_IDS = {
   japanLand: "cr-japan-land-fill",
   heatFill: "cr-heat-fill",
   coast: "cr-coast",
-  internal: "cr-internal-line",
+  internalMacro: "cr-admin-macro",
+  internalPrefecture: "cr-admin-prefecture",
+  internalMunicipality: "cr-admin-municipality",
   park: "cr-street-park",
   river: "cr-street-river",
   roadPath: "cr-street-path",
@@ -114,7 +122,9 @@ export const STREET_LAYER_IDS = [
 
 export const HEAT_LAYER_IDS = [
   MAPLIBRE_LAYER_IDS.heatFill,
-  MAPLIBRE_LAYER_IDS.internal,
+  MAPLIBRE_LAYER_IDS.internalMacro,
+  MAPLIBRE_LAYER_IDS.internalPrefecture,
+  MAPLIBRE_LAYER_IDS.internalMunicipality,
   MAPLIBRE_LAYER_IDS.areaLabel,
 ] as const;
 
@@ -343,20 +353,41 @@ export function buildCitizenMapStyle(): Record<string, unknown> {
         layout: { "line-join": "round", "line-cap": "round" },
       },
       {
-        id: MAPLIBRE_LAYER_IDS.internal,
+        id: MAPLIBRE_LAYER_IDS.internalMacro,
         type: "line",
         source: MAPLIBRE_SOURCE_IDS.heat,
+        filter: ["==", ["get", "layer"], "macro"],
         paint: {
           "line-color": MAP_INTERNAL_LINE_COLOR,
-          "line-width": zoomWidth([
-            [5, 0.45],
-            [9, 0.65],
-            [13, 0.85],
-          ]),
-          "line-dasharray": [1.6, 1.8],
+          "line-width": ADMIN_BORDER_MACRO_WIDTH,
           "line-opacity": 1,
         },
         layout: { "line-join": "round", "line-cap": "round" },
+      },
+      {
+        id: MAPLIBRE_LAYER_IDS.internalPrefecture,
+        type: "line",
+        source: MAPLIBRE_SOURCE_IDS.heat,
+        filter: ["==", ["get", "layer"], "prefecture"],
+        paint: {
+          "line-color": MAP_INTERNAL_LINE_COLOR,
+          "line-width": ADMIN_BORDER_PREFECTURE_WIDTH,
+          "line-opacity": 1,
+        },
+        layout: { "line-join": "round", "line-cap": "round" },
+      },
+      {
+        id: MAPLIBRE_LAYER_IDS.internalMunicipality,
+        type: "line",
+        source: MAPLIBRE_SOURCE_IDS.heat,
+        filter: ["==", ["get", "layer"], "municipality"],
+        paint: {
+          "line-color": MAP_INTERNAL_LINE_COLOR,
+          "line-width": ADMIN_BORDER_MUNICIPALITY_WIDTH,
+          "line-dasharray": ADMIN_BORDER_MUNICIPALITY_DASHARRAY,
+          "line-opacity": 1,
+        },
+        layout: { "line-join": "round", "line-cap": "butt" },
       },
       {
         id: MAPLIBRE_LAYER_IDS.roadLabel,
@@ -562,7 +593,9 @@ export function streetHeatPaintOps(street: boolean): StreetHeatPaintOp[] {
     },
     { layer: MAPLIBRE_LAYER_IDS.coast, property: "line-opacity", value: street ? 0 : 1 },
     { layer: MAPLIBRE_LAYER_IDS.heatFill, property: "fill-opacity", value: street ? 0 : 1 },
-    { layer: MAPLIBRE_LAYER_IDS.internal, property: "line-opacity", value: heat },
+    { layer: MAPLIBRE_LAYER_IDS.internalMacro, property: "line-opacity", value: heat },
+    { layer: MAPLIBRE_LAYER_IDS.internalPrefecture, property: "line-opacity", value: heat },
+    { layer: MAPLIBRE_LAYER_IDS.internalMunicipality, property: "line-opacity", value: heat },
     { layer: MAPLIBRE_LAYER_IDS.areaLabel, property: "text-opacity", value: street ? 0 : 1 },
     { layer: MAPLIBRE_LAYER_IDS.park, property: "fill-opacity", value: street ? 1 : 0 },
     { layer: MAPLIBRE_LAYER_IDS.river, property: "line-opacity", value: roads },

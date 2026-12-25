@@ -160,13 +160,15 @@ export {
 } from "./mapEngine";
 export type { MapEngine, MapRendererStrategy } from "./mapEngine";
 export {
-  JAPAN_BOOT_LAND_COLOR,
-  JAPAN_BOOT_STORAGE_KEY,
-  bootMacroFillById,
-  japanBootPreviewCss,
-  japanBootPreviewHtml,
-  japanBootSvgMarkup,
-} from "./japanBootPreview";
+  ADMIN_BORDER_COLOR,
+  ADMIN_BORDER_MACRO_WIDTH,
+  ADMIN_BORDER_MUNICIPALITY_DASHARRAY,
+  ADMIN_BORDER_MUNICIPALITY_LEAFLET_DASH,
+  ADMIN_BORDER_MUNICIPALITY_WIDTH,
+  ADMIN_BORDER_PREFECTURE_WIDTH,
+  adminBorderKind,
+} from "./adminBorders";
+export type { AdminBorderKind } from "./adminBorders";
 export {
   MAP_COAST_COLOR,
   MAP_LAND_COLOR,

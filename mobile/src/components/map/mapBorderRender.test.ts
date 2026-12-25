@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { JAPAN_NATIONAL_VIEW } from "./japanMapLimits";
 import {
   geometryLodForHeatLayer,
+  heatPolygonStroke,
   prefectureBorderDisplay,
   prefectureDisplayLodForView,
   simplifyRing,
@@ -45,4 +46,34 @@ test("heat tier drives border LOD, not viewport area alone", () => {
   const prefHeat = prefectureBorderDisplay(JAPAN_NATIONAL_VIEW, "prefecture");
   assert.equal(prefHeat.lod, geometryLodForHeatLayer("prefecture"));
   assert.equal(prefHeat.lod, "detail");
+});
+
+test("heat polygon stroke is solid for region/prefecture and dashed for municipality", () => {
+  const view = JAPAN_NATIONAL_VIEW;
+  const macro = heatPolygonStroke(
+    { id: "kanto", layer: "macro", count: 1, color: "#fff" },
+    view,
+    true,
+    "macro",
+  );
+  const pref = heatPolygonStroke(
+    { id: "13", layer: "prefecture", count: 1, color: "#fff" },
+    view,
+    true,
+    "prefecture",
+  );
+  const muni = heatPolygonStroke(
+    { id: "131016", layer: "municipality", count: 1, color: "#fff" },
+    view,
+    true,
+    "municipality",
+  );
+  assert.equal(macro.width, 1.9);
+  assert.equal(macro.dashArray, undefined);
+  assert.equal(pref.width, 1.05);
+  assert.equal(pref.dashArray, undefined);
+  assert.equal(muni.width, 0.85);
+  assert.equal(muni.dashArray, "8, 10");
+  assert.ok(macro.width > pref.width);
+  assert.ok(pref.width > muni.width);
 });

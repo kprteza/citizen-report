@@ -10,9 +10,6 @@ import {
   MAP_SEA_COLOR,
   MAPLIBRE_HOST_CSS,
   MAPLIBRE_LAYER_IDS,
-  bootMacroFillById,
-  japanBootPreviewCss,
-  japanBootSvgMarkup,
   MAPLIBRE_SOURCE_IDS,
   STREET_CROSSFADE_MS,
   STREET_TILE_MAX_ZOOM,
@@ -79,7 +76,6 @@ function ensureMapLibreCss() {
   style.textContent =
     "html,body,#root{width:100%;height:100%;}" +
     MAPLIBRE_HOST_CSS +
-    japanBootPreviewCss() +
     ".cr-maplibre-host{touch-action:none;overscroll-behavior:none;}";
   document.head.appendChild(style);
 }
@@ -223,8 +219,6 @@ export default function MapLibreReportMap({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const [mapReady, setMapReady] = useState(false);
-  const [mapRevealed, setMapRevealed] = useState(false);
-  const [bootGone, setBootGone] = useState(false);
   const showStreetTiles = showStreetTilesProp ?? false;
   const streetRef = useRef(showStreetTiles);
   streetRef.current = showStreetTiles;
@@ -403,8 +397,6 @@ export default function MapLibreReportMap({
       geoSource(map, MAPLIBRE_SOURCE_IDS.japanLand)?.setData(japanLandGeoJSON() as never);
       applyStreetFade(map, streetRef.current, true);
       setMapReady(true);
-      map.once("idle", () => setMapRevealed(true));
-      window.setTimeout(() => setMapRevealed(true), 2400);
     };
     map.once("style.load", onStyleReady);
     map.once("load", onStyleReady);
@@ -555,22 +547,6 @@ export default function MapLibreReportMap({
   markersRef.current = markers;
 
   useEffect(() => {
-    if (typeof document === "undefined") return;
-    const by = bootMacroFillById(heatCells);
-    document.querySelectorAll("#cr-boot [data-region]").forEach((el) => {
-      const id = el.getAttribute("data-region");
-      const color = id ? by[id] : undefined;
-      if (color) el.setAttribute("fill", color);
-    });
-  }, [heatCells]);
-
-  useEffect(() => {
-    if (!mapRevealed) return;
-    const timer = window.setTimeout(() => setBootGone(true), STREET_CROSSFADE_MS + 40);
-    return () => window.clearTimeout(timer);
-  }, [mapRevealed]);
-
-  useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     geoSource(map, MAPLIBRE_SOURCE_IDS.heat)?.setData(heatFc as never);
@@ -690,13 +666,6 @@ export default function MapLibreReportMap({
           background: MAP_SEA_COLOR,
         }}
       />
-      {!bootGone ? (
-        <div
-          id="cr-boot"
-          className={mapRevealed ? "cr-boot-hide" : undefined}
-          dangerouslySetInnerHTML={{ __html: japanBootSvgMarkup() }}
-        />
-      ) : null}
     </View>
   );
 }

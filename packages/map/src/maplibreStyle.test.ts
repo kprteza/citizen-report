@@ -19,6 +19,12 @@ import {
   streetHeatPaintOps,
   viewFromBounds,
 } from "./maplibreStyle";
+import {
+  ADMIN_BORDER_MACRO_WIDTH,
+  ADMIN_BORDER_MUNICIPALITY_DASHARRAY,
+  ADMIN_BORDER_MUNICIPALITY_WIDTH,
+  ADMIN_BORDER_PREFECTURE_WIDTH,
+} from "./adminBorders";
 import { DARK_TILE_LAND_COLOR } from "./basemap";
 import { JAPAN_MIN_FILL, MAPLIBRE_WORLD_PX, japanFillZoom } from "./lock";
 
@@ -53,18 +59,44 @@ test("heatmap land and sea match the dark Japan palette", () => {
   assert.equal(MAP_LAND_COLOR, "#232227");
   assert.equal(MAP_SEA_COLOR, "#0c121f");
   const style = buildCitizenMapStyle();
-  const layers = style.layers as Array<{ id: string; paint?: Record<string, unknown> }>;
+  const layers = style.layers as Array<{
+    id: string;
+    paint?: Record<string, unknown>;
+    layout?: Record<string, unknown>;
+    filter?: unknown;
+  }>;
   const bg = layers.find((l) => l.id === MAPLIBRE_LAYER_IDS.background);
   const land = layers.find((l) => l.id === MAPLIBRE_LAYER_IDS.japanLand);
-  const internal = layers.find((l) => l.id === MAPLIBRE_LAYER_IDS.internal);
+  const macro = layers.find((l) => l.id === MAPLIBRE_LAYER_IDS.internalMacro);
+  const pref = layers.find((l) => l.id === MAPLIBRE_LAYER_IDS.internalPrefecture);
+  const muni = layers.find((l) => l.id === MAPLIBRE_LAYER_IDS.internalMunicipality);
   assert.equal(bg?.paint?.["background-color"], MAP_SEA_COLOR);
   assert.equal(land?.paint?.["fill-color"], MAP_LAND_COLOR);
-  assert.deepEqual(internal?.paint?.["line-dasharray"], [1.6, 1.8]);
+  assert.equal(macro?.paint?.["line-width"], ADMIN_BORDER_MACRO_WIDTH);
+  assert.equal(macro?.paint?.["line-dasharray"], undefined);
+  assert.deepEqual(macro?.filter, ["==", ["get", "layer"], "macro"]);
+  assert.equal(macro?.layout?.["line-cap"], "round");
+  assert.equal(pref?.paint?.["line-width"], ADMIN_BORDER_PREFECTURE_WIDTH);
+  assert.equal(pref?.paint?.["line-dasharray"], undefined);
+  assert.deepEqual(pref?.filter, ["==", ["get", "layer"], "prefecture"]);
+  assert.equal(pref?.layout?.["line-cap"], "round");
+  assert.equal(muni?.paint?.["line-width"], ADMIN_BORDER_MUNICIPALITY_WIDTH);
+  assert.deepEqual(muni?.paint?.["line-dasharray"], ADMIN_BORDER_MUNICIPALITY_DASHARRAY);
+  assert.deepEqual(muni?.filter, ["==", ["get", "layer"], "municipality"]);
+  assert.equal(muni?.layout?.["line-cap"], "butt");
+  assert.ok(ADMIN_BORDER_MACRO_WIDTH > ADMIN_BORDER_PREFECTURE_WIDTH);
+  assert.ok(ADMIN_BORDER_PREFECTURE_WIDTH > ADMIN_BORDER_MUNICIPALITY_WIDTH);
+  assert.equal(ADMIN_BORDER_MACRO_WIDTH, 1.9);
+  assert.equal(ADMIN_BORDER_PREFECTURE_WIDTH, 1.05);
+  assert.equal(ADMIN_BORDER_MUNICIPALITY_WIDTH, 0.85);
+  assert.deepEqual(ADMIN_BORDER_MUNICIPALITY_DASHARRAY, [3.5, 4.5]);
 });
 
 test("street and heat layers are distinct so they can fade independently", () => {
   assert.ok(HEAT_LAYER_IDS.includes(MAPLIBRE_LAYER_IDS.heatFill));
-  assert.ok(HEAT_LAYER_IDS.includes(MAPLIBRE_LAYER_IDS.internal));
+  assert.ok(HEAT_LAYER_IDS.includes(MAPLIBRE_LAYER_IDS.internalMacro));
+  assert.ok(HEAT_LAYER_IDS.includes(MAPLIBRE_LAYER_IDS.internalPrefecture));
+  assert.ok(HEAT_LAYER_IDS.includes(MAPLIBRE_LAYER_IDS.internalMunicipality));
   assert.ok(!STREET_LAYER_IDS.includes(MAPLIBRE_LAYER_IDS.heatFill as never));
   assert.ok(STREET_LAYER_IDS.includes(MAPLIBRE_LAYER_IDS.roadMinor));
   assert.ok(STREET_LAYER_IDS.length >= 6);

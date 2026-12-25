@@ -33,7 +33,6 @@ import {
   dotsToGeoJSON,
   heatPartsToGeoJSON,
   iconsToGeoJSON,
-  bootMacroFillById,
   issueIconColor,
   issueIconImageId,
   labelsToGeoJSON,
@@ -80,9 +79,6 @@ export default function MapLibreReportMap({
     () => ({ html: MAPLIBRE_HTML, baseUrl: "https://citizen-report-japan.com" }),
     [],
   );
-  const bootHeat = useMemo(() => bootMacroFillById(heatCells), [heatCells]);
-  const bootHeatRef = useRef(bootHeat);
-  bootHeatRef.current = bootHeat;
   const lastFocusKey = useRef<number | null>(null);
   const lastZoomKey = useRef<number | null>(null);
   const lastLayout = useRef<{ width: number; height: number } | null>(null);
@@ -252,10 +248,6 @@ export default function MapLibreReportMap({
   );
 
   useEffect(() => {
-    inject(`window.__CR_SET_BOOT_HEAT && window.__CR_SET_BOOT_HEAT(${JSON.stringify(bootHeat)})`);
-  }, [bootHeat, inject]);
-
-  useEffect(() => {
     if (!ready) return;
     inject(`window.__CR_MAP && window.__CR_MAP.setOverlay(${JSON.stringify(overlayPayload)})`);
     if (!overlayMarkedRef.current && overlayPayload.heat.features.length) {
@@ -365,7 +357,6 @@ export default function MapLibreReportMap({
     if (injectedRef.current) return;
     injectedRef.current = true;
     console.log("[citizen-map] onLoadEnd", { t: Date.now() - t0Ref.current });
-    inject(`window.__CR_SET_BOOT_HEAT && window.__CR_SET_BOOT_HEAT(${JSON.stringify(bootHeatRef.current)})`);
     inject(`
       (function(){
         if (window.__CR_MARK) window.__CR_MARK("onLoadEnd");

@@ -6,7 +6,14 @@ import {
 import type { MapCoordinate } from "./japanMapLimits";
 import type { HeatCellView, MapRegionView } from "./types";
 import type { PrefectureDisplayLod } from "../../regions/boundaries/prefectureDisplay";
-import { HEAT_BORDER_COLOR, HEAT_BORDER_WIDTH } from "./heatFillStyle";
+import {
+  ADMIN_BORDER_COLOR,
+  ADMIN_BORDER_MACRO_WIDTH,
+  ADMIN_BORDER_MUNICIPALITY_LEAFLET_DASH,
+  ADMIN_BORDER_MUNICIPALITY_WIDTH,
+  ADMIN_BORDER_PREFECTURE_WIDTH,
+  adminBorderKind,
+} from "../../../../packages/map/src/adminBorders";
 import { PREFECTURE_BORDER_COLOR } from "./prefectureBorders";
 
 export type HeatDisplayLayer = HeatCellView["layer"] | "pins";
@@ -125,12 +132,22 @@ export function resolveHeatDisplayLayer(
 }
 
 export function heatPolygonStroke(
-  _cell: HeatCellView,
+  cell: HeatCellView,
   _view: MapRegionView,
   _isLit: boolean,
-  _heatLayer?: HeatDisplayLayer,
-): { color: string; width: number } {
-  // The fill's own edge is the border, so it cannot drift from a second,
-  // differently simplified polyline. Round joins are set by the renderer.
-  return { color: HEAT_BORDER_COLOR, width: HEAT_BORDER_WIDTH };
+  heatLayer?: HeatDisplayLayer,
+): { color: string; width: number; dashArray?: string } {
+  const kind = adminBorderKind(
+    cell.layer,
+    heatLayer === "macro" || heatLayer === "prefecture" ? heatLayer : "municipality",
+  );
+  if (kind === "macro") return { color: ADMIN_BORDER_COLOR, width: ADMIN_BORDER_MACRO_WIDTH };
+  if (kind === "prefecture") {
+    return { color: ADMIN_BORDER_COLOR, width: ADMIN_BORDER_PREFECTURE_WIDTH };
+  }
+  return {
+    color: ADMIN_BORDER_COLOR,
+    width: ADMIN_BORDER_MUNICIPALITY_WIDTH,
+    dashArray: ADMIN_BORDER_MUNICIPALITY_LEAFLET_DASH,
+  };
 }

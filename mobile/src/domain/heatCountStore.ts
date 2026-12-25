@@ -1,8 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { fetchHeatMap, type HeatMapCell } from "../api/reportClient";
 import { apiConfig } from "../config";
-import { JAPAN_BOOT_STORAGE_KEY } from "../../../packages/map/src/japanBootPreview";
-import { countToColor, rollupMunicipalityHeat } from "../../../packages/map/src/mapDensity";
 import { heatQueryKey } from "./mapDensity";
 
 const STORAGE_KEY = "citizen-report.heat.nationwide.v1";
@@ -64,29 +62,12 @@ export function rememberNationwideHeat(
   void persistHeatCountDisk();
 }
 
-function persistBootMacroColors(): void {
-  const cells = memory.get(nationwideMunicipalityKey("all")) ?? [];
-  const rolled = rollupMunicipalityHeat(
-    cells.map((cell) => ({ regionId: cell.regionId, count: cell.count })),
-  );
-  const boot: Record<string, string> = {};
-  for (const row of rolled.macro) boot[row.regionId] = countToColor(row.count);
-  const json = JSON.stringify(boot);
-  try {
-    if (typeof localStorage !== "undefined") localStorage.setItem(JAPAN_BOOT_STORAGE_KEY, json);
-  } catch {
-    /* quota / private */
-  }
-  void AsyncStorage.setItem(JAPAN_BOOT_STORAGE_KEY, json).catch(() => undefined);
-}
-
 async function persistHeatCountDisk(): Promise<void> {
   const payload: HeatCountDisk = {
     version: 1,
     byKey: Object.fromEntries(memory.entries()),
   };
   const json = JSON.stringify(payload);
-  persistBootMacroColors();
   try {
     if (typeof localStorage !== "undefined") localStorage.setItem(STORAGE_KEY, json);
   } catch {

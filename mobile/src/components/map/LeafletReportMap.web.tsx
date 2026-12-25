@@ -965,10 +965,11 @@ export default function LeafletReportMap({
                       fillOpacity,
                       opacity: fillOpacity > 0 ? 1 : 0.35,
                       weight: stroke.width,
+                      dashArray: stroke.dashArray,
                       fillRule: "nonzero",
                       smoothFactor: pathSmoothFactor,
                       lineJoin: "round",
-                      lineCap: "round",
+                      lineCap: stroke.dashArray ? "butt" : "round",
                     } as L.PathOptions
                   }
                   interactive={false}
@@ -996,10 +997,11 @@ export default function LeafletReportMap({
                     fillOpacity,
                     opacity: fillOpacity > 0 ? 1 : 0.45,
                     weight: stroke.width,
+                    dashArray: stroke.dashArray,
                     fillRule: "nonzero",
                     smoothFactor: pathSmoothFactor,
                     lineJoin: "round",
-                    lineCap: "round",
+                    lineCap: stroke.dashArray ? "butt" : "round",
                   } as L.PathOptions
                 }
                 interactive={Boolean(
