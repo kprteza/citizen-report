@@ -188,15 +188,15 @@ function leafletView(
   };
 }
 
-test("Ibaraki bbox no longer opens municipalities while land is under 50%", () => {
+test("Ibaraki-centered zoom opens municipalities even when land is under 50%", () => {
   const early = leafletView(36.34, 140.45, 9);
   const land = samplePrefectureCoverage(early);
   assert.ok(land.value < 0.5, `Ibaraki land at z9 is ${land.value.toFixed(3)}, expected under 50%`);
-  assert.equal(resolveMapTier(MACRO, early).heat, "prefecture");
-  assert.equal(resolveMapTier({ heat: "prefecture", pins: false }, early).heat, "prefecture");
+  assert.equal(resolveMapTier(MACRO, early).heat, "municipality");
+  assert.equal(resolveMapTier({ heat: "prefecture", pins: false }, early).heat, "municipality");
 });
 
-test("Ibaraki municipalities wait until clipped land actually fills the phone", () => {
+test("deeper Ibaraki zoom still municipalities, including 50% land", () => {
   const deep = leafletView(36.34, 140.45, 10);
   assert.ok(samplePrefectureCoverage(deep).value >= 0.5);
   assert.equal(resolveMapTier(MACRO, deep).heat, "municipality");
@@ -219,5 +219,5 @@ test("panning from Ibaraki municipalities to Tokyo at the same zoom keeps the ti
   const afterPan = sameMapZoom(ibaraki, tokyo) ? entered : resolveMapTier(entered, tokyo);
   assert.equal(afterPan.heat, "municipality");
   const ifRetiered = resolveMapTier(entered, tokyo);
-  assert.notEqual(ifRetiered.heat, "municipality");
+  assert.equal(ifRetiered.heat, "municipality");
 });

@@ -58,6 +58,8 @@ import {
   STREET_TILE_MAX_ZOOM,
   STREET_TILE_URL,
   STREET_TILE_WARM_EXTRA,
+  DARK_TILE_LEAFLET_OPTIONS,
+  DARK_TILE_URL,
   USER_DOT_RADIUS,
   municipalityPrefecturesNeeded,
 } from "../../../../packages/map/src/index";
@@ -225,6 +227,7 @@ ${LEAFLET_CSS}
   var heatPane = map.createPane("cr-heat");
   heatPane.style.zIndex = 350;
   heatPane.style.pointerEvents = "none";
+  L.tileLayer(${JSON.stringify(DARK_TILE_URL)}, Object.assign({ opacity: 1 }, ${JSON.stringify({ ...DARK_TILE_LEAFLET_OPTIONS })})).addTo(map);
   var streetWanted = false;
   var streetFadeTimer = null;
 
@@ -510,7 +513,6 @@ ${LEAFLET_CSS}
           var tileOpts = Object.assign({ opacity: 1 }, ${JSON.stringify({ ...STREET_TILE_LEAFLET_OPTIONS })});
           var baseTiles = L.tileLayer(${JSON.stringify(STREET_TILE_URL)}, tileOpts);
           baseTiles.addTo(map);
-          baseTiles.bringToBack();
           streetLayers = [baseTiles];
           if (${STREET_TILE_WARM_EXTRA} > 0) warmStreetTiles();
         }

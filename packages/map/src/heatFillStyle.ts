@@ -1,9 +1,9 @@
 /**
- * Heat sits on dark charcoal land. Fills are nearly opaque because street
- * tiles stay off until pin zoom — the vector land is the map until then.
+ * Translucent Google Weather overlay. Dark ESRI Gray Canvas shows through
+ * Japan; the canvas sea fill still hides Korea/China.
  */
-export const HEAT_FILL_OPACITY = 0.9;
-export const LAND_FILL_OPACITY = 0.94;
+export const HEAT_FILL_OPACITY = 0.42;
+export const LAND_FILL_OPACITY = 0.38;
 
 /** Thin shared border, Strong-Motion-style. */
 export const HEAT_BORDER_COLOR = "rgba(196, 206, 218, 0.42)";

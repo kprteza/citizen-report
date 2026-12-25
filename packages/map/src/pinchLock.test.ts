@@ -75,6 +75,9 @@ test("the tile filter is not on the pane leaflet transforms", () => {
   assert.doesNotMatch(LEAFLET_PINCH_CSS, /cr-streets\{background:#f4f4f2/);
   assert.match(LEAFLET_PINCH_CSS, /leaflet-tile-pane\{filter:none/);
   assert.match(LEAFLET_PINCH_CSS, /img\.leaflet-tile\{filter:none/);
+  assert.match(LEAFLET_PINCH_CSS, /cr-dark-tiles img\.leaflet-tile\{opacity:1/);
+  assert.match(LEAFLET_PINCH_CSS, /cr-streets \.cr-dark-tiles img\.leaflet-tile\{opacity:0/);
+  assert.match(LEAFLET_PINCH_CSS, /cr-streets \.cr-street-tiles img\.leaflet-tile\{opacity:1/);
   assert.match(LEAFLET_PINCH_CSS, /cr-streets \[data-cr-lock-wrap\]\{opacity:0/);
   assert.match(LEAFLET_PINCH_CSS, /\[data-cr-lock-wrap\]\{transition:/);
   assert.match(LEAFLET_PINCH_CSS, /transition:none/);
@@ -92,6 +95,7 @@ test("the lock paints onto the tile container and does not steal the pinch", asy
   assert.match(PINCH_LOCK_BODY, /destination-out/);
   assert.match(PINCH_LOCK_BODY, /coversViewport/);
   assert.match(PINCH_LOCK_BODY, /cr-lock-grid/);
+  assert.match(PINCH_LOCK_BODY, /createPane\("cr-dark"\)/);
   assert.match(PINCH_LOCK_BODY, /opacity: 1/);
   assert.doesNotMatch(PINCH_LOCK_BODY, /naturalWidth > 0/);
   assert.match(PINCH_LOCK_BODY, /fill\("nonzero"\)/);

@@ -52,11 +52,12 @@ test("shouldShowPins follows one municipality covering half the view", () => {
   );
 });
 
-test("countToColor maps buckets cool to hot", () => {
+test("countToColor maps the Google Weather AQI ramp", () => {
   assert.equal(countToColor(0), ZERO_COUNT_COLOR);
-  assert.equal(countToColor(5), "#3b82f6");
-  assert.equal(countToColor(50), "#06b6d4");
-  assert.equal(countToColor(500), "#f59e0b");
+  assert.equal(countToColor(0), "#86efac");
+  assert.equal(countToColor(5), "#16a34a");
+  assert.equal(countToColor(50), "#facc15");
+  assert.equal(countToColor(500), "#f97316");
   assert.equal(countToColor(5000), "#ef4444");
 });
 
@@ -93,10 +94,10 @@ test("buildHeatCellsForView uses macro bins at national zoom", () => {
 
 test("buildHeatCellsForView uses prefecture bins when one region fills the view", () => {
   const regional = {
-    latitude: 35.68,
-    longitude: 139.7,
-    latitudeDelta: 1.4278,
-    longitudeDelta: 1.1316,
+    latitude: 36.026,
+    longitude: 139.75,
+    latitudeDelta: 3.9124,
+    longitudeDelta: 2.4256,
   };
   assert.equal(heatLayerForView(regional), "prefecture");
   const cells = buildHeatCellsForView([{ latitude: 35.69, longitude: 139.69 }], regional);
@@ -146,10 +147,10 @@ test("nextHeatLayer steps in and out at the same 50% coverage", () => {
     longitudeDelta: 18.1055,
   };
   const prefectureView = {
-    latitude: 35.68,
-    longitude: 139.7,
-    latitudeDelta: 1.4278,
-    longitudeDelta: 1.1316,
+    latitude: 36.026,
+    longitude: 139.75,
+    latitudeDelta: 3.9124,
+    longitudeDelta: 2.4256,
   };
   const municipalityView = {
     latitude: 35.68,

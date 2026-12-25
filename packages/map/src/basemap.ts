@@ -15,6 +15,17 @@
  */
 export const STREET_TILE_URL =
   "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}";
+/**
+ * Dark basemap under the translucent heat overlay. CARTO Dark Matter
+ * (`dark_all`) returns a 2 KB "API key required" watermark from Japan.
+ * ESRI Dark Gray Canvas is the same CDN as the street sheet (~60ms, no key).
+ */
+export const DARK_TILE_URL =
+  "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}";
+export const DARK_TILE_ATTRIBUTION =
+  "Tiles © Esri — Esri, HERE, Garmin, FAO, NOAA, USGS";
+export const DARK_TILE_CLASS = "cr-dark-tiles";
+export const STREET_TILE_CLASS = "cr-street-tiles";
 /** Labels ship in the street tiles — no second reference layer. */
 export const STREET_LABEL_TILE_URL = STREET_TILE_URL;
 export const STREET_TILE_SUBDOMAINS = "";
@@ -55,6 +66,20 @@ export const USER_DOT_RADIUS = 5;
 
 export const STREET_TILE_LEAFLET_OPTIONS = {
   attribution: STREET_TILE_ATTRIBUTION,
+  className: STREET_TILE_CLASS,
+  maxNativeZoom: STREET_TILE_MAX_NATIVE_ZOOM,
+  maxZoom: STREET_TILE_MAX_ZOOM,
+  keepBuffer: STREET_TILE_KEEP_BUFFER,
+  updateWhenIdle: STREET_TILE_UPDATE_WHEN_IDLE,
+  updateWhenZooming: STREET_TILE_UPDATE_WHEN_ZOOMING,
+  updateInterval: STREET_TILE_UPDATE_INTERVAL,
+  detectRetina: STREET_TILE_DETECT_RETINA,
+} as const;
+
+export const DARK_TILE_LEAFLET_OPTIONS = {
+  attribution: DARK_TILE_ATTRIBUTION,
+  className: DARK_TILE_CLASS,
+  pane: "cr-dark",
   maxNativeZoom: STREET_TILE_MAX_NATIVE_ZOOM,
   maxZoom: STREET_TILE_MAX_ZOOM,
   keepBuffer: STREET_TILE_KEEP_BUFFER,

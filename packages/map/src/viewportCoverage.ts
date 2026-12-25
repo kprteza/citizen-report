@@ -6,9 +6,11 @@ import {
   municipalityPrefectureLoaded,
   prefectureBbox,
   prefectureBoundariesLoaded,
+  prefectureCodeForPoint,
   prefectureCodesInView,
 } from "./regions/boundaries";
 import { macroFillRings } from "./regions/boundaries/prefectureDisplay";
+import { JAPAN_PREFECTURES } from "./regions/catalog";
 import { MACRO_REGIONS } from "./regions/macroRegions";
 import type { BoundaryBbox, CompactRing } from "./regions/boundaries/types";
 
@@ -108,6 +110,93 @@ function clipToRect(poly: XY[], west: number, east: number, south: number, north
     (a, b) => lerp(a, b, (north - a.y) / (b.y - a.y || 1e-9)),
   );
   return next;
+}
+
+function viewEdges(view: MapRegionView) {
+  return {
+    south: view.latitude - view.latitudeDelta / 2,
+    north: view.latitude + view.latitudeDelta / 2,
+    west: view.longitude - view.longitudeDelta / 2,
+    east: view.longitude + view.longitudeDelta / 2,
+  };
+}
+
+/** True when `bbox` lies entirely inside the camera (tiny epsilon for float edges). */
+export function bboxFullyInside(bbox: BoundaryBbox, view: MapRegionView, epsilon = 1e-7): boolean {
+  const { south, north, west, east } = viewEdges(view);
+  const [minLat, minLng, maxLat, maxLng] = bbox;
+  return (
+    minLat >= south - epsilon &&
+    maxLat <= north + epsilon &&
+    minLng >= west - epsilon &&
+    maxLng <= east + epsilon
+  );
+}
+
+function ringShoelace(ring: CompactRing): number {
+  let area = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const [lat1, lng1] = ring[i]!;
+    const [lat2, lng2] = ring[(i + 1) % ring.length]!;
+    area += lng1 * lat2 - lng2 * lat1;
+  }
+  return Math.abs(area) / 2;
+}
+
+const MAIN_LANDMASS_BBOX = new Map<string, BoundaryBbox>();
+
+/**
+ * Axis-aligned box of a prefecture's **largest polygon ring** — Honshu Tokyo, not
+ * Ogasawara; Kyushu Kagoshima, not Amami. Distant island chains must not keep
+ * the mainland from counting as "fully inside the viewport".
+ */
+export function prefectureMainLandmassBbox(code: string): BoundaryBbox | undefined {
+  const cached = MAIN_LANDMASS_BBOX.get(code);
+  if (cached) return cached;
+  const shape = getPrefectureBoundary(code);
+  if (!shape || shape.rings.length === 0) return undefined;
+  let best = shape.rings[0]!;
+  let bestArea = -1;
+  for (const ring of shape.rings) {
+    const area = ringShoelace(ring);
+    if (area > bestArea) {
+      bestArea = area;
+      best = ring;
+    }
+  }
+  const box = bboxOfRings([best]);
+  MAIN_LANDMASS_BBOX.set(code, box);
+  return box;
+}
+
+/**
+ * True when this camera should paint municipalities instead of prefecture fills:
+ * one prefecture covers ≥50% of the screen, **or** exactly one mainland bbox
+ * fits fully while neighbors are clipped, **or** the camera is tighter than
+ * every mainland bbox and the view center sits in a prefecture (zoom-in past
+ * the unique-fit window — otherwise Tokyo would pop back to prefecture fills).
+ */
+export function sampleSoloPrefecture(view: MapRegionView): CoverageSample {
+  if (!prefectureBoundariesLoaded()) {
+    return { value: 0, known: false, upperBound: 1 };
+  }
+  const full: string[] = [];
+  for (const pref of JAPAN_PREFECTURES) {
+    const box = prefectureMainLandmassBbox(pref.code);
+    if (box && bboxFullyInside(box, view)) full.push(pref.code);
+  }
+  if (full.length === 1) {
+    return { value: 1, known: true, upperBound: 1 };
+  }
+  if (full.length >= 2) {
+    return { value: 0, known: true, upperBound: 0 };
+  }
+  const focus = prefectureCodeForPoint({
+    latitude: view.latitude,
+    longitude: view.longitude,
+  });
+  const value = focus ? 1 : 0;
+  return { value, known: true, upperBound: value };
 }
 
 function bboxFraction(bbox: BoundaryBbox, view: MapRegionView): number {
@@ -276,6 +365,10 @@ export function samplePrefectureCoverage(view: MapRegionView): CoverageSample {
 
 /** Prefectures whose bbox could hide a municipality covering 50% of the view. */
 export function municipalityPrefecturesNeeded(view: MapRegionView): string[] {
+  const solo = sampleSoloPrefecture(view);
+  if (solo.known && solo.value >= 1) {
+    return prefectureCodesInView(view);
+  }
   return prefectureCodesInView(view).filter((code) => {
     const bbox = prefectureBbox(code);
     return bbox != null && bboxFraction(bbox, view) >= COVERAGE_EXIT;

@@ -13,6 +13,9 @@ import {
   STREET_TILE_UPDATE_WHEN_IDLE,
   STREET_TILE_UPDATE_WHEN_ZOOMING,
   STREET_TILE_URL,
+  STREET_TILE_CLASS,
+  DARK_TILE_URL,
+  DARK_TILE_CLASS,
   streetTileUrlFor,
   streetTilesAroundView,
   clusterDotRadius,
@@ -24,6 +27,10 @@ test("street tiles are ESRI World Street CDN, not GSI clutter or CARTO watermark
   assert.match(STREET_TILE_URL, /arcgisonline\.com\/ArcGIS\/rest\/services\/World_Street_Map/);
   assert.match(STREET_TILE_URL, /\{z\}\/\{y\}\/\{x\}/);
   assert.doesNotMatch(STREET_TILE_URL, /cyberjapandata|gsi\.go\.jp|cartocdn|apikey|pale|std|light_all|Light_Gray|openstreetmap\.fr\/hot/i);
+  assert.match(DARK_TILE_URL, /World_Dark_Gray_Base/);
+  assert.doesNotMatch(DARK_TILE_URL, /cartocdn|dark_all|dark_nolabels|apikey/i);
+  assert.equal(DARK_TILE_CLASS, "cr-dark-tiles");
+  assert.equal(STREET_TILE_CLASS, "cr-street-tiles");
   assert.equal(STREET_TILE_KEEP_BUFFER, 3);
   assert.equal(STREET_TILE_UPDATE_WHEN_IDLE, false);
   assert.equal(STREET_TILE_UPDATE_WHEN_ZOOMING, false);

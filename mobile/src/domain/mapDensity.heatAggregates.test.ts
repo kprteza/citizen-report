@@ -12,10 +12,10 @@ before(() => loadPrefectureBoundaries());
 
 test("resolveHeatAggregatesForLayer uses nationwide cache, not report PIP", () => {
   const view = {
-    latitude: 35.68,
-    longitude: 139.7,
-    latitudeDelta: 1.4278,
-    longitudeDelta: 1.1316,
+    latitude: 36.026,
+    longitude: 139.75,
+    latitudeDelta: 3.9124,
+    longitudeDelta: 2.4256,
   };
   assert.equal(heatLayerForView(view), "prefecture");
   const macroState = {

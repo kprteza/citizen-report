@@ -16,14 +16,18 @@ export const LEAFLET_PINCH_CSS =
   ".leaflet-tile-pane{filter:none !important;will-change:transform;opacity:1 !important;}" +
   ".leaflet-tile-pane img.leaflet-tile{filter:none;transition:" +
   STREET_CROSSFADE_CSS +
-  ";opacity:0;}" +
-  ".leaflet-container.cr-streets .leaflet-tile-pane img.leaflet-tile{opacity:1;}" +
+  ";}" +
+  ".cr-dark-tiles img.leaflet-tile{opacity:1;}" +
+  ".leaflet-container.cr-streets .cr-dark-tiles img.leaflet-tile{opacity:0;}" +
+  ".cr-street-tiles img.leaflet-tile{opacity:0;}" +
+  ".leaflet-container.cr-streets .cr-street-tiles img.leaflet-tile{opacity:1;}" +
   "[data-cr-lock-wrap]{transition:" +
   STREET_CROSSFADE_CSS +
   ";opacity:1;}" +
   ".leaflet-container.cr-streets [data-cr-lock-wrap]{opacity:0;}" +
   ".leaflet-container.cr-streets-snap [data-cr-lock-wrap]," +
-  ".leaflet-container.cr-streets-snap .leaflet-tile-pane img.leaflet-tile{transition:none !important;}" +
+  ".leaflet-container.cr-streets-snap .cr-dark-tiles img.leaflet-tile," +
+  ".leaflet-container.cr-streets-snap .cr-street-tiles img.leaflet-tile{transition:none !important;}" +
   "canvas[data-cr-lock]{opacity:1;}" +
   ".cr-lock-tile{background:transparent;}" +
   ".leaflet-overlay-pane svg,.leaflet-cr-heat-pane svg{visibility:hidden !important;}" +
@@ -51,6 +55,10 @@ export const PINCH_LOCK_BODY = `
   if (!L.Map || !L.Map.addInitHook) return;
   L.Map.addInitHook(function () {
     var map = this;
+    if (!map.getPane("cr-dark")) {
+      var darkPane = map.createPane("cr-dark");
+      darkPane.style.zIndex = "150";
+    }
     if (L.GridLayer) {
       var LockGrid = L.GridLayer.extend({
         createTile: function () { return L.DomUtil.create("div", "cr-lock-tile"); }
@@ -244,21 +252,19 @@ export const PINCH_LOCK_BODY = `
           box.maxLng >= west - lngPad && box.minLng <= east + lngPad;
       }
       var punched = 0;
-      if (masks.length) {
-        ctx.globalCompositeOperation = "destination-out";
-        ctx.beginPath();
-        for (var m = 0; m < masks.length; m++) {
-          var rings = [];
-          flattenRings(masks[m].getLatLngs(), rings);
-          for (var r = 0; r < rings.length; r++) {
-            if (!ringOnScreen(rings[r])) continue;
-            traceRing(rings[r], level);
-            punched += 1;
-          }
+      ctx.globalCompositeOperation = "destination-out";
+      ctx.beginPath();
+      for (var m = 0; m < heats.length; m++) {
+        var punchRings = [];
+        flattenRings(heats[m].getLatLngs(), punchRings);
+        for (var r = 0; r < punchRings.length; r++) {
+          if (!ringOnScreen(punchRings[r])) continue;
+          traceRing(punchRings[r], level);
+          punched += 1;
         }
-        ctx.fill();
-        ctx.globalCompositeOperation = "source-over";
       }
+      ctx.fill();
+      ctx.globalCompositeOperation = "source-over";
       for (var hi = 0; hi < heats.length; hi++) {
         var layer = heats[hi];
         var opt = layer.options || {};

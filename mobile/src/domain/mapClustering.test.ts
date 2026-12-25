@@ -28,7 +28,7 @@ test("merges nearby markers into a cluster with expansionView", () => {
   assert.equal(pins.length, 1);
   if (clusters[0]?.kind === "cluster") {
     assert.equal(clusters[0].count, 2);
-    assert.equal(clusters[0].color, "#3b82f6");
+    assert.equal(clusters[0].color, "#16a34a");
     assert.ok(clusters[0].expansionView.latitudeDelta < view.latitudeDelta);
   }
 });
@@ -47,7 +47,7 @@ test("cluster fill follows density buckets and stays a small dot", () => {
   const cluster = items.find((i) => i.kind === "cluster");
   assert.ok(cluster && cluster.kind === "cluster");
   assert.equal(cluster.count, 12);
-  assert.equal(cluster.color, "#06b6d4");
+  assert.equal(cluster.color, "#facc15");
   assert.ok(clusterDotRadius(2, 13) >= 6.5);
   assert.ok(clusterDotRadius(12, 18) <= 9.5);
   assert.ok(clusterDotRadius(200, 18) <= 9.5);

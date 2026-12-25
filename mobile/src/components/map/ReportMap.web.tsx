@@ -41,6 +41,8 @@ import {
   STREET_TILE_MAX_ZOOM,
   STREET_TILE_URL,
   STREET_TILE_WARM_EXTRA,
+  DARK_TILE_LEAFLET_OPTIONS,
+  DARK_TILE_URL,
   USER_DOT_RADIUS,
   issueIconHtml,
   streetTileUrlFor,
@@ -818,6 +820,7 @@ export default function ReportMap({
             instantKey={focusTarget?.key}
             onMountStreet={setMountStreet}
           />
+          <TileLayer url={DARK_TILE_URL} {...DARK_TILE_LEAFLET_OPTIONS} />
           {mountStreet ? (
             <TileLayer url={STREET_TILE_URL} {...STREET_TILE_LEAFLET_OPTIONS} />
           ) : null}

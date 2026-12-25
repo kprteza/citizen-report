@@ -21,8 +21,11 @@ export {
   maxMunicipalityCoverage,
   maxPrefectureCoverage,
   maxRegionCoverage,
+  bboxFullyInside,
   municipalityPrefecturesNeeded,
   prefectureLandAndBox,
+  prefectureMainLandmassBbox,
+  sampleSoloPrefecture,
 } from "./viewportCoverage";
 export type { CoverageSample } from "./viewportCoverage";
 export {
@@ -71,10 +74,15 @@ export {
   STREET_CROSSFADE_CSS,
   STREET_CROSSFADE_MS,
   STREET_TILE_ATTRIBUTION,
+  STREET_TILE_CLASS,
   STREET_TILE_DETECT_RETINA,
   STREET_TILE_KEEP_BUFFER,
   STREET_TILE_LEAFLET_OPTIONS,
   STREET_TILE_SUBDOMAINS,
+  DARK_TILE_ATTRIBUTION,
+  DARK_TILE_CLASS,
+  DARK_TILE_LEAFLET_OPTIONS,
+  DARK_TILE_URL,
   STREET_TILE_UPDATE_INTERVAL,
   STREET_TILE_UPDATE_WHEN_IDLE,
   STREET_TILE_UPDATE_WHEN_ZOOMING,

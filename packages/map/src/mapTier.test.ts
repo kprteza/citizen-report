@@ -30,10 +30,10 @@ const nationalView: MapRegionView = {
   longitudeDelta: 18.1055,
 };
 const prefectureView: MapRegionView = {
-  latitude: 35.68,
-  longitude: 139.7,
-  latitudeDelta: 1.4278,
-  longitudeDelta: 1.1316,
+  latitude: 36.026,
+  longitude: 139.75,
+  latitudeDelta: 3.9124,
+  longitudeDelta: 2.4256,
 };
 const municipalityView: MapRegionView = {
   latitude: 35.68,
@@ -63,21 +63,25 @@ const nationalSamples: MapTierSamples = {
   region: known(0.2),
   prefecture: known(0.05),
   municipality: known(0.01),
+  soloPrefecture: known(0),
 };
 const prefectureSamples: MapTierSamples = {
   region: known(0.82),
   prefecture: known(0.28),
   municipality: known(0.04),
+  soloPrefecture: known(0),
 };
 const municipalitySamples: MapTierSamples = {
   region: known(0.99),
   prefecture: known(0.86),
   municipality: known(0.22),
+  soloPrefecture: known(0),
 };
 const pinSamples: MapTierSamples = {
   region: known(1),
   prefecture: known(0.97),
   municipality: known(0.72),
+  soloPrefecture: known(0),
 };
 
 test("evaluateMapTier jumps national to pins in one pass", () => {
@@ -115,6 +119,7 @@ test("cold missing geometry refuses to enter; after load it matches warm", () =>
     region,
     prefecture: prefUnknown,
     municipality: muniUnknown,
+    soloPrefecture: unknown(1),
   });
   assert.deepEqual(cold1, PREFECTURE);
 
@@ -122,6 +127,7 @@ test("cold missing geometry refuses to enter; after load it matches warm", () =>
     region,
     prefecture: prefKnown,
     municipality: muniUnknown,
+    soloPrefecture: known(0),
   });
   assert.deepEqual(cold2, MUNICIPALITY);
 
@@ -129,6 +135,7 @@ test("cold missing geometry refuses to enter; after load it matches warm", () =>
     region,
     prefecture: prefKnown,
     municipality: muniKnown,
+    soloPrefecture: known(0),
   });
   assert.deepEqual(cold3, PINS);
 
@@ -136,6 +143,7 @@ test("cold missing geometry refuses to enter; after load it matches warm", () =>
     region,
     prefecture: prefKnown,
     municipality: muniKnown,
+    soloPrefecture: known(0),
   });
   assert.deepEqual(warm, cold3);
 });
@@ -145,11 +153,13 @@ test("street and heatmap switch at the same 50% coverage both directions", () =>
     region: known(1),
     prefecture: known(1),
     municipality: known(0.5),
+    soloPrefecture: known(0),
   };
   const below = {
     region: known(1),
     prefecture: known(1),
     municipality: known(0.499),
+    soloPrefecture: known(0),
   };
   assert.deepEqual(evaluateMapTier(MUNICIPALITY, at), PINS);
   assert.deepEqual(evaluateMapTier(PINS, at), PINS);
@@ -162,6 +172,7 @@ test("tier ignores previous state: same samples from pins or national match", ()
     region: known(0.9),
     prefecture: known(0.8),
     municipality: known(0.22),
+    soloPrefecture: known(0),
   };
   assert.deepEqual(evaluateMapTier(PINS, samples), evaluateMapTier(MACRO, samples));
   assert.deepEqual(evaluateMapTier(PINS, samples), MUNICIPALITY);
@@ -173,8 +184,30 @@ test("unknown municipality coverage does not keep pins", () => {
       region: known(0.9),
       prefecture: known(0.8),
       municipality: unknown(1),
+      soloPrefecture: known(0),
     }),
     MUNICIPALITY,
+  );
+});
+
+test("a unique fully-inside mainland opens municipalities without 50% land", () => {
+  assert.deepEqual(
+    evaluateMapTier(PREFECTURE, {
+      region: known(0.9),
+      prefecture: known(0.18),
+      municipality: known(0.04),
+      soloPrefecture: known(1),
+    }),
+    MUNICIPALITY,
+  );
+  assert.deepEqual(
+    evaluateMapTier(MACRO, {
+      region: known(0.9),
+      prefecture: known(0.18),
+      municipality: known(0.04),
+      soloPrefecture: known(0),
+    }),
+    PREFECTURE,
   );
 });
 
@@ -184,6 +217,7 @@ test("bbox upper bound below 50% is not a known enter", () => {
       region: known(0.2),
       prefecture: unknown(0.2),
       municipality: unknown(1),
+      soloPrefecture: known(0),
     }),
     MACRO,
   );

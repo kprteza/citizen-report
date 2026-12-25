@@ -508,7 +508,7 @@ const LANDING_MAP_SCRIPT = `<script>
     el.setAttribute("d", shape.d);
     el.setAttribute("data-macro", shape.code);
     el.setAttribute("stroke", "none");
-    el.style.fillOpacity = "0.55";
+    el.style.fillOpacity = "0.42";
     svg.appendChild(el);
     paths.push(el);
   });
@@ -539,13 +539,8 @@ const LANDING_MAP_SCRIPT = `<script>
         });
         paths.forEach(function (el) {
           var count = counts[el.getAttribute("data-macro")] || 0;
-          if (!count) {
-            el.style.fill = "transparent";
-            el.style.fillOpacity = "0";
-          } else {
-            el.style.fill = colorFor(count);
-            el.style.fillOpacity = "0.55";
-          }
+          el.style.fill = colorFor(count);
+          el.style.fillOpacity = "0.42";
         });
         if (countEl) countEl.textContent = String(total);
       })

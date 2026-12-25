@@ -55,15 +55,15 @@ export interface DensityBucket {
   label: string;
 }
 
-/** Charcoal land when an area has no reports — Strong-Motion-style dark vector. */
-export const ZERO_COUNT_COLOR = "#252b38";
+/** Zero-report land — translucent light green over the dark basemap. */
+export const ZERO_COUNT_COLOR = "#86efac";
 
-/** Previous warm ramp: blue → cyan → amber → red. */
+/** Google Weather–style AQI ramp: light green → dark green → yellow → orange → red. */
 export const DENSITY_BUCKETS: DensityBucket[] = [
   { min: 0, max: 0, color: ZERO_COUNT_COLOR, label: "zero" },
-  { min: 1, max: 10, color: "#3b82f6", label: "1_10" },
-  { min: 11, max: 100, color: "#06b6d4", label: "11_100" },
-  { min: 101, max: 1000, color: "#f59e0b", label: "101_1000" },
+  { min: 1, max: 10, color: "#16a34a", label: "1_10" },
+  { min: 11, max: 100, color: "#facc15", label: "11_100" },
+  { min: 101, max: 1000, color: "#f97316", label: "101_1000" },
   { min: 1001, max: 10000, color: "#ef4444", label: "1001_10000" },
   { min: 10001, max: Infinity, color: "#991b1b", label: "10000plus" },
 ];

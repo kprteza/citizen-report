@@ -4,10 +4,10 @@ import { StyleSheet, Text, View } from "react-native";
 
 /** Fixed scale. Not derived from the current data, zoom, or time range. */
 export const HEAT_LEGEND_STOPS = [
-  { label: "0", color: "#252b38", empty: false },
-  { label: "1–10", color: "#3b82f6", empty: false },
-  { label: "11–100", color: "#06b6d4", empty: false },
-  { label: "101–1k", color: "#f59e0b", empty: false },
+  { label: "0", color: "#86efac", empty: false },
+  { label: "1–10", color: "#16a34a", empty: false },
+  { label: "11–100", color: "#facc15", empty: false },
+  { label: "101–1k", color: "#f97316", empty: false },
   { label: "1k–10k", color: "#ef4444", empty: false },
   { label: "10k+", color: "#991b1b", empty: false },
 ] as const;

@@ -8,6 +8,7 @@ import {
   sampleMunicipalityCoverage,
   samplePrefectureCoverage,
   sampleRegionCoverage,
+  sampleSoloPrefecture,
 } from "./viewportCoverage";
 
 export type { CoverageSample };
@@ -21,6 +22,8 @@ export interface MapTierSamples {
   region: CoverageSample;
   prefecture: CoverageSample;
   municipality: CoverageSample;
+  /** Exclusive mainland-fit / in-prefecture-center camera. See {@link sampleSoloPrefecture}. */
+  soloPrefecture: CoverageSample;
 }
 
 /** A sample covers the camera when its clipped land is known and at least 50%. */
@@ -42,6 +45,7 @@ export function sampleMapTier(view: MapRegionView): MapTierSamples {
     region: sampleRegionCoverage(view),
     prefecture: samplePrefectureCoverage(view),
     municipality: sampleMunicipalityCoverage(view),
+    soloPrefecture: sampleSoloPrefecture(view),
   };
 }
 
@@ -51,9 +55,9 @@ export function sampleMapTier(view: MapRegionView): MapTierSamples {
  * Missing rings refuse a finer tier until they load (`known`).
  */
 export function evaluateMapTier(_current: MapTierState, samples: MapTierSamples): MapTierState {
-  const { region, prefecture, municipality } = samples;
+  const { region, prefecture, municipality, soloPrefecture } = samples;
   let heat: HeatCellLayer;
-  if (canEnterTier(prefecture)) heat = "municipality";
+  if (canEnterTier(prefecture) || canEnterTier(soloPrefecture)) heat = "municipality";
   else if (canEnterTier(region)) heat = "prefecture";
   else heat = "macro";
   const pins = heat === "municipality" && canEnterTier(municipality);
@@ -70,7 +74,10 @@ export function resolveMapTier(_current: MapTierState, view: MapRegionView): Map
 
 /** Load municipality rings once a prefecture bbox might cross the 50% line. */
 export function needsMunicipalityGeometry(view: MapRegionView): boolean {
-  return samplePrefectureCoverage(view).upperBound >= COVERAGE_ENTER;
+  return (
+    samplePrefectureCoverage(view).upperBound >= COVERAGE_ENTER ||
+    sampleSoloPrefecture(view).upperBound >= COVERAGE_ENTER
+  );
 }
 
 /** Prefetch the rings the current camera needs, ignoring already-warm chunks. */
