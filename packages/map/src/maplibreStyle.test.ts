@@ -25,6 +25,7 @@ import {
 } from "./maplibreStyle";
 import {
   ADMIN_BORDER_MACRO_WIDTH,
+  ADMIN_BORDER_MUNICIPALITY_COLOR,
   ADMIN_BORDER_MUNICIPALITY_DASHARRAY,
   ADMIN_BORDER_MUNICIPALITY_WIDTH,
   ADMIN_BORDER_PREFECTURE_WIDTH,
@@ -127,6 +128,9 @@ test("heatmap land and sea match the dark Japan palette", () => {
   assert.equal(pref?.layout?.["line-cap"], "round");
   assert.equal(muni?.paint?.["line-width"], ADMIN_BORDER_MUNICIPALITY_WIDTH);
   assert.deepEqual(muni?.paint?.["line-dasharray"], ADMIN_BORDER_MUNICIPALITY_DASHARRAY);
+  assert.equal(muni?.paint?.["line-color"], ADMIN_BORDER_MUNICIPALITY_COLOR);
+  assert.equal(muni?.paint?.["line-color"], "rgba(15, 23, 42, 0.58)");
+  assert.equal(muni?.paint?.["line-opacity"], 0);
   assert.deepEqual(muni?.filter, ["==", ["get", "layer"], "municipality"]);
   assert.equal(muni?.layout?.["line-cap"], "butt");
   assert.ok(ADMIN_BORDER_MACRO_WIDTH > ADMIN_BORDER_PREFECTURE_WIDTH);
@@ -206,6 +210,38 @@ test("street heat paint zeros heat fill and raises the light street sheet", () =
   assert.equal(STREET_LAND_COLOR, "#f4f3ef");
   assert.equal(STREET_PARK_COLOR, "#d9ead3");
   assert.equal(STREET_WATER_COLOR, "#b8d8f8");
+});
+
+test("municipal dashed lines stay off the region sheet and fade in from prefecture through municipality", () => {
+  const opacity = (heat: "macro" | "prefecture" | "municipality", street: boolean) =>
+    sheetPaintOps(heat, street).find(
+      (op) =>
+        op.layer === MAPLIBRE_LAYER_IDS.internalMunicipality && op.property === "line-opacity",
+    )?.value;
+  assert.equal(opacity("macro", false), 0);
+  assert.equal(opacity("prefecture", false), 1);
+  assert.equal(opacity("municipality", false), 1);
+  assert.equal(opacity("municipality", true), 0);
+  assert.equal(opacity("prefecture", true), 0);
+  assert.equal(opacity("macro", true), 0);
+  const street = streetHeatPaintOps(true).find(
+    (op) =>
+      op.layer === MAPLIBRE_LAYER_IDS.internalMunicipality && op.property === "line-opacity",
+  );
+  const japan = streetHeatPaintOps(false).find(
+    (op) =>
+      op.layer === MAPLIBRE_LAYER_IDS.internalMunicipality && op.property === "line-opacity",
+  );
+  assert.equal(street?.value, 0);
+  assert.equal(japan?.value, 0);
+  for (const heat of ["macro", "prefecture", "municipality"] as const) {
+    const op = sheetPaintOps(heat, false).find(
+      (entry) =>
+        entry.layer === MAPLIBRE_LAYER_IDS.internalMunicipality &&
+        entry.property === "line-opacity",
+    );
+    assert.equal(typeof op?.value, "number", heat);
+  }
 });
 
 test("sheet paint cross-fades one heat fill at a time via numeric opacity", () => {

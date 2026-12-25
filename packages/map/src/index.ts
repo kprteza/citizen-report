@@ -167,11 +167,13 @@ export type { MapEngine, MapRendererStrategy } from "./mapEngine";
 export {
   ADMIN_BORDER_COLOR,
   ADMIN_BORDER_MACRO_WIDTH,
+  ADMIN_BORDER_MUNICIPALITY_COLOR,
   ADMIN_BORDER_MUNICIPALITY_DASHARRAY,
   ADMIN_BORDER_MUNICIPALITY_LEAFLET_DASH,
   ADMIN_BORDER_MUNICIPALITY_WIDTH,
   ADMIN_BORDER_PREFECTURE_WIDTH,
   adminBorderKind,
+  adminMunicipalityLineOpacity,
 } from "./adminBorders";
 export type { AdminBorderKind } from "./adminBorders";
 export {

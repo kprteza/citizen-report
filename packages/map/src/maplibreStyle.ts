@@ -13,9 +13,11 @@ import {
 import {
   ADMIN_BORDER_COLOR,
   ADMIN_BORDER_MACRO_WIDTH,
+  ADMIN_BORDER_MUNICIPALITY_COLOR,
   ADMIN_BORDER_MUNICIPALITY_DASHARRAY,
   ADMIN_BORDER_MUNICIPALITY_WIDTH,
   ADMIN_BORDER_PREFECTURE_WIDTH,
+  adminMunicipalityLineOpacity,
 } from "./adminBorders";
 import {
   japanFillZoom,
@@ -57,6 +59,7 @@ export const MAP_LAND_COLOR = DARK_TILE_LAND_COLOR;
 export const MAP_LAND_CHARCOAL = "#1d2230";
 export const MAP_COAST_COLOR = "rgba(232, 238, 247, 0.58)";
 export const MAP_INTERNAL_LINE_COLOR = ADMIN_BORDER_COLOR;
+export const MAP_INTERNAL_MUNICIPALITY_LINE_COLOR = ADMIN_BORDER_MUNICIPALITY_COLOR;
 export const MAP_LABEL_COLOR = "#e8eef7";
 export const MAP_LABEL_HALO = "rgba(11, 18, 32, 0.92)";
 export const MAP_MAX_ZOOM = 18;
@@ -504,10 +507,10 @@ export function buildCitizenMapStyle(): Record<string, unknown> {
         source: MAPLIBRE_SOURCE_IDS.heat,
         filter: ["==", ["get", "layer"], "municipality"],
         paint: {
-          "line-color": MAP_INTERNAL_LINE_COLOR,
+          "line-color": MAP_INTERNAL_MUNICIPALITY_LINE_COLOR,
           "line-width": ADMIN_BORDER_MUNICIPALITY_WIDTH,
           "line-dasharray": ADMIN_BORDER_MUNICIPALITY_DASHARRAY,
-          "line-opacity": 1,
+          "line-opacity": 0,
         },
         layout: { "line-join": "round", "line-cap": "butt" },
       },
@@ -740,7 +743,11 @@ export function sheetPaintOps(heat: HeatCellLayer, street: boolean): StreetHeatP
     { layer: MAPLIBRE_LAYER_IDS.heatFill, property: "fill-opacity", value: muni },
     { layer: MAPLIBRE_LAYER_IDS.internalMacro, property: "line-opacity", value: heatOn },
     { layer: MAPLIBRE_LAYER_IDS.internalPrefecture, property: "line-opacity", value: heatOn },
-    { layer: MAPLIBRE_LAYER_IDS.internalMunicipality, property: "line-opacity", value: heatOn },
+    {
+      layer: MAPLIBRE_LAYER_IDS.internalMunicipality,
+      property: "line-opacity",
+      value: adminMunicipalityLineOpacity(heat, street),
+    },
     { layer: MAPLIBRE_LAYER_IDS.dots, property: "circle-opacity", value: dots },
     { layer: MAPLIBRE_LAYER_IDS.icons, property: "icon-opacity", value: icons },
     { layer: MAPLIBRE_LAYER_IDS.areaLabel, property: "text-opacity", value: street ? 0 : 1 },

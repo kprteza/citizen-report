@@ -9,10 +9,12 @@ import type { PrefectureDisplayLod } from "../../regions/boundaries/prefectureDi
 import {
   ADMIN_BORDER_COLOR,
   ADMIN_BORDER_MACRO_WIDTH,
+  ADMIN_BORDER_MUNICIPALITY_COLOR,
   ADMIN_BORDER_MUNICIPALITY_LEAFLET_DASH,
   ADMIN_BORDER_MUNICIPALITY_WIDTH,
   ADMIN_BORDER_PREFECTURE_WIDTH,
   adminBorderKind,
+  adminMunicipalityLineOpacity,
 } from "../../../../packages/map/src/adminBorders";
 import { PREFECTURE_BORDER_COLOR } from "./prefectureBorders";
 
@@ -145,8 +147,9 @@ export function heatPolygonStroke(
   if (kind === "prefecture") {
     return { color: ADMIN_BORDER_COLOR, width: ADMIN_BORDER_PREFECTURE_WIDTH };
   }
+  const visible = adminMunicipalityLineOpacity(heatLayer ?? "municipality") > 0;
   return {
-    color: ADMIN_BORDER_COLOR,
+    color: visible ? ADMIN_BORDER_MUNICIPALITY_COLOR : "rgba(15, 23, 42, 0)",
     width: ADMIN_BORDER_MUNICIPALITY_WIDTH,
     dashArray: ADMIN_BORDER_MUNICIPALITY_LEAFLET_DASH,
   };

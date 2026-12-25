@@ -3,6 +3,12 @@ import { HEAT_BORDER_COLOR } from "./heatFillStyle";
 /** Shared administrative border paint for MapLibre + Leaflet. */
 export const ADMIN_BORDER_COLOR = HEAT_BORDER_COLOR;
 
+/**
+ * Municipal dashes — dark charcoal so they read on zero-count green and the
+ * AQI ramp without competing with the lighter solid region/prefecture strokes.
+ */
+export const ADMIN_BORDER_MUNICIPALITY_COLOR = "rgba(15, 23, 42, 0.58)";
+
 /** Regional (macro) — thickest solid line. */
 export const ADMIN_BORDER_MACRO_WIDTH = 1.9;
 /** Prefectural — thinner solid line. */
@@ -25,4 +31,17 @@ export function adminBorderKind(
 ): AdminBorderKind {
   if (layer === "macro" || layer === "prefecture" || layer === "municipality") return layer;
   return fallback;
+}
+
+/**
+ * Municipal dashes stay off the national region sheet and street, then fade
+ * in from prefecture through municipality (numeric opacity so MapLibre can
+ * interpolate 240ms).
+ */
+export function adminMunicipalityLineOpacity(
+  heat: AdminBorderKind | "pins",
+  street = false,
+): number {
+  if (street || heat === "macro" || heat === "pins") return 0;
+  return 1;
 }

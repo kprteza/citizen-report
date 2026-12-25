@@ -74,6 +74,29 @@ test("heat polygon stroke is solid for region/prefecture and dashed for municipa
   assert.equal(pref.dashArray, undefined);
   assert.equal(muni.width, 0.85);
   assert.equal(muni.dashArray, "8, 10");
+  assert.equal(muni.color, "rgba(15, 23, 42, 0.58)");
+  assert.notEqual(muni.color, macro.color);
   assert.ok(macro.width > pref.width);
   assert.ok(pref.width > muni.width);
+  const hiddenAtRegion = heatPolygonStroke(
+    { id: "131016", layer: "municipality", count: 1, color: "#fff" },
+    view,
+    true,
+    "macro",
+  );
+  const hiddenAtStreet = heatPolygonStroke(
+    { id: "131016", layer: "municipality", count: 1, color: "#fff" },
+    view,
+    true,
+    "pins",
+  );
+  const shownAtPrefecture = heatPolygonStroke(
+    { id: "131016", layer: "municipality", count: 1, color: "#fff" },
+    view,
+    true,
+    "prefecture",
+  );
+  assert.match(hiddenAtRegion.color, /,\s*0\)$/);
+  assert.match(hiddenAtStreet.color, /,\s*0\)$/);
+  assert.equal(shownAtPrefecture.color, "rgba(15, 23, 42, 0.58)");
 });
