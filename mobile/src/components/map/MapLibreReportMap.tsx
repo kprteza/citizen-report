@@ -26,6 +26,7 @@ import {
   buildLiveTierPayload,
   dotsToGeoJSON,
   heatCountStateMap,
+  heatCountsAreReady,
   heatLayerMeshGeoJSON,
   iconsToGeoJSON,
   issueIconColor,
@@ -240,13 +241,13 @@ export default function MapLibreReportMap({
   useEffect(() => {
     if (!ready) return;
     inject(
-      `window.__CR_MAP&&window.__CR_MAP.setHeatCounts("macro",${JSON.stringify(heatCountStateMap(heatBankCells.macro))})`,
+      `window.__CR_MAP&&window.__CR_MAP.setHeatCounts("macro",${JSON.stringify(heatCountStateMap(heatBankCells.macro))},${heatCountsAreReady(heatBankCells.macro)})`,
     );
     inject(
-      `window.__CR_MAP&&window.__CR_MAP.setHeatCounts("prefecture",${JSON.stringify(heatCountStateMap(heatBankCells.prefecture))})`,
+      `window.__CR_MAP&&window.__CR_MAP.setHeatCounts("prefecture",${JSON.stringify(heatCountStateMap(heatBankCells.prefecture))},${heatCountsAreReady(heatBankCells.prefecture)})`,
     );
     inject(
-      `window.__CR_MAP&&window.__CR_MAP.setHeatCounts("municipality",${JSON.stringify(heatCountStateMap(heatBankCells.municipality))})`,
+      `window.__CR_MAP&&window.__CR_MAP.setHeatCounts("municipality",${JSON.stringify(heatCountStateMap(heatBankCells.municipality))},${heatCountsAreReady(heatBankCells.municipality)})`,
     );
   }, [ready, heatBankCells, inject]);
 

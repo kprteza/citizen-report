@@ -89,7 +89,7 @@ export function heatLayerMeshGeoJSON(layer: HeatCellLayer): GeoJsonFC {
   return features.length ? { type: "FeatureCollection", features } : EMPTY_FC;
 }
 
-/** `{ areaCode: count }` for `setFeatureState`. Drops pending (`count < 0`). */
+/** `{ areaCode: count }` for `setFeatureState`. Drops pending (`count < 0`) and zeros. */
 export function heatCountStateMap(cells: Array<{ id: string; count: number }>): Record<string, number> {
   const out: Record<string, number> = {};
   for (const cell of cells) {
@@ -97,4 +97,28 @@ export function heatCountStateMap(cells: Array<{ id: string; count: number }>): 
     out[cell.id] = cell.count;
   }
   return out;
+}
+
+/** Nationwide rollup has arrived (zeros omitted) vs still COUNT_PENDING. */
+export function heatCountsAreReady(cells: Array<{ count: number }>): boolean {
+  return cells.some((cell) => cell.count >= 0);
+}
+
+export interface HeatCountApplyPlan {
+  /** Mesh is not on the GPU yet — hold counts and replay after `setHeatMesh`. */
+  stash: boolean;
+  /** `map.removeFeatureState({ source })` before writing the new filter's counts. */
+  clearSourceState: boolean;
+  /** Switch fill-color to coalesce `null` → 0 → `#86efac`. */
+  paintLoaded: boolean;
+}
+
+export function heatCountApplyPlan(meshReady: boolean, countsReady: boolean): HeatCountApplyPlan {
+  if (!meshReady) {
+    return { stash: true, clearSourceState: false, paintLoaded: false };
+  }
+  if (!countsReady) {
+    return { stash: false, clearSourceState: false, paintLoaded: false };
+  }
+  return { stash: false, clearSourceState: true, paintLoaded: true };
 }

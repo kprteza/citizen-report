@@ -200,6 +200,8 @@ export {
   minZoomForSize,
   nationalCamera,
   heatCountFillExpression,
+  evaluateHeatCountFill,
+  heatFillLayerForSource,
   sheetPaintOps,
   streetHeatPaintOps,
   viewFromBounds,
@@ -224,9 +226,12 @@ export { reportDotsFromMarkers } from "./municipalityDots";
 export {
   HEAT_MESH_MAX_BYTES,
   HEAT_MESH_RING_POINTS,
+  heatCountApplyPlan,
   heatCountStateMap,
+  heatCountsAreReady,
   heatLayerMeshGeoJSON,
 } from "./heatMesh";
+export type { HeatCountApplyPlan } from "./heatMesh";
 export {
   buildLiveTierPayload,
   evaluateSheetFromPayload,

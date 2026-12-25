@@ -19,6 +19,7 @@ import {
   OPENFREEMAP_MAXZOOM,
   OPENFREEMAP_MINZOOM,
   buildCitizenMapStyle,
+  heatCountFillExpression,
   sheetPaintOps,
 } from "../../../../packages/map/src/maplibreStyle";
 
@@ -36,6 +37,7 @@ const TYPES_JSON = JSON.stringify(ISSUE_ICON_TYPES);
 const COLORS_JSON = JSON.stringify(ISSUE_ICON_COLORS);
 const SOURCE_IDS = JSON.stringify(MAPLIBRE_SOURCE_IDS);
 const LAYER_IDS = JSON.stringify(MAPLIBRE_LAYER_IDS);
+const HEAT_FILL_LOADED_JSON = JSON.stringify(heatCountFillExpression(true));
 
 /**
  * Small shell only. MapLibre UMD (~1MB) and Japan land GeoJSON (~1.2MB) are
@@ -310,11 +312,31 @@ html, body, #map {
     var lastSheetKey = "";
     var streetWanted = false;
     var muniReady = false;
-    var heatCountPrev = {};
+    var heatMeshReady = { macro: false, prefecture: false, municipality: false };
+    var heatCountHeld = {};
+    var HEAT_FILL_LOADED = ${HEAT_FILL_LOADED_JSON};
     var HEAT_FILL_LAYERS = {};
     HEAT_FILL_LAYERS[LAYER_IDS.heatMacro] = 1;
     HEAT_FILL_LAYERS[LAYER_IDS.heatPrefecture] = 1;
     HEAT_FILL_LAYERS[LAYER_IDS.heatFill] = 1;
+    function heatSourceId(layer) {
+      return layer === "macro" ? SOURCE_IDS.heatMacro : layer === "prefecture" ? SOURCE_IDS.heatPrefecture : SOURCE_IDS.heat;
+    }
+    function heatFillLayer(layer) {
+      return layer === "macro" ? LAYER_IDS.heatMacro : layer === "prefecture" ? LAYER_IDS.heatPrefecture : LAYER_IDS.heatFill;
+    }
+    function flushHeatCounts(layer) {
+      if (!heatMeshReady[layer]) return;
+      var held = heatCountHeld[layer];
+      if (!held || !held.ready) return;
+      var id = heatSourceId(layer);
+      try { map.removeFeatureState({ source: id }); } catch (e) {}
+      var next = held.counts || {};
+      for (var code in next) {
+        try { map.setFeatureState({ source: id, id: code }, { count: next[code] }); } catch (e) {}
+      }
+      try { map.setPaintProperty(heatFillLayer(layer), "fill-color", HEAT_FILL_LOADED); } catch (e) {}
+    }
     function applySheet(heat, street, instant) {
       var ops = street ? SHEET_PAINT.street : SHEET_PAINT[heat];
       if (!ops) ops = SHEET_PAINT.macro;
@@ -612,8 +634,9 @@ html, body, #map {
         }
       },
       setHeatMesh: function(layer, fc) {
-        var id = layer === "macro" ? SOURCE_IDS.heatMacro : layer === "prefecture" ? SOURCE_IDS.heatPrefecture : SOURCE_IDS.heat;
-        setFc(id, fc);
+        setFc(heatSourceId(layer), fc);
+        heatMeshReady[layer] = true;
+        flushHeatCounts(layer);
         if (layer === "municipality") {
           muniReady = true;
           applyLiveSheet(true);
@@ -623,19 +646,9 @@ html, body, #map {
           }
         }
       },
-      setHeatCounts: function(layer, counts) {
-        var id = layer === "macro" ? SOURCE_IDS.heatMacro : layer === "prefecture" ? SOURCE_IDS.heatPrefecture : SOURCE_IDS.heat;
-        var prev = heatCountPrev[layer] || {};
-        var next = counts || {};
-        for (var oldId in prev) {
-          if (next[oldId] == null) {
-            try { map.setFeatureState({ source: id, id: oldId }, { count: 0 }); } catch (e) {}
-          }
-        }
-        for (var code in next) {
-          try { map.setFeatureState({ source: id, id: code }, { count: next[code] }); } catch (e) {}
-        }
-        heatCountPrev[layer] = next;
+      setHeatCounts: function(layer, counts, ready) {
+        heatCountHeld[layer] = { counts: counts || {}, ready: !!ready };
+        flushHeatCounts(layer);
       },
       setLivePayload: function(payload) {
         window.__CR_LIVE_PAYLOAD = payload || window.__CR_LIVE_PAYLOAD;

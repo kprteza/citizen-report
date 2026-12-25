@@ -27,7 +27,7 @@ import {
 } from "./lock";
 import {
   DENSITY_BUCKETS,
-  UNLOADED_LAND_COLOR,
+  countToColor,
   type HeatCellLayer,
 } from "./mapDensity";
 import { HEAT_FILL_OPACITY, LAND_FILL_OPACITY } from "./heatFillStyle";
@@ -178,25 +178,46 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
 }
 
-/**
- * `fill-color` from `feature-state.count`. Missing state is pending (charcoal),
- * never a `setData` of baked colors.
- */
-export function heatCountFillExpression(): unknown[] {
+export function heatFillLayerForSource(sourceId: string): string | undefined {
+  if (sourceId === MAPLIBRE_SOURCE_IDS.heatMacro) return MAPLIBRE_LAYER_IDS.heatMacro;
+  if (sourceId === MAPLIBRE_SOURCE_IDS.heatPrefecture) return MAPLIBRE_LAYER_IDS.heatPrefecture;
+  if (sourceId === MAPLIBRE_SOURCE_IDS.heat) return MAPLIBRE_LAYER_IDS.heatFill;
+  return undefined;
+}
+
+function heatCountStepExpression(countExpr: unknown[]): unknown[] {
   const stops: unknown[] = [
     "step",
-    ["feature-state", "count"],
+    countExpr,
     hexToRgba(DENSITY_BUCKETS[0]!.color, LAND_FILL_OPACITY),
   ];
   for (const bucket of DENSITY_BUCKETS.slice(1)) {
     stops.push(bucket.min, hexToRgba(bucket.color, HEAT_FILL_OPACITY));
   }
-  return [
-    "case",
-    ["==", ["typeof", ["feature-state", "count"]], "number"],
-    stops,
-    UNLOADED_LAND_COLOR,
-  ];
+  return stops;
+}
+
+/**
+ * `fill-color` from `feature-state.count`.
+ * Pending (`countsReady=false`): missing state is dark land `#232227`.
+ * Ready: `null` coalesces to `0` → `#86efac`. The heatmap API omits zeros.
+ */
+export function heatCountFillExpression(countsReady = false): unknown[] {
+  if (!countsReady) {
+    return [
+      "case",
+      ["==", ["typeof", ["feature-state", "count"]], "number"],
+      heatCountStepExpression(["feature-state", "count"]),
+      MAP_LAND_COLOR,
+    ];
+  }
+  return heatCountStepExpression(["coalesce", ["feature-state", "count"], 0]);
+}
+
+/** Bucket hex for tests / replay logic (opacity is applied in the paint expression). */
+export function evaluateHeatCountFill(count: number | null, countsReady: boolean): string {
+  if (!countsReady) return MAP_LAND_COLOR;
+  return countToColor(count ?? 0);
 }
 
 /** MapLibre style: dark Japan heatmap + light street layers in one GPU scene. */

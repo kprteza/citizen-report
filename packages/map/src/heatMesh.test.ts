@@ -2,12 +2,20 @@ import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import {
   HEAT_MESH_MAX_BYTES,
+  heatCountApplyPlan,
   heatCountStateMap,
+  heatCountsAreReady,
   heatLayerMeshGeoJSON,
 } from "./heatMesh";
 import { loadAllMunicipalityBoundaries, loadPrefectureBoundaries } from "./regions/boundaries";
 import { MACRO_REGIONS } from "./regions/macroRegions";
-import { heatCountFillExpression, MAPLIBRE_SOURCE_IDS } from "./maplibreStyle";
+import {
+  evaluateHeatCountFill,
+  heatCountFillExpression,
+  MAP_LAND_COLOR,
+  MAPLIBRE_SOURCE_IDS,
+} from "./maplibreStyle";
+import { COUNT_PENDING, ZERO_COUNT_COLOR } from "./mapDensity";
 
 before(() => Promise.all([loadPrefectureBoundaries(), loadAllMunicipalityBoundaries()]));
 
@@ -42,4 +50,50 @@ test("heat fill color reads feature-state count, not a baked GeoJSON color", () 
   assert.match(expr, /count/);
   assert.doesNotMatch(expr, /"get","color"/);
   assert.equal(MAPLIBRE_SOURCE_IDS.heat, "cr-heat-municipality");
+});
+
+test("loaded heat fill maps missing feature-state to zero-count green, not pending charcoal", () => {
+  assert.equal(evaluateHeatCountFill(null, false), MAP_LAND_COLOR);
+  assert.equal(evaluateHeatCountFill(null, false), "#232227");
+  assert.equal(evaluateHeatCountFill(null, true), ZERO_COUNT_COLOR);
+  assert.equal(evaluateHeatCountFill(null, true), "#86efac");
+  assert.equal(evaluateHeatCountFill(5, true), "#16a34a");
+  assert.equal(evaluateHeatCountFill(0, true), "#86efac");
+  const pending = JSON.stringify(heatCountFillExpression(false));
+  const loaded = JSON.stringify(heatCountFillExpression(true));
+  assert.match(pending, /232227/);
+  assert.doesNotMatch(loaded, /232227/);
+  assert.match(loaded, /coalesce/);
+  assert.match(loaded, /134,239,172/);
+  assert.match(loaded, /22,163,74/);
+});
+
+test("mesh features promoteId code matches feature id on every heat source", () => {
+  for (const layer of ["macro", "prefecture", "municipality"] as const) {
+    const fc = heatLayerMeshGeoJSON(layer);
+    assert.ok(fc.features.length > 0, layer);
+    for (const feat of fc.features) {
+      assert.equal(feat.properties.code, feat.id, `${layer} ${String(feat.id)}`);
+    }
+  }
+});
+
+test("removeFeatureState + replay-after-upload when counts arrive before the mesh", () => {
+  assert.deepEqual(heatCountApplyPlan(false, true), {
+    stash: true,
+    clearSourceState: false,
+    paintLoaded: false,
+  });
+  assert.deepEqual(heatCountApplyPlan(true, false), {
+    stash: false,
+    clearSourceState: false,
+    paintLoaded: false,
+  });
+  assert.deepEqual(heatCountApplyPlan(true, true), {
+    stash: false,
+    clearSourceState: true,
+    paintLoaded: true,
+  });
+  assert.equal(heatCountsAreReady([{ count: COUNT_PENDING }]), false);
+  assert.equal(heatCountsAreReady([{ count: 0 }, { count: 5 }]), true);
 });

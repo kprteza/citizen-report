@@ -16,7 +16,11 @@ import {
   cameraFromView,
   countsByAreaId,
   dotsToGeoJSON,
+  heatCountApplyPlan,
+  heatCountFillExpression,
   heatCountStateMap,
+  heatCountsAreReady,
+  heatFillLayerForSource,
   heatLayerMeshGeoJSON,
   iconsToGeoJSON,
   loadAllMunicipalityBoundaries,
@@ -134,19 +138,64 @@ function applyLiveSheet(map: MapLibreMap, instant: boolean) {
   applySheetPaint(map, heat, sheet.street, instant);
 }
 
-const lastHeatCounts = new WeakMap<MapLibreMap, Record<string, Record<string, number>>>();
+const queuedHeatCounts = new WeakMap<
+  MapLibreMap,
+  Record<string, { counts: Record<string, number>; ready: boolean }>
+>();
 const heatMeshUploaded = new WeakMap<
   MapLibreMap,
   { macro?: boolean; prefecture?: boolean; municipality?: boolean }
 >();
 
+function meshFlagForSource(sourceId: string): "macro" | "prefecture" | "municipality" | undefined {
+  if (sourceId === MAPLIBRE_SOURCE_IDS.heatMacro) return "macro";
+  if (sourceId === MAPLIBRE_SOURCE_IDS.heatPrefecture) return "prefecture";
+  if (sourceId === MAPLIBRE_SOURCE_IDS.heat) return "municipality";
+  return undefined;
+}
+
+function flushHeatCounts(map: MapLibreMap, sourceId: string) {
+  const layer = meshFlagForSource(sourceId);
+  const flags = heatMeshUploaded.get(map) ?? {};
+  const queued = queuedHeatCounts.get(map)?.[sourceId];
+  if (!layer || !queued) return;
+  const plan = heatCountApplyPlan(Boolean(flags[layer]), queued.ready);
+  if (plan.stash) return;
+  if (plan.clearSourceState) {
+    try {
+      map.removeFeatureState({ source: sourceId });
+    } catch {
+      /* source empty */
+    }
+  }
+  for (const [id, count] of Object.entries(queued.counts)) {
+    try {
+      map.setFeatureState({ source: sourceId, id }, { count });
+    } catch {
+      /* feature not in mesh yet */
+    }
+  }
+  if (plan.paintLoaded) {
+    const fillLayer = heatFillLayerForSource(sourceId);
+    if (fillLayer) {
+      try {
+        map.setPaintProperty(fillLayer, "fill-color", heatCountFillExpression(true) as never);
+      } catch {
+        /* layer not ready */
+      }
+    }
+  }
+}
+
 function ensureHeatMeshes(map: MapLibreMap): boolean {
   const flags = heatMeshUploaded.get(map) ?? {};
+  const uploaded: string[] = [];
   if (!flags.macro) {
     const fc = heatLayerMeshGeoJSON("macro");
     if (fc.features.length) {
       geoSource(map, MAPLIBRE_SOURCE_IDS.heatMacro)?.setData(fc as never);
       flags.macro = true;
+      uploaded.push(MAPLIBRE_SOURCE_IDS.heatMacro);
     }
   }
   if (!flags.prefecture) {
@@ -154,6 +203,7 @@ function ensureHeatMeshes(map: MapLibreMap): boolean {
     if (fc.features.length >= 40) {
       geoSource(map, MAPLIBRE_SOURCE_IDS.heatPrefecture)?.setData(fc as never);
       flags.prefecture = true;
+      uploaded.push(MAPLIBRE_SOURCE_IDS.heatPrefecture);
     }
   }
   if (!flags.municipality) {
@@ -162,32 +212,23 @@ function ensureHeatMeshes(map: MapLibreMap): boolean {
       geoSource(map, MAPLIBRE_SOURCE_IDS.heat)?.setData(fc as never);
       flags.municipality = true;
       (map as HeatHostMap).__crMuniReady = true;
+      uploaded.push(MAPLIBRE_SOURCE_IDS.heat);
     }
   }
   heatMeshUploaded.set(map, flags);
+  for (const sourceId of uploaded) flushHeatCounts(map, sourceId);
   return Boolean(flags.municipality);
 }
 
-function applyHeatCounts(map: MapLibreMap, sourceId: string, counts: Record<string, number>) {
-  const prevAll = lastHeatCounts.get(map) ?? {};
-  const prev = prevAll[sourceId] ?? {};
-  for (const id of Object.keys(prev)) {
-    if (counts[id] == null) {
-      try {
-        map.setFeatureState({ source: sourceId, id }, { count: 0 });
-      } catch {
-        /* source not ready */
-      }
-    }
-  }
-  for (const [id, count] of Object.entries(counts)) {
-    try {
-      map.setFeatureState({ source: sourceId, id }, { count });
-    } catch {
-      /* feature not in mesh yet */
-    }
-  }
-  lastHeatCounts.set(map, { ...prevAll, [sourceId]: counts });
+function applyHeatCounts(
+  map: MapLibreMap,
+  sourceId: string,
+  counts: Record<string, number>,
+  ready: boolean,
+) {
+  const prev = queuedHeatCounts.get(map) ?? {};
+  queuedHeatCounts.set(map, { ...prev, [sourceId]: { counts, ready } });
+  flushHeatCounts(map, sourceId);
 }
 
 function rasterizeSvg(svg: string, size: number): Promise<ImageData> {
@@ -644,13 +685,24 @@ export default function MapLibreReportMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    applyHeatCounts(map, MAPLIBRE_SOURCE_IDS.heatMacro, heatCountStateMap(heatBankCells.macro));
+    applyHeatCounts(
+      map,
+      MAPLIBRE_SOURCE_IDS.heatMacro,
+      heatCountStateMap(heatBankCells.macro),
+      heatCountsAreReady(heatBankCells.macro),
+    );
     applyHeatCounts(
       map,
       MAPLIBRE_SOURCE_IDS.heatPrefecture,
       heatCountStateMap(heatBankCells.prefecture),
+      heatCountsAreReady(heatBankCells.prefecture),
     );
-    applyHeatCounts(map, MAPLIBRE_SOURCE_IDS.heat, heatCountStateMap(heatBankCells.municipality));
+    applyHeatCounts(
+      map,
+      MAPLIBRE_SOURCE_IDS.heat,
+      heatCountStateMap(heatBankCells.municipality),
+      heatCountsAreReady(heatBankCells.municipality),
+    );
   }, [mapReady, heatBankCells]);
 
   useEffect(() => {

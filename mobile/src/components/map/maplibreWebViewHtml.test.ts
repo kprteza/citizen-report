@@ -79,7 +79,10 @@ test("compiled WebView HTML embeds compact land, skips attribution, and stays un
   assert.match(MAPLIBRE_HTML, /setHeatMesh/);
   assert.match(MAPLIBRE_HTML, /setHeatCounts/);
   assert.match(MAPLIBRE_HTML, /setFeatureState/);
+  assert.match(MAPLIBRE_HTML, /removeFeatureState/);
   assert.match(MAPLIBRE_HTML, /muniReady/);
+  assert.match(MAPLIBRE_HTML, /coalesce/);
+  assert.match(MAPLIBRE_HTML, /flushHeatCounts/);
   assert.match(MAPLIBRE_HTML, /heatMacro/);
   assert.match(MAPLIBRE_HTML, /heatPrefecture/);
   assert.doesNotMatch(MAPLIBRE_HTML, /"visibility"\s*:\s*"none"/);
