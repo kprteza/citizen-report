@@ -70,6 +70,18 @@ function ringsForCell(cell: HeatCell): MapCoordinate[][] {
     : [];
 }
 
+function colorWithAlpha(color: string, alpha: number): string {
+  const a = Math.max(0, Math.min(1, alpha));
+  const hex = /^#([0-9a-f]{6})$/i.exec(color.trim());
+  if (hex) {
+    const n = parseInt(hex[1], 16);
+    return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+  }
+  const rgb = /^rgba?\((\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(color.trim());
+  if (rgb) return `rgba(${rgb[1]},${rgb[2]},${rgb[3]},${a})`;
+  return color;
+}
+
 export function heatPartsToGeoJSON(
   parts: Array<{
     cell: { id: string; layer: string; count: number; color: string };
@@ -81,6 +93,7 @@ export function heatPartsToGeoJSON(
   for (const part of parts) {
     const geom = ringsToMultiPolygon(part.rings);
     if (!geom) continue;
+    const fillOpacity = heatOverlayOpacity(part.cell.count, reveal);
     features.push({
       type: "Feature",
       id: part.cell.id,
@@ -88,8 +101,8 @@ export function heatPartsToGeoJSON(
         id: part.cell.id,
         layer: part.cell.layer,
         count: part.cell.count,
-        color: part.cell.color,
-        fillOpacity: heatOverlayOpacity(part.cell.count, reveal),
+        color: colorWithAlpha(part.cell.color, fillOpacity),
+        fillOpacity,
       },
       geometry: geom,
     });

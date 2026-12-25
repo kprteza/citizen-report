@@ -21,18 +21,19 @@ export const JAPAN_LAND_BOX = {
  */
 export const JAPAN_FIT_BOX = {
   minLat: 24.0,
-  maxLat: 45.65,
-  minLng: 122.93,
-  maxLng: 145.82,
+  maxLat: 45.6,
+  minLng: 122.9,
+  maxLng: 145.9,
 } as const;
 
 /**
  * CSS-pixel insets so Hokkaido–Okinawa sit in the hole between the filter
- * chips (top) / GPS+[ ] FABs (right) and the heat legend (bottom).
+ * chips (top) and the heat legend (bottom), with 16px left/right padding so
+ * Nemuro and Yonaguni stay on screen.
  */
 export const JAPAN_FIT_INSETS = {
   top: 108,
-  right: 72,
+  right: 16,
   bottom: 56,
   left: 16,
 } as const;
@@ -48,7 +49,14 @@ export function japanMaxBounds(): [[number, number], [number, number]] {
   ];
 }
 
-const WORLD_PX = 256;
+/** Leaflet / EPSG:3857 world size at zoom 0. */
+export const LEAFLET_WORLD_PX = 256;
+/**
+ * MapLibre/Mapbox world size at zoom 0 (512px tiles). Using Leaflet's 256 here
+ * makes the national camera one zoom too high and clips Hokkaido/Okinawa.
+ */
+export const MAPLIBRE_WORLD_PX = 512;
+const WORLD_PX = LEAFLET_WORLD_PX;
 
 /** Web Mercator Y in 0..1, matching Leaflet's EPSG:3857 (north is smaller). */
 export function mercatorY(lat: number): number {
@@ -79,9 +87,12 @@ export function japanUsableSize(
   };
 }
 
-/** Pixel size of {@link JAPAN_FIT_BOX} at a Leaflet zoom. */
-export function japanFitPixels(zoom: number): { width: number; height: number } {
-  const scale = WORLD_PX * 2 ** zoom;
+/** Pixel size of {@link JAPAN_FIT_BOX} at a given zoom / world size. */
+export function japanFitPixels(
+  zoom: number,
+  worldPx: number = WORLD_PX,
+): { width: number; height: number } {
+  const scale = worldPx * 2 ** zoom;
   return {
     width: Math.abs(mercatorX(JAPAN_FIT_BOX.maxLng) - mercatorX(JAPAN_FIT_BOX.minLng)) * scale,
     height: Math.abs(mercatorY(JAPAN_FIT_BOX.maxLat) - mercatorY(JAPAN_FIT_BOX.minLat)) * scale,
@@ -96,9 +107,10 @@ export function japanFillZoom(
   viewportWidth: number,
   viewportHeight: number,
   fill: number = JAPAN_MIN_FILL,
+  worldPx: number = WORLD_PX,
 ): number {
   const usable = japanUsableSize(viewportWidth, viewportHeight);
-  const { width, height } = japanFitPixels(0);
+  const { width, height } = japanFitPixels(0, worldPx);
   const widthRatio = width / usable.width;
   const heightRatio = height / usable.height;
   const factor = Math.max(widthRatio, heightRatio);
@@ -111,17 +123,23 @@ export function japanFillRatios(
   viewportWidth: number,
   viewportHeight: number,
   zoom: number,
+  worldPx: number = WORLD_PX,
 ): { widthRatio: number; heightRatio: number } {
   const usable = japanUsableSize(viewportWidth, viewportHeight);
-  const { width, height } = japanFitPixels(zoom);
+  const { width, height } = japanFitPixels(zoom, worldPx);
   return {
     widthRatio: width / usable.width,
     heightRatio: height / usable.height,
   };
 }
 
-function unproject(xPx: number, yPx: number, zoom: number): { latitude: number; longitude: number } {
-  const scale = WORLD_PX * 2 ** zoom;
+function unproject(
+  xPx: number,
+  yPx: number,
+  zoom: number,
+  worldPx: number = WORLD_PX,
+): { latitude: number; longitude: number } {
+  const scale = worldPx * 2 ** zoom;
   const x = xPx / scale;
   const y = yPx / scale;
   const lng = (x - 0.5) * 360;
@@ -137,12 +155,13 @@ function unproject(xPx: number, yPx: number, zoom: number): { latitude: number; 
 export function japanFitCamera(
   viewportWidth: number,
   viewportHeight: number,
+  worldPx: number = WORLD_PX,
 ): { center: { latitude: number; longitude: number }; zoom: number } {
   const width = Math.max(2, viewportWidth);
   const height = Math.max(2, viewportHeight);
-  const zoom = japanFillZoom(width, height);
+  const zoom = japanFillZoom(width, height, JAPAN_MIN_FILL, worldPx);
   const geo = japanFitCenter();
-  const scale = WORLD_PX * 2 ** zoom;
+  const scale = worldPx * 2 ** zoom;
   const gx = mercatorX(geo.longitude) * scale;
   const gy = mercatorY(geo.latitude) * scale;
   const innerCx = JAPAN_FIT_INSETS.left + japanUsableSize(width, height).width / 2;
@@ -150,7 +169,7 @@ export function japanFitCamera(
   const dPx = innerCx - width / 2;
   const dPy = innerCy - height / 2;
   return {
-    center: unproject(gx - dPx, gy - dPy, zoom),
+    center: unproject(gx - dPx, gy - dPy, zoom, worldPx),
     zoom,
   };
 }
@@ -161,9 +180,10 @@ export function japanPointToScreen(
   longitude: number,
   viewportWidth: number,
   viewportHeight: number,
+  worldPx: number = WORLD_PX,
 ): { x: number; y: number } {
-  const cam = japanFitCamera(viewportWidth, viewportHeight);
-  const scale = WORLD_PX * 2 ** cam.zoom;
+  const cam = japanFitCamera(viewportWidth, viewportHeight, worldPx);
+  const scale = worldPx * 2 ** cam.zoom;
   const cx = mercatorX(cam.center.longitude) * scale;
   const cy = mercatorY(cam.center.latitude) * scale;
   const px = mercatorX(longitude) * scale;
@@ -185,13 +205,14 @@ export function isNationalView(view: { longitudeDelta: number }): boolean {
 export function japanFrameBounds(
   viewportWidth: number,
   viewportHeight: number,
+  worldPx: number = WORLD_PX,
 ): [[number, number], [number, number]] {
-  const cam = japanFitCamera(viewportWidth, viewportHeight);
-  const scale = WORLD_PX * 2 ** cam.zoom;
+  const cam = japanFitCamera(viewportWidth, viewportHeight, worldPx);
+  const scale = worldPx * 2 ** cam.zoom;
   const cx = mercatorX(cam.center.longitude) * scale;
   const cy = mercatorY(cam.center.latitude) * scale;
-  const nw = unproject(cx - viewportWidth / 2, cy - viewportHeight / 2, cam.zoom);
-  const se = unproject(cx + viewportWidth / 2, cy + viewportHeight / 2, cam.zoom);
+  const nw = unproject(cx - viewportWidth / 2, cy - viewportHeight / 2, cam.zoom, worldPx);
+  const se = unproject(cx + viewportWidth / 2, cy + viewportHeight / 2, cam.zoom, worldPx);
   return [
     [Math.min(nw.latitude, se.latitude), Math.min(nw.longitude, se.longitude)],
     [Math.max(nw.latitude, se.latitude), Math.max(nw.longitude, se.longitude)],
@@ -204,6 +225,7 @@ export function japanFillZoomSource(): string {
   const insets = JAPAN_FIT_INSETS;
   const fill = JAPAN_MIN_FILL;
   const geo = japanFitCenter();
+  const world = MAPLIBRE_WORLD_PX;
   return `function crJapanUsable(width, height) {
     return {
       width: Math.max(2, width - ${insets.left} - ${insets.right}),
@@ -219,15 +241,15 @@ export function japanFillZoomSource(): string {
       return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);
     }
     var usable = crJapanUsable(width, height);
-    var jw = Math.abs((${box.maxLng} - ${box.minLng}) / 360) * 256;
-    var jh = Math.abs(y(${box.maxLat}) - y(${box.minLat})) * 256;
+    var jw = Math.abs((${box.maxLng} - ${box.minLng}) / 360) * ${world};
+    var jh = Math.abs(y(${box.maxLat}) - y(${box.minLat})) * ${world};
     var factor = Math.max(jw / usable.width, jh / usable.height);
     return Math.log(fill / factor) / Math.LN2;
   }
   function crJapanCenter() { return [${geo.latitude}, ${geo.longitude}]; }
   function crJapanCamera(width, height) {
     var z = crJapanFillZoom(width, height);
-    var scale = 256 * Math.pow(2, z);
+    var scale = ${world} * Math.pow(2, z);
     var geo = crJapanCenter();
     function mercY(lat) {
       var max = 85.0511287798;
@@ -252,7 +274,7 @@ export function japanFillZoomSource(): string {
   }
   function crJapanFrameBounds(width, height) {
     var cam = crJapanCamera(width, height);
-    var scale = 256 * Math.pow(2, cam.zoom);
+    var scale = ${world} * Math.pow(2, cam.zoom);
     var c = cam.center;
     function mercY(lat) {
       var max = 85.0511287798;

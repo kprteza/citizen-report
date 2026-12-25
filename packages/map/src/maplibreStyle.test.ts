@@ -18,7 +18,7 @@ import {
   viewFromBounds,
 } from "./maplibreStyle";
 import { DARK_TILE_LAND_COLOR } from "./basemap";
-import { JAPAN_MIN_FILL, japanFillZoom } from "./lock";
+import { JAPAN_MIN_FILL, MAPLIBRE_WORLD_PX, japanFillZoom } from "./lock";
 
 test("OpenFreeMap is the vector tile source, not ESRI rasters", () => {
   const style = buildCitizenMapStyle();
@@ -27,11 +27,12 @@ test("OpenFreeMap is the vector tile source, not ESRI rasters", () => {
     { type?: string; url?: string; tiles?: string[]; minzoom?: number; attribution?: string }
   >;
   assert.equal(sources.openmaptiles?.type, "vector");
-  assert.deepEqual(sources.openmaptiles?.tiles, [OPENFREEMAP_TILES_URL]);
-  assert.equal(sources.openmaptiles?.minzoom, 11);
+  assert.equal(sources.openmaptiles?.url, "https://tiles.openfreemap.org/planet");
+  assert.equal(sources.openmaptiles?.tiles, undefined);
   assert.equal(sources.openmaptiles?.attribution, "");
   assert.match(OPENFREEMAP_TILES_URL, /tiles\.openfreemap\.org\/planet/);
   const json = JSON.stringify(style);
+  assert.doesNotMatch(json, /planet\/\{z\}\/\{x\}\/\{y\}\.pbf/);
   assert.doesNotMatch(json, /arcgisonline|World_Dark_Gray|World_Street_Map|cartocdn/i);
 });
 
@@ -82,7 +83,11 @@ test("camera math round-trips a 412px phone viewport", () => {
 });
 
 test("min zoom still fills 80% of the phone with Japan", () => {
-  assert.equal(minZoomForSize(412, 915), japanFillZoom(412, 915));
+  assert.equal(
+    minZoomForSize(412, 915),
+    japanFillZoom(412, 915, JAPAN_MIN_FILL, MAPLIBRE_WORLD_PX),
+  );
+  assert.ok(minZoomForSize(412, 915) < japanFillZoom(412, 915) - 0.5);
   assert.ok(JAPAN_MIN_FILL >= 0.8);
   const [[west, south], [east, north]] = japanLngLatMaxBounds();
   assert.ok(west < 122.1 && east > 145);
@@ -100,13 +105,24 @@ test("street heat paint zeros heat fill and raises the light street sheet", () =
     (op) => op.layer === MAPLIBRE_LAYER_IDS.japanLand && op.property === "fill-color",
   );
   assert.equal(heatOn?.value, 0);
-  assert.ok(Array.isArray(heatOff?.value));
+  assert.equal(heatOff?.value, 1);
   assert.equal(roadOn?.value, 1);
   assert.equal(roadOff?.value, 0);
   assert.equal(landOn?.value, STREET_LAND_COLOR);
   assert.equal(STREET_LAND_COLOR, "#f4f3ef");
   assert.equal(STREET_PARK_COLOR, "#d9ead3");
   assert.equal(STREET_WATER_COLOR, "#b8d8f8");
+});
+
+test("street heat paint opacities are numbers so MapLibre can interpolate 240ms", () => {
+  for (const op of [...streetHeatPaintOps(true), ...streetHeatPaintOps(false)]) {
+    if (!/opacity/.test(op.property)) continue;
+    assert.equal(typeof op.value, "number", `${op.layer} ${op.property}`);
+  }
+  assert.equal(
+    streetHeatPaintOps(true).some((op) => op.layer === MAPLIBRE_LAYER_IDS.user),
+    false,
+  );
 });
 
 test("street icons overlap so All-time extras cannot hide neighbors", () => {

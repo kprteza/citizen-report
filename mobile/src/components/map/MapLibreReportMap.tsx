@@ -273,12 +273,12 @@ export default function MapLibreReportMap({
     inject(`window.__CR_MAP && window.__CR_MAP.zoomBy(${zoomCommand.delta})`);
   }, [ready, zoomCommand, inject]);
 
+  const lastUserKey = useRef<string>("");
   useEffect(() => {
-    if (!ready) return;
-    if (!userLocation) {
-      inject("window.__CR_MAP && window.__CR_MAP.setUser(null,null)");
-      return;
-    }
+    if (!ready || !userLocation) return;
+    const key = `${userLocation.latitude},${userLocation.longitude}`;
+    if (key === lastUserKey.current) return;
+    lastUserKey.current = key;
     inject(
       `window.__CR_MAP && window.__CR_MAP.setUser(${userLocation.latitude},${userLocation.longitude})`,
     );
@@ -305,25 +305,31 @@ export default function MapLibreReportMap({
     console.log("[citizen-map] injecting MapLibre into WebView", {
       jsChars: MAPLIBRE_JS.length,
     });
-    for (const chunk of payloadChunks(MAPLIBRE_JS)) {
-      inject(appendPayloadScript("__CR_ML_SRC", chunk));
-    }
-    inject(`
-      (function(){
-        try {
-          (0,eval)(window.__CR_ML_SRC);
-          window.__CR_ML_SRC = "";
-          if (!window.maplibregl) throw new Error("maplibre eval produced no global");
-          if (typeof window.__CR_START !== "function") throw new Error("map bootstrap missing");
-          window.__CR_START();
-        } catch (e) {
-          var message = e && e.message ? e.message : String(e);
-          if (window.ReactNativeWebView) {
-            window.ReactNativeWebView.postMessage(JSON.stringify({ type: "init-failed", message: message }));
+    const chunks = payloadChunks(MAPLIBRE_JS);
+    chunks.forEach((chunk, index) => {
+      const append = appendPayloadScript("__CR_ML_SRC", chunk);
+      if (index < chunks.length - 1) {
+        inject(append);
+        return;
+      }
+      inject(`
+        ${append};
+        (function(){
+          try {
+            (0,eval)(window.__CR_ML_SRC);
+            window.__CR_ML_SRC = "";
+            if (!window.maplibregl) throw new Error("maplibre eval produced no global");
+            if (typeof window.__CR_START !== "function") throw new Error("map bootstrap missing");
+            window.__CR_START();
+          } catch (e) {
+            var message = e && e.message ? e.message : String(e);
+            if (window.ReactNativeWebView) {
+              window.ReactNativeWebView.postMessage(JSON.stringify({ type: "init-failed", message: message }));
+            }
           }
-        }
-      })()
-    `);
+        })()
+      `);
+    });
   }, [inject]);
 
   const handleMessage = useCallback(

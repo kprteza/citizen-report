@@ -373,6 +373,7 @@ export default function MapLibreReportMap({
           antialias: true,
           failIfMajorPerformanceCaveat: false,
           powerPreference: "high-performance",
+          preserveDrawingBuffer: true,
         },
         clickTolerance: 10,
         cooperativeGestures: false,
@@ -386,13 +387,17 @@ export default function MapLibreReportMap({
     mapRef.current = map;
     bindDebug(map);
 
-    const onLoad = () => {
+    let styleReady = false;
+    const onStyleReady = () => {
+      if (styleReady) return;
+      styleReady = true;
       geoSource(map, MAPLIBRE_SOURCE_IDS.japanLand)?.setData(japanLandGeoJSON() as never);
       applyStreetFade(map, streetRef.current, true);
       setMapReady(true);
       window.setTimeout(() => setMapRevealed(true), 80);
     };
-    map.on("load", onLoad);
+    map.once("style.load", onStyleReady);
+    map.once("load", onStyleReady);
 
     let gesturing = false;
     let gestureEndTimer: ReturnType<typeof setTimeout> | null = null;

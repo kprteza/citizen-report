@@ -7,6 +7,7 @@ import {
 } from "../../../../packages/map/src/issueIcons";
 import { japanLandCompactSource } from "../../../../packages/map/src/japanLandCompact";
 import { japanFillZoomSource } from "../../../../packages/map/src/lock";
+import { MAPLIBRE_WORLD_PX } from "../../../../packages/map/src/lock";
 import {
   MAP_SEA_COLOR,
   MAPLIBRE_HOST_CSS,
@@ -76,103 +77,160 @@ html, body, #map {
     });
   };
 
-  function workersOk() {
+  var NativeWorker = window.Worker;
+  var blobSrc = {};
+  var OrigBlob = window.Blob;
+  window.Blob = function(parts, opts) {
+    var blob = arguments.length ? new OrigBlob(parts, opts) : new OrigBlob();
     try {
-      var blob = new Blob(["onmessage=function(){}"], { type: "text/javascript" });
-      var url = URL.createObjectURL(blob);
-      var worker = new Worker(url);
-      worker.terminate();
-      URL.revokeObjectURL(url);
-      return true;
-    } catch (e) {
-      return false;
-    }
-  }
-
-  if (!workersOk()) {
-    post({ type: "error", source: "worker", message: "blob Worker unavailable; using main-thread shim" });
-    function MainThreadWorker(url) {
-      var host = this;
-      this.onmessage = null;
-      this.onerror = null;
-      this._out = [];
-      this._ready = false;
-      this._queue = [];
-      var incoming = [];
-      var origin = (window.location && window.location.origin) || "null";
-      var scope = {
-        self: null,
-        location: { href: String(url), origin: origin, protocol: "blob:" },
-        postMessage: function(data) {
-          var evt = { data: data };
-          setTimeout(function() {
-            if (typeof host.onmessage === "function") host.onmessage(evt);
-            for (var i = 0; i < host._out.length; i++) host._out[i](evt);
-          }, 0);
-        },
-        addEventListener: function(type, fn) {
-          if (type === "message") incoming.push(fn);
-        },
-        removeEventListener: function(type, fn) {
-          if (type !== "message") return;
-          incoming = incoming.filter(function(x) { return x !== fn; });
-        },
-        importScripts: function() {},
-        Worker: MainThreadWorker
-      };
-      scope.self = scope;
-      this._scope = scope;
-      this._incoming = incoming;
-      function run(code) {
-        try {
-          var fn = new Function(
-            "self",
-            "var location=self.location;" +
-            "var postMessage=function(data,t){return self.postMessage(data,t);};" +
-            "var addEventListener=function(type,fn,opt){return self.addEventListener(type,fn,opt);};" +
-            "var removeEventListener=function(type,fn,opt){return self.removeEventListener(type,fn,opt);};" +
-            "var importScripts=function(){};" +
-            "var Worker=self.Worker;" +
-            code
-          );
-          fn.call(scope, scope);
-          host._ready = true;
-          var queued = host._queue;
-          host._queue = [];
-          for (var i = 0; i < queued.length; i++) host._postIn(queued[i]);
-        } catch (err) {
-          post({ type: "error", source: "worker-shim", message: String(err && err.message || err) });
+      var text = "";
+      var arr = parts || [];
+      for (var i = 0; i < arr.length; i++) {
+        var part = arr[i];
+        if (typeof part === "string") text += part;
+        else if (part && typeof TextDecoder !== "undefined") {
+          try { text += new TextDecoder().decode(part); } catch (e) {}
         }
       }
-      if (String(url).indexOf("blob:") === 0) {
-        fetch(String(url)).then(function(res) { return res.text(); }).then(run).catch(function(err) {
-          post({ type: "error", source: "worker-fetch", message: String(err && err.message || err) });
-        });
-      } else {
-        run("");
+      blob.__crText = text;
+    } catch (e) {}
+    return blob;
+  };
+  window.Blob.prototype = OrigBlob.prototype;
+  try { Object.setPrototypeOf(window.Blob, OrigBlob); } catch (e) {}
+  var origCreate = URL.createObjectURL.bind(URL);
+  var origRevoke = URL.revokeObjectURL.bind(URL);
+  URL.createObjectURL = function(obj) {
+    var url = origCreate(obj);
+    if (obj && obj.__crText) blobSrc[url] = obj.__crText;
+    return url;
+  };
+  URL.revokeObjectURL = function(url) {
+    delete blobSrc[url];
+    origRevoke(url);
+  };
+
+  function MainThreadWorker(url) {
+    var host = this;
+    this.onmessage = null;
+    this.onerror = null;
+    this._out = [];
+    this._ready = false;
+    this._queue = [];
+    var incoming = [];
+    var origin = (window.location && window.location.origin) || "null";
+    if (typeof WorkerGlobalScope === "undefined") {
+      window.WorkerGlobalScope = function WorkerGlobalScope() {};
+    }
+    var scope = {
+      self: null,
+      location: { href: String(url), origin: origin, protocol: "blob:" },
+      postMessage: function(data) {
+        var evt = { data: data };
+        setTimeout(function() {
+          if (typeof host.onmessage === "function") host.onmessage(evt);
+          for (var i = 0; i < host._out.length; i++) host._out[i](evt);
+        }, 0);
+      },
+      addEventListener: function(type, fn) {
+        if (type === "message") incoming.push(fn);
+      },
+      removeEventListener: function(type, fn) {
+        if (type !== "message") return;
+        incoming = incoming.filter(function(x) { return x !== fn; });
+      },
+      importScripts: function() {},
+      Worker: MainThreadWorker,
+      close: function() {},
+      WorkerGlobalScope: WorkerGlobalScope
+    };
+    scope.self = scope;
+    try { Object.setPrototypeOf(scope, WorkerGlobalScope.prototype); } catch (e) {}
+    this._scope = scope;
+    this._incoming = incoming;
+    function run(code) {
+      try {
+        var fn = new Function(
+          "self",
+          "var location=self.location;" +
+          "var postMessage=function(data,t){return self.postMessage(data,t);};" +
+          "var addEventListener=function(type,fn,opt){return self.addEventListener(type,fn,opt);};" +
+          "var removeEventListener=function(type,fn,opt){return self.removeEventListener(type,fn,opt);};" +
+          "var importScripts=function(){};" +
+          "var Worker=self.Worker;" +
+          code
+        );
+        fn.call(scope, scope);
+        host._ready = true;
+        var queued = host._queue;
+        host._queue = [];
+        for (var i = 0; i < queued.length; i++) host._postIn(queued[i]);
+      } catch (err) {
+        post({ type: "error", source: "worker-shim", message: String(err && err.message || err) });
+        try { console.error("[cr-worker-shim]", err); } catch (e2) {}
       }
     }
-    MainThreadWorker.prototype.postMessage = function(data) {
-      if (!this._ready) { this._queue.push(data); return; }
-      this._postIn(data);
-    };
-    MainThreadWorker.prototype._postIn = function(data) {
-      var evt = { data: data };
-      var scope = this._scope;
-      var incoming = this._incoming;
-      setTimeout(function() {
-        if (typeof scope.onmessage === "function") scope.onmessage(evt);
-        for (var i = 0; i < incoming.length; i++) incoming[i].call(scope, evt);
-      }, 0);
-    };
-    MainThreadWorker.prototype.addEventListener = function(type, fn) {
-      if (type === "message") this._out.push(fn);
-    };
-    MainThreadWorker.prototype.removeEventListener = function(type, fn) {
-      this._out = this._out.filter(function(x) { return x !== fn; });
-    };
-    MainThreadWorker.prototype.terminate = function() {};
-    window.Worker = MainThreadWorker;
+    var code = blobSrc[String(url)] || "";
+    if (!code && String(url).indexOf("data:") === 0) {
+      try {
+        var comma = String(url).indexOf(",");
+        code = comma >= 0 ? decodeURIComponent(String(url).slice(comma + 1)) : "";
+      } catch (e) { code = ""; }
+    }
+    if (!code && String(url).indexOf("blob:") === 0) {
+      try {
+        var xhr = new XMLHttpRequest();
+        xhr.open("GET", String(url), false);
+        xhr.send();
+        code = xhr.responseText || "";
+      } catch (e) {}
+    }
+    if (!code) {
+      var emptyMsg = "empty worker source for " + String(url).slice(0, 48);
+      post({ type: "error", source: "worker-shim", message: emptyMsg });
+      try { console.error("[cr-worker-shim]", emptyMsg); } catch (e2) {}
+    }
+    run(code);
+  }
+  MainThreadWorker.prototype.postMessage = function(data) {
+    if (!this._ready) { this._queue.push(data); return; }
+    this._postIn(data);
+  };
+  MainThreadWorker.prototype._postIn = function(data) {
+    var evt = { data: data };
+    var scope = this._scope;
+    var incoming = this._incoming;
+    setTimeout(function() {
+      if (typeof scope.onmessage === "function") scope.onmessage(evt);
+      for (var i = 0; i < incoming.length; i++) incoming[i].call(scope, evt);
+    }, 0);
+  };
+  MainThreadWorker.prototype.addEventListener = function(type, fn) {
+    if (type === "message") this._out.push(fn);
+  };
+  MainThreadWorker.prototype.removeEventListener = function(type, fn) {
+    this._out = this._out.filter(function(x) { return x !== fn; });
+  };
+  MainThreadWorker.prototype.terminate = function() {};
+
+  var forceShim = /(?:\\?|&)crWorker=shim\\b/.test(String((window.location && window.location.search) || "")) ||
+    window.__CR_FORCE_WORKER_SHIM === true;
+  window.Worker = function(url, opts) {
+    var code = blobSrc[String(url)] || "";
+    if (!forceShim && NativeWorker) {
+      try { return new NativeWorker(url, opts); } catch (e) {}
+      if (code) {
+        try {
+          return new NativeWorker("data:text/javascript;charset=utf-8," + encodeURIComponent(code), opts);
+        } catch (e2) {}
+      }
+    }
+    post({ type: "error", source: "worker", message: "blob Worker unavailable; using main-thread shim" });
+    try { console.warn("[cr-worker] using main-thread shim"); } catch (e3) {}
+    return new MainThreadWorker(url);
+  };
+  if (NativeWorker) {
+    try { window.Worker.prototype = NativeWorker.prototype; } catch (e) {}
   }
 
   function webglOk() {
@@ -326,7 +384,7 @@ html, body, #map {
         fadeDuration: 0,
         maxTileCacheSize: 250,
         localIdeographFontFamily: "sans-serif",
-        canvasContextAttributes: { antialias: true, failIfMajorPerformanceCaveat: false, powerPreference: "high-performance" },
+        canvasContextAttributes: { antialias: true, failIfMajorPerformanceCaveat: false, powerPreference: "high-performance", preserveDrawingBuffer: true },
         clickTolerance: 10,
         cooperativeGestures: false
       });
@@ -427,13 +485,16 @@ html, body, #map {
       if (id) post({ type: "selectCell", id: String(id) });
     });
 
-    map.on("load", function() {
+    function bootReady() {
+      if (window.__CR_READY) return;
       setFc(SOURCE_IDS.japanLand, typeof crDecodeLand === "function" ? crDecodeLand() : (window.__CR_LAND || EMPTY));
       applyJapanFill();
       applyStreet(false, true);
       window.__CR_READY = true;
       post({ type: "ready" });
-    });
+    }
+    map.once("style.load", bootReady);
+    map.once("load", bootReady);
 
     window.__CR_MAP = {
       getZoom: function() { return map.getZoom(); },
@@ -451,8 +512,7 @@ html, body, #map {
         if (on) prefetch();
       },
       setUser: function(lat, lng) {
-        if (typeof lat !== "number" || typeof lng !== "number") {
-          setFc(SOURCE_IDS.user, EMPTY);
+        if (typeof lat !== "number" || typeof lng !== "number" || !isFinite(lat) || !isFinite(lng)) {
           return;
         }
         setFc(SOURCE_IDS.user, { type: "FeatureCollection", features: [{
@@ -492,7 +552,7 @@ html, body, #map {
         var halfLat = view.latitudeDelta / 2;
         var halfLng = view.longitudeDelta / 2;
         var width = Math.max(2, map.getContainer().clientWidth);
-        var zoom = Math.log(360 * width / (Math.max(view.longitudeDelta, 1e-6) * 256)) / Math.LN2;
+        var zoom = Math.log(360 * width / (Math.max(view.longitudeDelta, 1e-6) * ${MAPLIBRE_WORLD_PX})) / Math.LN2;
         zoom = Math.max(map.getMinZoom(), Math.min(16, zoom));
         if (!animate) {
           map.jumpTo({ center: [view.longitude, view.latitude], zoom: zoom });

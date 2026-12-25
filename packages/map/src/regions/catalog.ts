@@ -1,3 +1,5 @@
+import { JAPAN_FIT_BOX } from "../lock";
+
 export interface Prefecture {
   code: string;
   name: string;
@@ -62,8 +64,8 @@ export const JAPAN_PREFECTURES: Prefecture[] = [
  * {@link JAPAN_FIT_BOX} in lock.ts.
  */
 export const JAPAN_NATIONAL = {
-  latitude: (24.0 + 45.65) / 2,
-  longitude: (122.93 + 145.82) / 2,
-  latitudeDelta: (45.65 - 24.0) * 1.08,
-  longitudeDelta: (145.82 - 122.93) * 1.08,
+  latitude: (JAPAN_FIT_BOX.minLat + JAPAN_FIT_BOX.maxLat) / 2,
+  longitude: (JAPAN_FIT_BOX.minLng + JAPAN_FIT_BOX.maxLng) / 2,
+  latitudeDelta: (JAPAN_FIT_BOX.maxLat - JAPAN_FIT_BOX.minLat) * 1.08,
+  longitudeDelta: (JAPAN_FIT_BOX.maxLng - JAPAN_FIT_BOX.minLng) * 1.08,
 };

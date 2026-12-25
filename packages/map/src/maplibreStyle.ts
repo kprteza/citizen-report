@@ -4,12 +4,22 @@ import {
   PIN_DOT_FILL_OPACITY,
   STREET_CROSSFADE_MS,
 } from "./basemap";
-import { HEAT_BORDER_COLOR, HEAT_FILL_OPACITY } from "./heatFillStyle";
-import { japanFillZoom, japanFitCamera, japanMaxBounds, JAPAN_MIN_FILL } from "./lock";
+import { HEAT_BORDER_COLOR } from "./heatFillStyle";
+import {
+  japanFillZoom,
+  japanFitCamera,
+  japanMaxBounds,
+  JAPAN_MIN_FILL,
+  MAPLIBRE_WORLD_PX,
+} from "./lock";
 import type { MapRegionView } from "./mapView";
 
 /** OpenFreeMap Tokyo CDN — OpenMapTiles vector tiles, no key. */
 export const OPENFREEMAP_TILEJSON_URL = "https://tiles.openfreemap.org/planet";
+/**
+ * Dated planet path lives in TileJSON (`/planet/<build>/{z}/{x}/{y}.pbf`).
+ * The undated `/planet/{z}/{x}/{y}.pbf` wildcard returns empty 0-byte tiles.
+ */
 export const OPENFREEMAP_TILES_URL = "https://tiles.openfreemap.org/planet/{z}/{x}/{y}.pbf";
 export const OPENFREEMAP_GLYPHS_URL = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf";
 export const OPENFREEMAP_ATTRIBUTION =
@@ -133,9 +143,7 @@ export function buildCitizenMapStyle(): Record<string, unknown> {
     sources: {
       [MAPLIBRE_SOURCE_IDS.openmaptiles]: {
         type: "vector",
-        tiles: [OPENFREEMAP_TILES_URL],
-        minzoom: 11,
-        maxzoom: 14,
+        url: OPENFREEMAP_TILEJSON_URL,
         attribution: "",
       },
       [MAPLIBRE_SOURCE_IDS.japanLand]: { type: "geojson", data: EMPTY },
@@ -171,7 +179,7 @@ export function buildCitizenMapStyle(): Record<string, unknown> {
         source: MAPLIBRE_SOURCE_IDS.heat,
         paint: {
           "fill-color": ["coalesce", ["get", "color"], MAP_LAND_CHARCOAL],
-          "fill-opacity": ["coalesce", ["get", "fillOpacity"], HEAT_FILL_OPACITY],
+          "fill-opacity": 1,
         },
       },
       {
@@ -437,6 +445,9 @@ export function buildCitizenMapStyle(): Record<string, unknown> {
           "circle-radius": 6,
           "circle-stroke-color": "#ffffff",
           "circle-stroke-width": 2,
+          "circle-opacity": 1,
+          "circle-stroke-opacity": 1,
+          "circle-pitch-alignment": "map",
         },
       },
     ],
@@ -452,7 +463,7 @@ export function japanLngLatMaxBounds(): [[number, number], [number, number]] {
 }
 
 export function minZoomForSize(width: number, height: number): number {
-  return japanFillZoom(Math.max(2, width), Math.max(2, height));
+  return japanFillZoom(Math.max(2, width), Math.max(2, height), JAPAN_MIN_FILL, MAPLIBRE_WORLD_PX);
 }
 
 export function cameraFromView(
@@ -461,7 +472,7 @@ export function cameraFromView(
   height: number,
 ): { center: [number, number]; zoom: number } {
   const lngDelta = Math.max(view.longitudeDelta, 1e-6);
-  const zoom = Math.log2((360 * Math.max(2, width)) / (lngDelta * 256));
+  const zoom = Math.log2((360 * Math.max(2, width)) / (lngDelta * MAPLIBRE_WORLD_PX));
   return {
     center: [view.longitude, view.latitude],
     zoom: Math.max(minZoomForSize(width, height), Math.min(MAP_MAX_ZOOM, zoom)),
@@ -488,15 +499,12 @@ export function nationalCamera(width: number, height: number): {
   center: [number, number];
   zoom: number;
 } {
-  const cam = japanFitCamera(Math.max(2, width), Math.max(2, height));
+  const cam = japanFitCamera(Math.max(2, width), Math.max(2, height), MAPLIBRE_WORLD_PX);
   return {
     center: [cam.center.longitude, cam.center.latitude],
     zoom: cam.zoom,
   };
 }
-
-const HEAT_FILL_OPACITY_EXPR = ["coalesce", ["get", "fillOpacity"], HEAT_FILL_OPACITY];
-const LABEL_OPACITY_EXPR = ["coalesce", ["get", "opacity"], 1];
 
 export type StreetHeatPaintOp = {
   layer: string;
@@ -526,9 +534,9 @@ export function streetHeatPaintOps(street: boolean): StreetHeatPaintOp[] {
       value: street ? STREET_LAND_COLOR : MAP_LAND_COLOR,
     },
     { layer: MAPLIBRE_LAYER_IDS.coast, property: "line-opacity", value: street ? 0 : 1 },
-    { layer: MAPLIBRE_LAYER_IDS.heatFill, property: "fill-opacity", value: street ? 0 : HEAT_FILL_OPACITY_EXPR },
+    { layer: MAPLIBRE_LAYER_IDS.heatFill, property: "fill-opacity", value: street ? 0 : 1 },
     { layer: MAPLIBRE_LAYER_IDS.internal, property: "line-opacity", value: heat },
-    { layer: MAPLIBRE_LAYER_IDS.areaLabel, property: "text-opacity", value: street ? 0 : LABEL_OPACITY_EXPR },
+    { layer: MAPLIBRE_LAYER_IDS.areaLabel, property: "text-opacity", value: street ? 0 : 1 },
     { layer: MAPLIBRE_LAYER_IDS.park, property: "fill-opacity", value: street ? 1 : 0 },
     { layer: MAPLIBRE_LAYER_IDS.river, property: "line-opacity", value: roads },
     { layer: MAPLIBRE_LAYER_IDS.roadPath, property: "line-opacity", value: roads },
@@ -541,7 +549,6 @@ export function streetHeatPaintOps(street: boolean): StreetHeatPaintOp[] {
     { layer: MAPLIBRE_LAYER_IDS.building, property: "fill-opacity", value: street ? 0.92 : 0 },
     { layer: MAPLIBRE_LAYER_IDS.roadLabel, property: "text-opacity", value: roads },
     { layer: MAPLIBRE_LAYER_IDS.placeLabel, property: "text-opacity", value: roads },
-    { layer: MAPLIBRE_LAYER_IDS.user, property: "circle-stroke-width", value: street ? 2.4 : 2 },
   ];
 }
 

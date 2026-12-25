@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { appendPayloadScript, payloadChunks } from "./maplibreInject";
+import { MAPLIBRE_INJECT_CHUNK, appendPayloadScript, payloadChunks } from "./maplibreInject";
 import { MAPLIBRE_HTML } from "./maplibreWebViewHtml";
 
 const htmlFile = join(dirname(fileURLToPath(import.meta.url)), "maplibreWebViewHtml.ts");
@@ -23,6 +23,10 @@ test("MapLibre WebView HTML is a small shell that posts errors and WebGL fallbac
   assert.match(src, /main-thread shim/);
   assert.match(src, /setWorkerCount\(1\)/);
   assert.match(src, /__CR_START/);
+  assert.match(src, /blobSrc/);
+  assert.match(src, /style\.load/);
+  assert.match(src, /WorkerGlobalScope/);
+  assert.doesNotMatch(src, /fetch\(String\(url\)\)/);
 });
 
 test("compiled WebView HTML embeds compact land, skips attribution, and stays under Binder", () => {
@@ -33,6 +37,10 @@ test("compiled WebView HTML embeds compact land, skips attribution, and stays un
   assert.doesNotMatch(MAPLIBRE_HTML, /AttributionControl/);
   assert.match(MAPLIBRE_HTML, /localIdeographFontFamily/);
   assert.match(MAPLIBRE_HTML, /crJapanCamera/);
+  assert.match(MAPLIBRE_HTML, /"url":"https:\/\/tiles\.openfreemap\.org\/planet"/);
+  assert.doesNotMatch(MAPLIBRE_HTML, /planet\/\{z\}\/\{x\}\/\{y\}\.pbf/);
+  assert.match(MAPLIBRE_HTML, /style\.load/);
+  assert.doesNotMatch(MAPLIBRE_HTML, /fetch\(String\(url\)\)/);
 });
 
 test("payloadChunks stay under the Android Binder limit", () => {
@@ -41,4 +49,6 @@ test("payloadChunks stay under the Android Binder limit", () => {
   const script = appendPayloadScript("__CR_ML_SRC", 'foo"bar');
   assert.match(script, /window\.__CR_ML_SRC=/);
   assert.match(script, /foo\\"bar/);
+  assert.ok(MAPLIBRE_INJECT_CHUNK >= 350_000 && MAPLIBRE_INJECT_CHUNK <= 450_000);
+  assert.ok(payloadChunks("x".repeat(1_060_000)).length <= 4);
 });

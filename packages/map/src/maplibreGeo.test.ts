@@ -34,7 +34,7 @@ test("heat parts keep pending counts at zero fill opacity", () => {
     1,
   );
   assert.equal(fc.features[0]?.properties.fillOpacity, 0);
-  assert.equal(fc.features[0]?.properties.color, "#86efac");
+  assert.equal(fc.features[0]?.properties.color, "rgba(134,239,172,0)");
 });
 
 test("municipality dots stay greyish-purple in GeoJSON properties", () => {

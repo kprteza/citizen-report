@@ -1,6 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Animated,
   Linking,
   Platform,
   ScrollView,
@@ -186,8 +185,6 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
   const [focusTarget, setFocusTarget] = useState<MapFocusTarget | null>(null);
   const [selectedMarker, setSelectedMarker] = useState<MapMarker | null>(null);
   const focusSeqRef = useRef(0);
-  const chromeAnim = useRef(new Animated.Value(1)).current;
-  const chromeRestoreTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [scopeReports, setScopeReports] = useState<MapReport[]>([]);
   const [pinReports, setPinReports] = useState<MapReport[]>([]);
   const [loading, setLoading] = useState(true);
@@ -385,32 +382,6 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
         clearTimeout(heatTierTimer.current);
         heatTierTimer.current = null;
       }
-      if (chromeRestoreTimer.current) {
-        clearTimeout(chromeRestoreTimer.current);
-        chromeRestoreTimer.current = null;
-      }
-      if (active) {
-        Animated.timing(chromeAnim, {
-          toValue: 0,
-          duration: 140,
-          useNativeDriver: true,
-        }).start();
-      } else {
-        chromeRestoreTimer.current = setTimeout(() => {
-          Animated.timing(chromeAnim, {
-            toValue: 1,
-            duration: 220,
-            useNativeDriver: true,
-          }).start();
-        }, 260);
-      }
-    },
-    [chromeAnim],
-  );
-
-  useEffect(
-    () => () => {
-      if (chromeRestoreTimer.current) clearTimeout(chromeRestoreTimer.current);
     },
     [],
   );
@@ -846,15 +817,6 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     [mapView, scopeView.view],
   );
 
-  const chromeOpacity = chromeAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0.24, 1],
-  });
-  const topChromeTranslateY = chromeAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [-5, 0],
-  });
-
   const litHeatCells = heatOverlay.overlayCells.filter((c) => c.count > 0).length;
   const showMarkerSheet = Boolean(selectedMarker);
   const showFloatingBottomCard = Boolean(
@@ -912,16 +874,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
           engine={configuredMapEngine() ?? undefined}
         />
 
-        <Animated.View
-          pointerEvents="box-none"
-          style={[
-            styles.floatingTop,
-            {
-              opacity: chromeOpacity,
-              transform: [{ translateY: topChromeTranslateY }],
-            },
-          ]}
-        >
+        <View pointerEvents="box-none" collapsable={false} style={styles.floatingTop}>
           <View style={styles.topRow} pointerEvents="box-none">
             <TouchableOpacity
               style={styles.filterPill}
@@ -964,14 +917,14 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
               />
             ))}
           </ScrollView>
-        </Animated.View>
+        </View>
 
-        <Animated.View
+        <View
           pointerEvents="box-none"
+          collapsable={false}
           style={[
             styles.fabStack,
             (showFloatingBottomCard || showMarkerSheet || pickedCell) && styles.fabStackRaised,
-            { opacity: chromeOpacity },
           ]}
         >
           {touchUi ? null : (
@@ -1008,7 +961,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
               <Ionicons name="scan" size={20} color={theme.colors.text} />
             </TouchableOpacity>
           ) : null}
-        </Animated.View>
+        </View>
 
         {showMarkerSheet && selectedMarker ? (
           <ReportDetailSheet

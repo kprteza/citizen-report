@@ -1,5 +1,9 @@
-/** Stay under Android's ~1MB Binder transaction limit for each injectJavaScript. */
-export const MAPLIBRE_INJECT_CHUNK = 160_000;
+/**
+ * Stay under Android's ~1MB Binder transaction limit. 400 KB is large enough
+ * that MapLibre UMD is 3 round-trips instead of 7, and still safe after JSON
+ * escaping.
+ */
+export const MAPLIBRE_INJECT_CHUNK = 400_000;
 
 export function payloadChunks(value: string, size = MAPLIBRE_INJECT_CHUNK): string[] {
   if (!value) return [""];

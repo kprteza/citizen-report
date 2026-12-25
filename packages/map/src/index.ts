@@ -4,6 +4,8 @@ export {
   JAPAN_LAND_BOX,
   JAPAN_MIN_FILL,
   JAPAN_PAN_MARGIN_DEG,
+  LEAFLET_WORLD_PX,
+  MAPLIBRE_WORLD_PX,
   OUTSIDE_JAPAN_COLOR,
   isNationalView,
   japanFillRatios,
