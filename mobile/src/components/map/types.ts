@@ -1,3 +1,4 @@
+import type { MapEngine } from "../../../../packages/map/src/mapEngine";
 import type { IssueType } from "../../domain/issueTypes";
 import type { HeatTierCrossfade } from "./heatCrossfade";
 
@@ -78,6 +79,11 @@ export interface ReportMapProps {
   userLocation?: { latitude: number; longitude: number } | null;
   /** `ja` shows Japanese area names. Anything else uses English. */
   locale?: string;
+  /**
+   * Renderer strategy. Default is MapLibre; `"leaflet"` forces the raster
+   * engine. MapLibre also falls back to Leaflet when WebGL is unavailable.
+   */
+  engine?: MapEngine;
 }
 
 /** Button zoom moves exactly one Leaflet level. Pinch stays continuous. */

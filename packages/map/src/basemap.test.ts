@@ -29,15 +29,15 @@ import {
   streetTilesEnabled,
 } from "./basemap";
 
-test("street tiles are OpenFreeMap vector, not ESRI rasters or CARTO watermarks", () => {
-  assert.match(STREET_TILE_URL, /tiles\.openfreemap\.org\/planet/);
-  assert.match(STREET_TILE_URL, /\{z\}\/\{x\}\/\{y\}/);
+test("Leaflet street tiles are ESRI World Street CDN, not GSI clutter or CARTO watermarks", () => {
+  assert.match(STREET_TILE_URL, /arcgisonline\.com\/ArcGIS\/rest\/services\/World_Street_Map/);
+  assert.match(STREET_TILE_URL, /\{z\}\/\{y\}\/\{x\}/);
   assert.doesNotMatch(
     STREET_TILE_URL,
-    /arcgisonline|cyberjapandata|gsi\.go\.jp|cartocdn|apikey|pale|std|light_all|Light_Gray|openstreetmap\.fr\/hot/i,
+    /cyberjapandata|gsi\.go\.jp|cartocdn|apikey|pale|std|light_all|Light_Gray|openstreetmap\.fr\/hot/i,
   );
-  assert.match(DARK_TILE_URL, /tiles\.openfreemap\.org\/planet/);
-  assert.doesNotMatch(DARK_TILE_URL, /World_Dark_Gray|cartocdn|dark_all|dark_nolabels|apikey/i);
+  assert.match(DARK_TILE_URL, /World_Dark_Gray_Base/);
+  assert.doesNotMatch(DARK_TILE_URL, /Dark_Gray_Reference|cartocdn|dark_all|dark_nolabels|apikey/i);
   assert.equal(TILE_BLEED_PX, 1);
   assert.equal(DARK_TILE_CLASS, "cr-dark-tiles");
   assert.equal(DARK_TILE_LAND_COLOR, "#232227");
@@ -83,6 +83,6 @@ test("streetTilesAroundView pads a ring of tiles around the viewport", () => {
   assert.ok(tiles.length > 9);
   assert.ok(tiles.every((tile) => tile.z === 15));
   const url = streetTileUrlFor(tiles[0]!);
-  assert.match(url, /tiles\.openfreemap\.org\/planet\/15\//);
+  assert.match(url, /World_Street_Map\/MapServer\/tile\/15\//);
   assert.doesNotMatch(url, /\{[sxyz]\}/);
 });

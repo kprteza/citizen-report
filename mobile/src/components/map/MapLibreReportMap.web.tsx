@@ -194,7 +194,9 @@ function bindDebug(map: MapLibreMap) {
   };
 }
 
-export default function ReportMap({
+type MapLibreHostProps = ReportMapProps & { onEngineFallback?: () => void };
+
+export default function MapLibreReportMap({
   view,
   lodView,
   focusTarget,
@@ -213,7 +215,8 @@ export default function ReportMap({
   zoomCommand,
   userLocation,
   locale = "en",
-}: ReportMapProps) {
+  onEngineFallback,
+}: MapLibreHostProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const [mapReady, setMapReady] = useState(false);
@@ -349,28 +352,34 @@ export default function ReportMap({
     const width = Math.max(2, el.clientWidth);
     const height = Math.max(2, el.clientHeight);
     const national = nationalCamera(width, height);
-    const map = new maplibregl.Map({
-      container: el,
-      style: buildCitizenMapStyle() as maplibregl.StyleSpecification,
-      center: national.center,
-      zoom: national.zoom,
-      minZoom: minZoomForSize(width, height),
-      maxZoom: Math.min(MAP_MAX_ZOOM, STREET_TILE_MAX_ZOOM),
-      maxBounds: japanLngLatMaxBounds(),
-      renderWorldCopies: false,
-      attributionControl: false,
-      dragRotate: false,
-      touchPitch: false,
-      fadeDuration: 0,
-      maxTileCacheSize: 250,
-      canvasContextAttributes: {
-        antialias: true,
-        failIfMajorPerformanceCaveat: false,
-        powerPreference: "high-performance",
-      },
-      clickTolerance: 10,
-      cooperativeGestures: false,
-    });
+    let map: MapLibreMap;
+    try {
+      map = new maplibregl.Map({
+        container: el,
+        style: buildCitizenMapStyle() as maplibregl.StyleSpecification,
+        center: national.center,
+        zoom: national.zoom,
+        minZoom: minZoomForSize(width, height),
+        maxZoom: Math.min(MAP_MAX_ZOOM, STREET_TILE_MAX_ZOOM),
+        maxBounds: japanLngLatMaxBounds(),
+        renderWorldCopies: false,
+        attributionControl: false,
+        dragRotate: false,
+        touchPitch: false,
+        fadeDuration: 0,
+        maxTileCacheSize: 250,
+        canvasContextAttributes: {
+          antialias: true,
+          failIfMajorPerformanceCaveat: false,
+          powerPreference: "high-performance",
+        },
+        clickTolerance: 10,
+        cooperativeGestures: false,
+      });
+    } catch {
+      onEngineFallback?.();
+      return;
+    }
     map.touchZoomRotate.disableRotation();
     map.keyboard.disableRotation();
     map.addControl(

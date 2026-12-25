@@ -134,6 +134,18 @@ export {
 } from "./regions/boundaries";
 export { japanLandFillRings } from "./regions/boundaries/prefectureDisplay";
 export {
+  DEFAULT_MAP_ENGINE,
+  LEAFLET_STRATEGY,
+  MAPLIBRE_STRATEGY,
+  MAP_ENGINES,
+  configuredMapEngine,
+  detectWebGL,
+  isMapEngine,
+  resolveMapEngine,
+  selectMapRendererStrategy,
+} from "./mapEngine";
+export type { MapEngine, MapRendererStrategy } from "./mapEngine";
+export {
   MAP_COAST_COLOR,
   MAP_LAND_COLOR,
   MAP_MAX_ZOOM,

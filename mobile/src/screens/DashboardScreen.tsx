@@ -13,6 +13,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
 import ReportMap from "../components/map/ReportMap";
 import { HeatLegend } from "../../../packages/map/src/HeatLegend";
+import { configuredMapEngine } from "../../../packages/map/src/mapEngine";
 import { useHeatOverlayTransition } from "../hooks/useHeatOverlayTransition";
 import { mapLog } from "../components/map/mapDebug";
 import type {
@@ -907,6 +908,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
           zoomCommand={zoomCommand}
           userLocation={userLocation}
           locale={locale}
+          engine={configuredMapEngine() ?? undefined}
         />
 
         <Animated.View

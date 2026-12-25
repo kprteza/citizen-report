@@ -1,0 +1,440 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+  type Ref,
+} from "react";
+import { StyleSheet, Text, View } from "react-native";
+import { useTranslation } from "react-i18next";
+import WebView, { type WebViewMessageEvent, type WebViewProps } from "react-native-webview";
+
+const NativeWebView = WebView as unknown as ComponentType<WebViewProps & { ref?: Ref<WebView> }>;
+import {
+  clusterDotRadius,
+  clusterMarkers,
+  leafletZoomFromView,
+  pinDotRadiusForZoom,
+} from "../../domain/mapClustering";
+import {
+  loadMunicipalitiesForPrefectures,
+  loadPrefectureBoundaries,
+  subscribeMunicipalityBoundaries,
+  subscribePrefectureBoundaries,
+} from "../../regions/boundaries";
+import { areaLabelsForView, countsByAreaId } from "./areaLabels";
+import { buildHeatPolygonParts } from "./heatMapPolygons";
+import { clampMapRegion, mapRegionsEqual, sanitizeMapRegion } from "./japanMapLimits";
+import { geometryLodForHeatLayer, resolveHeatDisplayLayer } from "./mapBorderRender";
+import { WEB_MAP_BACKGROUND } from "./minimalMapStyle";
+import {
+  dotsToGeoJSON,
+  heatPartsToGeoJSON,
+  iconsToGeoJSON,
+  issueIconImageId,
+  labelsToGeoJSON,
+  municipalityPrefecturesNeeded,
+} from "../../../../packages/map/src/index";
+import type { HeatCellView, MapMarker, MapRegionView, ReportMapProps } from "./types";
+import { MAPLIBRE_HTML } from "./maplibreWebViewHtml";
+
+type MapLibreHostProps = ReportMapProps & { onEngineFallback?: () => void };
+
+export default function MapLibreReportMap({
+  view,
+  lodView: _lodView,
+  recenterView,
+  fitCoordinates,
+  focusTarget,
+  markers,
+  heatCells = [],
+  heatFillReveal = 1,
+  heatTier,
+  showPins,
+  showStreetTiles: showStreetTilesProp,
+  selectedMarkerId,
+  onSelectMarker,
+  onSelectCell,
+  onSelectCluster,
+  onGestureStateChange,
+  onViewChange,
+  scopeKey,
+  zoomCommand,
+  userLocation,
+  locale = "en",
+  onEngineFallback,
+}: MapLibreHostProps) {
+  const { t } = useTranslation();
+  const webViewRef = useRef<WebView>(null);
+  const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [mountKey, setMountKey] = useState(0);
+  const webSource = useMemo(
+    () => ({ html: MAPLIBRE_HTML, baseUrl: "https://citizen-report-japan.com" }),
+    [],
+  );
+  const lastFocusKey = useRef<number | null>(null);
+  const lastZoomKey = useRef<number | null>(null);
+  const lastLayout = useRef<{ width: number; height: number } | null>(null);
+  const [mapSize, setMapSize] = useState({ width: 0, height: 0 });
+  const lastScopeKey = useRef<string | undefined>(undefined);
+  const lastReported = useRef<MapRegionView>(sanitizeMapRegion(view));
+
+  const safeView = sanitizeMapRegion(view);
+  const targetView = sanitizeMapRegion(recenterView ?? view);
+  const showStreetTiles = showStreetTilesProp ?? false;
+  const heatPaintLayer = useMemo(
+    () => heatTier ?? resolveHeatDisplayLayer(false, heatCells),
+    [heatTier, heatCells],
+  );
+  const heatDisplayLayer = showStreetTiles ? "pins" : heatPaintLayer;
+  const [muniGen, setMuniGen] = useState(0);
+  useEffect(() => {
+    const unsubMuni = subscribeMunicipalityBoundaries(() => setMuniGen((n) => n + 1));
+    const unsubPref = subscribePrefectureBoundaries(() => setMuniGen((n) => n + 1));
+    void loadPrefectureBoundaries();
+    return () => {
+      unsubMuni();
+      unsubPref();
+    };
+  }, []);
+  useEffect(() => {
+    if (heatDisplayLayer !== "municipality" && !showPins) return;
+    void loadMunicipalitiesForPrefectures(municipalityPrefecturesNeeded(_lodView ?? view));
+  }, [_lodView, view, heatDisplayLayer, showPins]);
+  const geometryLod = useMemo(() => geometryLodForHeatLayer(heatPaintLayer), [heatPaintLayer]);
+
+  const heatCellMap = useMemo(() => {
+    const map = new Map<string, HeatCellView>();
+    for (const c of heatCells) map.set(c.id, c);
+    return map;
+  }, [heatCells]);
+
+  const markerMap = useMemo(() => {
+    const map = new Map<string, MapMarker>();
+    for (const m of markers) map.set(m.id, m);
+    return map;
+  }, [markers]);
+
+  const overlayPayload = useMemo(() => {
+    const pinZoom = leafletZoomFromView(safeView.longitudeDelta);
+    const items = showPins ? clusterMarkers(markers, safeView) : [];
+    const dots =
+      showPins && !showStreetTiles
+        ? items.map((item) =>
+            item.kind === "cluster"
+              ? {
+                  id: item.id,
+                  latitude: item.latitude,
+                  longitude: item.longitude,
+                  radius: clusterDotRadius(item.count, pinZoom),
+                  kind: "cluster" as const,
+                  expansionLatitude: item.expansionView.latitude,
+                  expansionLongitude: item.expansionView.longitude,
+                  expansionLatitudeDelta: item.expansionView.latitudeDelta,
+                  expansionLongitudeDelta: item.expansionView.longitudeDelta,
+                }
+              : {
+                  id: item.marker.id,
+                  latitude: item.marker.latitude,
+                  longitude: item.marker.longitude,
+                  radius: pinDotRadiusForZoom(pinZoom),
+                  kind: "pin" as const,
+                  expansionLatitude: item.marker.latitude,
+                  expansionLongitude: item.marker.longitude,
+                },
+          )
+        : [];
+    const icons = showStreetTiles
+      ? items
+          .filter((item): item is Extract<typeof item, { kind: "pin" }> => item.kind === "pin")
+          .map((item) => ({
+            id: item.marker.id,
+            latitude: item.marker.latitude,
+            longitude: item.marker.longitude,
+            icon: issueIconImageId(item.marker.issueType, item.marker.id === selectedMarkerId),
+            selected: item.marker.id === selectedMarkerId,
+          }))
+      : [];
+    const parts = buildHeatPolygonParts(heatCells, geometryLod);
+    return {
+      heat: heatPartsToGeoJSON(parts, heatFillReveal),
+      dots: dotsToGeoJSON(dots),
+      icons: iconsToGeoJSON(icons),
+      pins: showStreetTiles
+        ? icons.map((icon) => {
+            const marker = markerMap.get(icon.id);
+            return {
+              issueType: marker?.issueType ?? "accident",
+              color: marker?.color ?? "#64748b",
+            };
+          })
+        : [],
+      showStreetTiles,
+    };
+  }, [
+    showPins,
+    showStreetTiles,
+    heatCells,
+    heatFillReveal,
+    geometryLod,
+    safeView,
+    markers,
+    selectedMarkerId,
+    markerMap,
+    muniGen,
+  ]);
+
+  const inject = useCallback((script: string) => {
+    webViewRef.current?.injectJavaScript(`${script};true;`);
+  }, []);
+
+  const lastStreetSnapKey = useRef<number | null>(null);
+  const streetSnapRef = useRef({ instant: false, key: null as number | null });
+  streetSnapRef.current = {
+    instant: Boolean(focusTarget?.instant),
+    key: focusTarget?.key ?? null,
+  };
+  useEffect(() => {
+    if (!ready) return;
+    const { instant, key } = streetSnapRef.current;
+    const snap = instant && key != null && key !== lastStreetSnapKey.current;
+    if (instant && key != null) lastStreetSnapKey.current = key;
+    inject(
+      `window.__CR_MAP && window.__CR_MAP.setStreetTiles(${showStreetTiles ? "true" : "false"}, ${snap ? "true" : "false"})`,
+    );
+  }, [ready, showStreetTiles, inject]);
+
+  const placeLabels = useMemo(
+    () =>
+      labelsToGeoJSON(
+        areaLabelsForView(
+          safeView,
+          heatDisplayLayer,
+          locale,
+          mapSize.width,
+          mapSize.height,
+          countsByAreaId(heatCells),
+        ),
+      ),
+    [safeView, heatDisplayLayer, locale, mapSize.width, mapSize.height, heatCells, muniGen],
+  );
+
+  useEffect(() => {
+    if (!ready) return;
+    inject(`window.__CR_MAP && window.__CR_MAP.setOverlay(${JSON.stringify(overlayPayload)})`);
+  }, [ready, overlayPayload, inject]);
+
+  useEffect(() => {
+    if (!ready) return;
+    inject(`window.__CR_MAP && window.__CR_MAP.setLabels(${JSON.stringify(placeLabels)})`);
+  }, [ready, placeLabels, inject]);
+
+  useEffect(() => {
+    if (!ready) return;
+    const isInitial = lastScopeKey.current === undefined;
+    if (!isInitial && lastScopeKey.current === scopeKey) return;
+    lastScopeKey.current = scopeKey ?? "__default__";
+    const fit = fitCoordinates?.map((c) => [c.latitude, c.longitude] as [number, number]);
+    inject(
+      `window.__CR_MAP && window.__CR_MAP.flyTo(${JSON.stringify(targetView)}, ${JSON.stringify(fit ?? null)}, ${!isInitial})`,
+    );
+  }, [ready, scopeKey, targetView, fitCoordinates, inject]);
+
+  useEffect(() => {
+    if (!ready || !focusTarget || lastFocusKey.current === focusTarget.key) return;
+    lastFocusKey.current = focusTarget.key;
+    const fit = focusTarget.fitCoordinates?.map(
+      (c) => [c.latitude, c.longitude] as [number, number],
+    );
+    const instant = Boolean(focusTarget.instant);
+    inject(
+      `(function(){var m=window.__CR_MAP;if(!m)return;${
+        instant ? `m.setStreetTiles(false,true);m.setOverlay(${JSON.stringify(overlayPayload)});` : ""
+      }m.flyTo(${JSON.stringify(clampMapRegion(focusTarget.view))},${JSON.stringify(fit ?? null)},${!instant});})()`,
+    );
+  }, [ready, focusTarget, inject, overlayPayload]);
+
+  useEffect(() => {
+    if (!ready || !zoomCommand || lastZoomKey.current === zoomCommand.key) return;
+    lastZoomKey.current = zoomCommand.key;
+    inject(`window.__CR_MAP && window.__CR_MAP.zoomBy(${zoomCommand.delta})`);
+  }, [ready, zoomCommand, inject]);
+
+  useEffect(() => {
+    if (!ready) return;
+    if (!userLocation) {
+      inject("window.__CR_MAP && window.__CR_MAP.setUser(null,null)");
+      return;
+    }
+    inject(
+      `window.__CR_MAP && window.__CR_MAP.setUser(${userLocation.latitude},${userLocation.longitude})`,
+    );
+  }, [ready, userLocation, inject]);
+
+  useEffect(() => {
+    setReady(false);
+    setFailed(false);
+  }, [mountKey]);
+
+  useEffect(() => {
+    if (ready) return;
+    const timer = setTimeout(() => setFailed(true), 12000);
+    return () => clearTimeout(timer);
+  }, [ready, mountKey]);
+
+  const handleMessage = useCallback(
+    (event: WebViewMessageEvent) => {
+      try {
+        const msg = JSON.parse(event.nativeEvent.data) as
+          | { type: "ready" }
+          | { type: "gesture"; active: boolean; view?: MapRegionView }
+          | { type: "view"; view: MapRegionView }
+          | { type: "selectCell"; id: string }
+          | { type: "selectCluster"; view: MapRegionView }
+          | { type: "selectMarker"; id: string }
+          | { type: "clearMarker" }
+          | { type: "webgl-unavailable" };
+
+        if (msg.type === "webgl-unavailable") {
+          onEngineFallback?.();
+        } else if (msg.type === "ready") {
+          setReady(true);
+        } else if (msg.type === "gesture") {
+          onGestureStateChange?.(msg.active);
+          if (!msg.active && msg.view) {
+            const settled = clampMapRegion(msg.view);
+            lastReported.current = settled;
+            onViewChange?.(settled);
+          }
+        } else if (msg.type === "view") {
+          const next = clampMapRegion(msg.view);
+          if (!mapRegionsEqual(lastReported.current, next)) {
+            lastReported.current = next;
+            onViewChange?.(next);
+          }
+        } else if (msg.type === "selectCell") {
+          const cell = heatCellMap.get(msg.id);
+          if (cell) onSelectCell?.(cell);
+        } else if (msg.type === "selectCluster") {
+          onSelectCluster?.(msg.view);
+        } else if (msg.type === "selectMarker") {
+          const marker = markerMap.get(msg.id);
+          if (marker) onSelectMarker?.(marker);
+        } else if (msg.type === "clearMarker") {
+          if (selectedMarkerId) onSelectMarker?.(null);
+        }
+      } catch {
+        // ignore malformed bridge message
+      }
+    },
+    [
+      heatCellMap,
+      markerMap,
+      selectedMarkerId,
+      onGestureStateChange,
+      onViewChange,
+      onSelectCell,
+      onSelectCluster,
+      onSelectMarker,
+      onEngineFallback,
+    ],
+  );
+
+  return (
+    <View
+      style={styles.container}
+      onLayout={(event) => {
+        const { width, height } = event.nativeEvent.layout;
+        const widthPx = Math.round(width);
+        const heightPx = Math.round(height);
+        if (widthPx < 2 || heightPx < 2) return;
+        if (
+          lastLayout.current &&
+          Math.abs(lastLayout.current.width - widthPx) < 2 &&
+          Math.abs(lastLayout.current.height - heightPx) < 2
+        ) {
+          return;
+        }
+        lastLayout.current = { width: widthPx, height: heightPx };
+        setMapSize({ width: widthPx, height: heightPx });
+        if (ready) inject("window.__CR_MAP && window.__CR_MAP.resize()");
+      }}
+    >
+      <NativeWebView
+        key={mountKey}
+        ref={webViewRef}
+        source={webSource}
+        originWhitelist={["*"]}
+        javaScriptEnabled
+        domStorageEnabled
+        scrollEnabled={false}
+        nestedScrollEnabled
+        bounces={false}
+        overScrollMode="never"
+        setBuiltInZoomControls={false}
+        setDisplayZoomControls={false}
+        showsHorizontalScrollIndicator={false}
+        showsVerticalScrollIndicator={false}
+        androidLayerType="hardware"
+        style={styles.webview}
+        onMessage={handleMessage}
+        onError={() => setFailed(true)}
+        onHttpError={() => setFailed(true)}
+      />
+      {!ready ? (
+        <View style={styles.loading} pointerEvents="none">
+          <Text style={styles.loadingText}>
+            {failed ? t("dashboard.mapFailed") : t("dashboard.mapLoading")}
+          </Text>
+        </View>
+      ) : null}
+      {failed && !ready ? (
+        <View style={styles.retryWrap} pointerEvents="box-none">
+          <Text style={styles.retry} onPress={() => setMountKey((n) => n + 1)}>
+            {t("dashboard.mapRetry")}
+          </Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: WEB_MAP_BACKGROUND,
+  },
+  webview: {
+    flex: 1,
+    backgroundColor: "#0c121f",
+  },
+  loading: {
+    ...StyleSheet.absoluteFill,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  loadingText: {
+    color: "#94a3b8",
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  retryWrap: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 28,
+    alignItems: "center",
+  },
+  retry: {
+    color: "#f8fafc",
+    backgroundColor: "#2563eb",
+    overflow: "hidden",
+    borderRadius: 999,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    fontWeight: "800",
+  },
+});

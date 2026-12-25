@@ -1,11 +1,20 @@
 /**
- * @deprecated Raster URLs kept for unused Leaflet pinch-lock tests. The live
- * map is MapLibre GL + OpenFreeMap vector tiles (`OPENFREEMAP_TILEJSON_URL`).
+ * Leaflet strategy street rasters. MapLibre uses OpenFreeMap vector tiles
+ * (`OPENFREEMAP_TILEJSON_URL`) instead of this URL.
+ *
+ * ESRI World Street Map is a global CDN raster (~70ms/tile from Japan), no
+ * API key, no watermark, colorful streets/parks/water, and it lives in the
+ * same Leaflet tile level as the heat canvas.
  */
 export const STREET_TILE_URL =
-  "https://tiles.openfreemap.org/planet/{z}/{x}/{y}.pbf";
-/** @deprecated See STREET_TILE_URL. Land color is still the heatmap underlay. */
-export const DARK_TILE_URL = STREET_TILE_URL;
+  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}";
+/**
+ * Leaflet dark basemap under the translucent heat overlay. CARTO Dark Matter
+ * (`dark_all`) returns a 2 KB "API key required" watermark from Japan.
+ * ESRI Dark Gray Canvas is the same CDN as the street sheet (~60ms, no key).
+ */
+export const DARK_TILE_URL =
+  "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}";
 /**
  * World_Dark_Gray_Base Honshu land at municipality tile zoom (z11 inland Aichi).
  * Low-zoom sheets sample lighter (~#3f3f41) and some adjacent z11 tiles are a

@@ -54,6 +54,16 @@ html, body, #map {
   function post(msg) {
     if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify(msg));
   }
+  function webglOk() {
+    try {
+      var c = document.createElement("canvas");
+      return !!(c.getContext("webgl2") || c.getContext("webgl") || c.getContext("experimental-webgl"));
+    } catch (e) { return false; }
+  }
+  if (!maplibregl || !webglOk()) {
+    post({ type: "webgl-unavailable" });
+    return;
+  }
   try {
     if (maplibregl.setWorkerCount) {
       var ua = navigator.userAgent || "";
