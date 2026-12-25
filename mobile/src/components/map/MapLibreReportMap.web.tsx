@@ -3,7 +3,6 @@ import { StyleSheet, View } from "react-native";
 import maplibregl, { type GeoJSONSource, type Map as MapLibreMap, type MapMouseEvent } from "maplibre-gl";
 import { isNationalView } from "../../../../packages/map/src/lock";
 import { buildHeatPolygonParts } from "./heatMapPolygons";
-import { clusterMarkers } from "../../domain/mapClustering";
 import { clampMapRegion, sanitizeMapRegion } from "./japanMapLimits";
 import {
   MAP_MAX_ZOOM,
@@ -30,12 +29,13 @@ import {
   japanLandGeoJSON,
   japanLngLatMaxBounds,
   labelsToGeoJSON,
+  liveHeatSheet,
   loadMunicipalitiesForPrefectures,
   loadPrefectureBoundaries,
   minZoomForSize,
   municipalityPrefecturesNeeded,
   nationalCamera,
-  streetHeatPaintOps,
+  sheetPaintOps,
   streetTilesAroundView,
   subscribeMunicipalityBoundaries,
   subscribePrefectureBoundaries,
@@ -50,10 +50,7 @@ import {
   wheelZoomActive,
 } from "./mapCamera.web";
 import { type MapRegionView, type ReportMapProps } from "./types";
-import {
-  geometryLodForHeatLayer,
-  resolveHeatDisplayLayer,
-} from "./mapBorderRender";
+import { resolveHeatDisplayLayer } from "./mapBorderRender";
 
 type CrWindow = Window & {
   __CR_MAPLIBRE_MAP?: MapLibreMap;
@@ -85,9 +82,17 @@ function geoSource(map: MapLibreMap, id: string): GeoJSONSource | null {
   return source && source.type === "geojson" ? (source as GeoJSONSource) : null;
 }
 
-function applyStreetFade(map: MapLibreMap, street: boolean, instant: boolean) {
+const lastSheetKey = new WeakMap<MapLibreMap, string>();
+
+function applySheetPaint(
+  map: MapLibreMap,
+  heat: "macro" | "prefecture" | "municipality",
+  street: boolean,
+  instant: boolean,
+) {
+  lastSheetKey.set(map, `${heat}:${street ? 1 : 0}`);
   const duration = instant ? 0 : STREET_CROSSFADE_MS;
-  for (const op of streetHeatPaintOps(street)) {
+  for (const op of sheetPaintOps(heat, street)) {
     if (!map.getLayer(op.layer)) continue;
     const transitionProp = `${op.property}-transition`;
     try {
@@ -97,6 +102,15 @@ function applyStreetFade(map: MapLibreMap, street: boolean, instant: boolean) {
     }
     map.setPaintProperty(op.layer, op.property, op.value);
   }
+}
+
+function applyLiveSheet(map: MapLibreMap, instant: boolean) {
+  const view = currentRegion(map);
+  if (!view) return;
+  const sheet = liveHeatSheet(view);
+  const key = `${sheet.heat}:${sheet.street ? 1 : 0}`;
+  if (!instant && lastSheetKey.get(map) === key) return;
+  applySheetPaint(map, sheet.heat, sheet.street, instant);
 }
 
 function rasterizeSvg(svg: string, size: number): Promise<ImageData> {
@@ -201,6 +215,7 @@ export default function MapLibreReportMap({
   focusTarget,
   markers,
   heatCells = [],
+  heatBank,
   heatFillReveal = 1,
   heatTier,
   showPins,
@@ -220,11 +235,8 @@ export default function MapLibreReportMap({
   const mapRef = useRef<MapLibreMap | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const showStreetTiles = showStreetTilesProp ?? false;
-  const streetRef = useRef(showStreetTiles);
-  streetRef.current = showStreetTiles;
   const lastFocusKey = useRef<number | null>(null);
   const lastZoomKey = useRef<number | null>(null);
-  const lastStreet = useRef<boolean | null>(null);
   const lastStreetSnapKey = useRef<number | null>(null);
   const heatCellsRef = useRef(heatCells);
   heatCellsRef.current = heatCells;
@@ -240,16 +252,11 @@ export default function MapLibreReportMap({
   onGestureRef.current = onGestureStateChange;
 
   const displayView = useMemo(() => sanitizeMapRegion(clampMapRegion(view)), [view]);
-  const clusteredItems = useMemo(
-    () => (showPins ? clusterMarkers(markers, displayView, { cluster: !showStreetTiles }) : []),
-    [showPins, markers, displayView, showStreetTiles],
-  );
   const heatPaintLayer = useMemo(
     () => heatTier ?? resolveHeatDisplayLayer(false, heatCells),
     [heatTier, heatCells],
   );
   const heatDisplayLayer = showStreetTiles ? "pins" : heatPaintLayer;
-  const landAndHeatLod = geometryLodForHeatLayer(heatPaintLayer);
   const [muniGen, setMuniGen] = useState(0);
 
   useEffect(ensureMapLibreCss, []);
@@ -270,10 +277,34 @@ export default function MapLibreReportMap({
     void loadMunicipalitiesForPrefectures(municipalityPrefecturesNeeded(lodView ?? view));
   }, [lodView, view, heatDisplayLayer, showPins]);
 
-  const heatFc = useMemo(() => {
-    const parts = buildHeatPolygonParts(heatCells, landAndHeatLod);
-    return heatPartsToGeoJSON(parts, heatFillReveal);
-  }, [heatCells, landAndHeatLod, heatFillReveal, muniGen]);
+  const heatBankCells = useMemo(() => {
+    if (heatBank) return heatBank;
+    return {
+      macro: heatCells.filter((cell) => cell.layer === "macro"),
+      prefecture: heatCells.filter((cell) => cell.layer === "prefecture"),
+      municipality: heatCells.filter((cell) => cell.layer === "municipality"),
+    };
+  }, [heatBank, heatCells]);
+  const heatBankRef = useRef(heatBankCells);
+  heatBankRef.current = heatBankCells;
+
+  const heatMacroFc = useMemo(
+    () => heatPartsToGeoJSON(buildHeatPolygonParts(heatBankCells.macro, "national"), heatFillReveal),
+    [heatBankCells.macro, heatFillReveal, muniGen],
+  );
+  const heatPrefFc = useMemo(
+    () =>
+      heatPartsToGeoJSON(buildHeatPolygonParts(heatBankCells.prefecture, "regional"), heatFillReveal),
+    [heatBankCells.prefecture, heatFillReveal, muniGen],
+  );
+  const heatFc = useMemo(
+    () =>
+      heatPartsToGeoJSON(
+        buildHeatPolygonParts(heatBankCells.municipality, "detail"),
+        heatFillReveal,
+      ),
+    [heatBankCells.municipality, heatFillReveal, muniGen],
+  );
 
   const dotsFc = useMemo(() => {
     if (!showPins) return dotsToGeoJSON([]);
@@ -281,18 +312,17 @@ export default function MapLibreReportMap({
   }, [markers, showPins]);
 
   const iconsFc = useMemo(() => {
-    if (!showStreetTiles) return iconsToGeoJSON([]);
-    const icons = clusteredItems
-      .filter((item): item is Extract<typeof item, { kind: "pin" }> => item.kind === "pin")
-      .map((item) => ({
-        id: item.marker.id,
-        latitude: item.marker.latitude,
-        longitude: item.marker.longitude,
-        icon: issueIconImageId(item.marker.issueType, item.marker.id === selectedMarkerId),
-        selected: item.marker.id === selectedMarkerId,
-      }));
-    return iconsToGeoJSON(icons);
-  }, [clusteredItems, selectedMarkerId, showStreetTiles]);
+    if (!showPins) return iconsToGeoJSON([]);
+    return iconsToGeoJSON(
+      markers.map((marker) => ({
+        id: marker.id,
+        latitude: marker.latitude,
+        longitude: marker.longitude,
+        icon: issueIconImageId(marker.issueType, marker.id === selectedMarkerId),
+        selected: marker.id === selectedMarkerId,
+      })),
+    );
+  }, [markers, selectedMarkerId, showPins]);
 
   const labelsFc = useMemo(() => {
     const size = mapRef.current?.getContainer();
@@ -368,7 +398,7 @@ export default function MapLibreReportMap({
       if (styleReady) return;
       styleReady = true;
       geoSource(map, MAPLIBRE_SOURCE_IDS.japanLand)?.setData(japanLandGeoJSON() as never);
-      applyStreetFade(map, streetRef.current, true);
+      applyLiveSheet(map, true);
       setMapReady(true);
     };
     map.once("style.load", onStyleReady);
@@ -420,8 +450,18 @@ export default function MapLibreReportMap({
     map.on("zoomend", onSettled);
     map.on("moveend", onSettled);
     map.on("moveend", () => {
-      if (streetRef.current) prefetchStreetTiles(map);
+      const sheet = liveHeatSheet(currentRegion(map) ?? displayView);
+      if (sheet.street) prefetchStreetTiles(map);
     });
+    let liveRaf = 0;
+    const onZoomLive = () => {
+      if (liveRaf) return;
+      liveRaf = requestAnimationFrame(() => {
+        liveRaf = 0;
+        applyLiveSheet(map, false);
+      });
+    };
+    map.on("zoom", onZoomLive);
 
     let lastMinZoom = minZoomForSize(width, height);
     const onResize = () => {
@@ -448,7 +488,7 @@ export default function MapLibreReportMap({
     el.addEventListener("wheel", onWheel, { passive: false });
 
     const onDotClick = (event: MapMouseEvent & { features?: GeoJSON.Feature[] }) => {
-      if (streetRef.current) return;
+      if (liveHeatSheet(currentRegion(map) ?? displayView).street) return;
       event.originalEvent.stopPropagation();
       const feat = event.features?.[0];
       const props = feat?.properties as
@@ -483,21 +523,34 @@ export default function MapLibreReportMap({
       if (marker) onSelectMarkerRef.current?.(marker);
     };
     const onHeatClick = (event: MapMouseEvent & { features?: GeoJSON.Feature[] }) => {
-      if (streetRef.current) return;
+      const live = liveHeatSheet(currentRegion(map) ?? displayView);
+      if (live.street) return;
       event.originalEvent.stopPropagation();
       const id = String(event.features?.[0]?.properties?.id ?? event.features?.[0]?.id ?? "");
-      const cell = heatCellsRef.current.find((entry) => entry.id === id);
+      const bank = heatBankRef.current;
+      const cell =
+        bank.macro.find((entry) => entry.id === id) ??
+        bank.prefecture.find((entry) => entry.id === id) ??
+        bank.municipality.find((entry) => entry.id === id) ??
+        heatCellsRef.current.find((entry) => entry.id === id);
       if (cell && cell.count >= 0) onSelectCellRef.current?.(cell);
     };
+    const heatClickLayers = [
+      MAPLIBRE_LAYER_IDS.heatMacro,
+      MAPLIBRE_LAYER_IDS.heatPrefecture,
+      MAPLIBRE_LAYER_IDS.heatFill,
+    ];
     const onMapClick = (event: MapMouseEvent) => {
       const hits = map.queryRenderedFeatures(event.point, {
-        layers: [MAPLIBRE_LAYER_IDS.dots, MAPLIBRE_LAYER_IDS.icons, MAPLIBRE_LAYER_IDS.heatFill],
+        layers: [MAPLIBRE_LAYER_IDS.dots, MAPLIBRE_LAYER_IDS.icons, ...heatClickLayers],
       });
       if (!hits.length) onSelectMarkerRef.current?.(null);
     };
     map.on("click", MAPLIBRE_LAYER_IDS.dots, onDotClick);
     map.on("click", MAPLIBRE_LAYER_IDS.icons, onIconClick);
-    map.on("click", MAPLIBRE_LAYER_IDS.heatFill, onHeatClick);
+    for (const layer of heatClickLayers) {
+      map.on("click", layer, onHeatClick);
+    }
     map.on("click", onMapClick);
     for (const layer of [MAPLIBRE_LAYER_IDS.dots, MAPLIBRE_LAYER_IDS.icons]) {
       map.on("mouseenter", layer, () => {
@@ -526,12 +579,20 @@ export default function MapLibreReportMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
+    applyLiveSheet(map, false);
+  }, [mapReady, muniGen]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    geoSource(map, MAPLIBRE_SOURCE_IDS.heatMacro)?.setData(heatMacroFc as never);
+    geoSource(map, MAPLIBRE_SOURCE_IDS.heatPrefecture)?.setData(heatPrefFc as never);
     geoSource(map, MAPLIBRE_SOURCE_IDS.heat)?.setData(heatFc as never);
     geoSource(map, MAPLIBRE_SOURCE_IDS.dots)?.setData(dotsFc as never);
     geoSource(map, MAPLIBRE_SOURCE_IDS.icons)?.setData(iconsFc as never);
     geoSource(map, MAPLIBRE_SOURCE_IDS.labels)?.setData(labelsFc as never);
     geoSource(map, MAPLIBRE_SOURCE_IDS.user)?.setData(userDotGeoJSON(userLocation ?? null) as never);
-  }, [mapReady, heatFc, dotsFc, iconsFc, labelsFc, userLocation]);
+  }, [mapReady, heatMacroFc, heatPrefFc, heatFc, dotsFc, iconsFc, labelsFc, userLocation]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -542,16 +603,11 @@ export default function MapLibreReportMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    const snap =
-      lastStreet.current === null ||
-      (Boolean(focusTarget?.instant) &&
-        focusTarget?.key != null &&
-        focusTarget.key !== lastStreetSnapKey.current);
-    if (focusTarget?.instant && focusTarget.key != null) lastStreetSnapKey.current = focusTarget.key;
-    applyStreetFade(map, showStreetTiles, snap);
-    lastStreet.current = showStreetTiles;
-    if (showStreetTiles) prefetchStreetTiles(map);
-  }, [mapReady, showStreetTiles, focusTarget]);
+    if (focusTarget?.instant) {
+      applyLiveSheet(map, true);
+      if (focusTarget.key != null) lastStreetSnapKey.current = focusTarget.key;
+    }
+  }, [mapReady, focusTarget]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -560,7 +616,7 @@ export default function MapLibreReportMap({
     const size = map.getContainer();
     const national = !focusTarget.fitCoordinates && (focusTarget.instant || isNationalFocus(focusTarget.view));
     if (national || focusTarget.instant) {
-      applyStreetFade(map, false, true);
+      applySheetPaint(map, "macro", false, true);
       if (national || isNationalFocus(focusTarget.view)) {
         const cam = nationalCamera(Math.max(2, size.clientWidth), Math.max(2, size.clientHeight));
         map.setMinZoom(cam.zoom);

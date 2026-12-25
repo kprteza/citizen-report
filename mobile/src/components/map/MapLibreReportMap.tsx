@@ -12,7 +12,6 @@ import { useTranslation } from "react-i18next";
 import WebView, { type WebViewMessageEvent, type WebViewProps } from "react-native-webview";
 
 const NativeWebView = WebView as unknown as ComponentType<WebViewProps & { ref?: Ref<WebView> }>;
-import { clusterMarkers } from "../../domain/mapClustering";
 import {
   loadMunicipalitiesForPrefectures,
   loadPrefectureBoundaries,
@@ -22,9 +21,10 @@ import {
 import { areaLabelsForView, countsByAreaId } from "./areaLabels";
 import { buildHeatPolygonParts } from "./heatMapPolygons";
 import { clampMapRegion, mapRegionsEqual, sanitizeMapRegion } from "./japanMapLimits";
-import { geometryLodForHeatLayer, resolveHeatDisplayLayer } from "./mapBorderRender";
+import { resolveHeatDisplayLayer } from "./mapBorderRender";
 import { WEB_MAP_BACKGROUND } from "./minimalMapStyle";
 import {
+  buildLiveTierPayload,
   dotsToGeoJSON,
   heatPartsToGeoJSON,
   iconsToGeoJSON,
@@ -49,6 +49,7 @@ export default function MapLibreReportMap({
   focusTarget,
   markers,
   heatCells = [],
+  heatBank,
   heatFillReveal = 1,
   heatTier,
   showPins,
@@ -115,13 +116,24 @@ export default function MapLibreReportMap({
     if (heatDisplayLayer !== "municipality" && !showPins) return;
     void loadMunicipalitiesForPrefectures(municipalityPrefecturesNeeded(_lodView ?? view));
   }, [_lodView, view, heatDisplayLayer, showPins]);
-  const geometryLod = useMemo(() => geometryLodForHeatLayer(heatPaintLayer), [heatPaintLayer]);
+
+  const heatBankCells = useMemo(() => {
+    if (heatBank) return heatBank;
+    return {
+      macro: heatCells.filter((cell) => cell.layer === "macro"),
+      prefecture: heatCells.filter((cell) => cell.layer === "prefecture"),
+      municipality: heatCells.filter((cell) => cell.layer === "municipality"),
+    };
+  }, [heatBank, heatCells]);
 
   const heatCellMap = useMemo(() => {
     const map = new Map<string, HeatCellView>();
     for (const c of heatCells) map.set(c.id, c);
+    for (const c of heatBankCells.macro) map.set(c.id, c);
+    for (const c of heatBankCells.prefecture) map.set(c.id, c);
+    for (const c of heatBankCells.municipality) map.set(c.id, c);
     return map;
-  }, [heatCells]);
+  }, [heatCells, heatBankCells]);
 
   const markerMap = useMemo(() => {
     const map = new Map<string, MapMarker>();
@@ -130,28 +142,31 @@ export default function MapLibreReportMap({
   }, [markers]);
 
   const overlayPayload = useMemo(() => {
-    const items = showPins
-      ? clusterMarkers(markers, safeView, { cluster: !showStreetTiles })
+    const icons = showPins
+      ? markers.map((marker) => ({
+          id: marker.id,
+          latitude: marker.latitude,
+          longitude: marker.longitude,
+          icon: issueIconImageId(marker.issueType, marker.id === selectedMarkerId),
+          selected: marker.id === selectedMarkerId,
+        }))
       : [];
-    const icons = showStreetTiles
-      ? items
-          .filter((item): item is Extract<typeof item, { kind: "pin" }> => item.kind === "pin")
-          .map((item) => ({
-            id: item.marker.id,
-            latitude: item.marker.latitude,
-            longitude: item.marker.longitude,
-            icon: issueIconImageId(item.marker.issueType, item.marker.id === selectedMarkerId),
-            selected: item.marker.id === selectedMarkerId,
-          }))
-      : [];
-    const heatForOverlay =
-      heatPaintLayer === "macro" ? heatCells.filter((cell) => cell.layer === "macro") : heatCells;
-    const parts = buildHeatPolygonParts(heatForOverlay, geometryLod);
     return {
-      heat: heatPartsToGeoJSON(parts, heatFillReveal),
+      heatMacro: heatPartsToGeoJSON(
+        buildHeatPolygonParts(heatBankCells.macro, "national"),
+        heatFillReveal,
+      ),
+      heatPrefecture: heatPartsToGeoJSON(
+        buildHeatPolygonParts(heatBankCells.prefecture, "regional"),
+        heatFillReveal,
+      ),
+      heat: heatPartsToGeoJSON(
+        buildHeatPolygonParts(heatBankCells.municipality, "detail"),
+        heatFillReveal,
+      ),
       dots: showPins ? reportDotsFromMarkers(markers) : dotsToGeoJSON([]),
       icons: iconsToGeoJSON(icons),
-      pins: showStreetTiles
+      pins: showPins
         ? icons.map((icon) => {
             const marker = markerMap.get(icon.id);
             return {
@@ -165,11 +180,8 @@ export default function MapLibreReportMap({
   }, [
     showPins,
     showStreetTiles,
-    heatCells,
-    heatPaintLayer,
+    heatBankCells,
     heatFillReveal,
-    geometryLod,
-    safeView,
     markers,
     selectedMarkerId,
     markerMap,
@@ -213,12 +225,22 @@ export default function MapLibreReportMap({
 
   useEffect(() => {
     if (!ready) return;
+    inject(
+      `window.__CR_MAP && window.__CR_MAP.setLivePayload(${JSON.stringify(buildLiveTierPayload())})`,
+    );
+  }, [ready, muniGen, inject]);
+
+  useEffect(() => {
+    if (!ready) return;
     inject(`window.__CR_MAP && window.__CR_MAP.setOverlay(${JSON.stringify(overlayPayload)})`);
-    if (!overlayMarkedRef.current && overlayPayload.heat.features.length) {
+    if (
+      !overlayMarkedRef.current &&
+      (overlayPayload.heatMacro.features.length || overlayPayload.heat.features.length)
+    ) {
       overlayMarkedRef.current = true;
       console.log("[citizen-map] first overlay inject", {
         t: Date.now() - t0Ref.current,
-        heat: overlayPayload.heat.features.length,
+        heat: overlayPayload.heatMacro.features.length + overlayPayload.heat.features.length,
       });
     }
   }, [ready, overlayPayload, inject]);

@@ -17,6 +17,7 @@ import {
   STREET_LAYER_IDS,
   STREET_PARK_COLOR,
   STREET_WATER_COLOR,
+  sheetPaintOps,
   streetHeatPaintOps,
   viewFromBounds,
 } from "./maplibreStyle";
@@ -35,6 +36,28 @@ import {
   REPORT_CLUSTER_RADIUS,
 } from "./basemap";
 import { JAPAN_MIN_FILL, MAPLIBRE_WORLD_PX, japanFillZoom } from "./lock";
+
+test("region and prefecture heat live in their own GeoJSON sources", () => {
+  const style = buildCitizenMapStyle();
+  const sources = style.sources as Record<string, { type?: string }>;
+  assert.equal(sources[MAPLIBRE_SOURCE_IDS.heatMacro]?.type, "geojson");
+  assert.equal(sources[MAPLIBRE_SOURCE_IDS.heatPrefecture]?.type, "geojson");
+  assert.equal(sources[MAPLIBRE_SOURCE_IDS.heat]?.type, "geojson");
+  const layers = style.layers as Array<{
+    id: string;
+    source?: string;
+    paint?: Record<string, unknown>;
+  }>;
+  const macro = layers.find((l) => l.id === MAPLIBRE_LAYER_IDS.heatMacro);
+  const pref = layers.find((l) => l.id === MAPLIBRE_LAYER_IDS.heatPrefecture);
+  const muni = layers.find((l) => l.id === MAPLIBRE_LAYER_IDS.heatFill);
+  assert.equal(macro?.source, MAPLIBRE_SOURCE_IDS.heatMacro);
+  assert.equal(pref?.source, MAPLIBRE_SOURCE_IDS.heatPrefecture);
+  assert.equal(muni?.source, MAPLIBRE_SOURCE_IDS.heat);
+  assert.equal(macro?.paint?.["fill-opacity"], 1);
+  assert.equal(pref?.paint?.["fill-opacity"], 0);
+  assert.equal(muni?.paint?.["fill-opacity"], 0);
+});
 
 test("OpenFreeMap is the vector tile source, not ESRI rasters", () => {
   const style = buildCitizenMapStyle();
@@ -153,20 +176,67 @@ test("street heat paint zeros heat fill and raises the light street sheet", () =
   const on = streetHeatPaintOps(true);
   const off = streetHeatPaintOps(false);
   const heatOn = on.find((op) => op.layer === MAPLIBRE_LAYER_IDS.heatFill);
-  const heatOff = off.find((op) => op.layer === MAPLIBRE_LAYER_IDS.heatFill);
+  const macroOff = off.find((op) => op.layer === MAPLIBRE_LAYER_IDS.heatMacro);
+  const muniOff = off.find((op) => op.layer === MAPLIBRE_LAYER_IDS.heatFill);
   const roadOn = on.find((op) => op.layer === MAPLIBRE_LAYER_IDS.roadMinor);
   const roadOff = off.find((op) => op.layer === MAPLIBRE_LAYER_IDS.roadMinor);
   const landOn = on.find(
     (op) => op.layer === MAPLIBRE_LAYER_IDS.japanLand && op.property === "fill-color",
   );
   assert.equal(heatOn?.value, 0);
-  assert.equal(heatOff?.value, 1);
+  assert.equal(macroOff?.value, 1);
+  assert.equal(muniOff?.value, 0);
   assert.equal(roadOn?.value, 1);
   assert.equal(roadOff?.value, 0);
   assert.equal(landOn?.value, STREET_LAND_COLOR);
   assert.equal(STREET_LAND_COLOR, "#f4f3ef");
   assert.equal(STREET_PARK_COLOR, "#d9ead3");
   assert.equal(STREET_WATER_COLOR, "#b8d8f8");
+});
+
+test("sheet paint cross-fades one heat fill at a time via numeric opacity", () => {
+  const layers = [
+    MAPLIBRE_LAYER_IDS.heatMacro,
+    MAPLIBRE_LAYER_IDS.heatPrefecture,
+    MAPLIBRE_LAYER_IDS.heatFill,
+  ];
+  for (const heat of ["macro", "prefecture", "municipality"] as const) {
+    const ops = sheetPaintOps(heat, false);
+    for (const layer of layers) {
+      const op = ops.find((entry) => entry.layer === layer && entry.property === "fill-opacity");
+      assert.equal(typeof op?.value, "number", `${heat} ${layer}`);
+      assert.equal(
+        op?.value,
+        layer ===
+          (heat === "macro"
+            ? MAPLIBRE_LAYER_IDS.heatMacro
+            : heat === "prefecture"
+              ? MAPLIBRE_LAYER_IDS.heatPrefecture
+              : MAPLIBRE_LAYER_IDS.heatFill)
+          ? 1
+          : 0,
+        `${heat} ${layer}`,
+      );
+    }
+    assert.equal(
+      ops.find((op) => op.layer === MAPLIBRE_LAYER_IDS.icons && op.property === "icon-opacity")
+        ?.value,
+      0,
+    );
+  }
+  const street = sheetPaintOps("municipality", true);
+  assert.equal(
+    street.find((op) => op.layer === MAPLIBRE_LAYER_IDS.heatFill && op.property === "fill-opacity")
+      ?.value,
+    0,
+  );
+  assert.equal(
+    street.find((op) => op.layer === MAPLIBRE_LAYER_IDS.icons && op.property === "icon-opacity")
+      ?.value,
+    1,
+  );
+  const json = JSON.stringify(buildCitizenMapStyle());
+  assert.doesNotMatch(json, /"visibility"\s*:\s*"none"/);
 });
 
 test("street heat paint opacities are numbers so MapLibre can interpolate 240ms", () => {
@@ -217,11 +287,15 @@ test("municipality overlay dots are MapLibre-clustered report points, not number
   const streetFade = streetHeatPaintOps(true).find(
     (op) => op.layer === MAPLIBRE_LAYER_IDS.dots && op.property === "circle-opacity",
   );
-  const heatFade = streetHeatPaintOps(false).find(
+  const heatFade = sheetPaintOps("municipality", false).find(
+    (op) => op.layer === MAPLIBRE_LAYER_IDS.dots && op.property === "circle-opacity",
+  );
+  const macroFade = streetHeatPaintOps(false).find(
     (op) => op.layer === MAPLIBRE_LAYER_IDS.dots && op.property === "circle-opacity",
   );
   assert.equal(streetFade?.value, 0);
   assert.equal(heatFade?.value, PIN_DOT_FILL_OPACITY);
+  assert.equal(macroFade?.value, 0);
 });
 
 test("street icons overlap so All-time extras cannot hide neighbors", () => {

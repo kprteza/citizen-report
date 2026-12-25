@@ -25,6 +25,7 @@ import {
   JAPAN_MIN_FILL,
   MAPLIBRE_WORLD_PX,
 } from "./lock";
+import type { HeatCellLayer } from "./mapDensity";
 import type { MapRegionView } from "./mapView";
 
 /** OpenFreeMap Tokyo CDN — OpenMapTiles vector tiles, no key. */
@@ -78,6 +79,8 @@ export const MAPLIBRE_SOURCE_IDS = {
   openmaptiles: "openmaptiles",
   japanLand: "cr-japan-land",
   heat: "cr-heat",
+  heatMacro: "cr-heat-macro",
+  heatPrefecture: "cr-heat-prefecture",
   labels: "cr-labels",
   dots: "cr-dots",
   icons: "cr-icons",
@@ -89,6 +92,8 @@ export const MAPLIBRE_LAYER_IDS = {
   water: "cr-water",
   japanLand: "cr-japan-land-fill",
   heatFill: "cr-heat-fill",
+  heatMacro: "cr-heat-macro",
+  heatPrefecture: "cr-heat-prefecture",
   coast: "cr-coast",
   internalMacro: "cr-admin-macro",
   internalPrefecture: "cr-admin-prefecture",
@@ -127,6 +132,8 @@ export const STREET_LAYER_IDS = [
 ] as const;
 
 export const HEAT_LAYER_IDS = [
+  MAPLIBRE_LAYER_IDS.heatMacro,
+  MAPLIBRE_LAYER_IDS.heatPrefecture,
   MAPLIBRE_LAYER_IDS.heatFill,
   MAPLIBRE_LAYER_IDS.internalMacro,
   MAPLIBRE_LAYER_IDS.internalPrefecture,
@@ -175,6 +182,8 @@ export function buildCitizenMapStyle(): Record<string, unknown> {
       },
       [MAPLIBRE_SOURCE_IDS.japanLand]: { type: "geojson", data: EMPTY },
       [MAPLIBRE_SOURCE_IDS.heat]: { type: "geojson", data: EMPTY, promoteId: "id" },
+      [MAPLIBRE_SOURCE_IDS.heatMacro]: { type: "geojson", data: EMPTY, promoteId: "id" },
+      [MAPLIBRE_SOURCE_IDS.heatPrefecture]: { type: "geojson", data: EMPTY, promoteId: "id" },
       [MAPLIBRE_SOURCE_IDS.labels]: { type: "geojson", data: EMPTY },
       [MAPLIBRE_SOURCE_IDS.dots]: {
         type: "geojson",
@@ -208,12 +217,30 @@ export function buildCitizenMapStyle(): Record<string, unknown> {
         paint: { "fill-color": MAP_LAND_COLOR, "fill-opacity": 1 },
       },
       {
+        id: MAPLIBRE_LAYER_IDS.heatMacro,
+        type: "fill",
+        source: MAPLIBRE_SOURCE_IDS.heatMacro,
+        paint: {
+          "fill-color": ["coalesce", ["get", "color"], MAP_LAND_CHARCOAL],
+          "fill-opacity": 1,
+        },
+      },
+      {
+        id: MAPLIBRE_LAYER_IDS.heatPrefecture,
+        type: "fill",
+        source: MAPLIBRE_SOURCE_IDS.heatPrefecture,
+        paint: {
+          "fill-color": ["coalesce", ["get", "color"], MAP_LAND_CHARCOAL],
+          "fill-opacity": 0,
+        },
+      },
+      {
         id: MAPLIBRE_LAYER_IDS.heatFill,
         type: "fill",
         source: MAPLIBRE_SOURCE_IDS.heat,
         paint: {
           "fill-color": ["coalesce", ["get", "color"], MAP_LAND_CHARCOAL],
-          "fill-opacity": 1,
+          "fill-opacity": 0,
         },
       },
       {
@@ -500,6 +527,9 @@ export function buildCitizenMapStyle(): Record<string, unknown> {
           "text-ignore-placement": true,
           "symbol-sort-key": ["case", ["==", ["get", "selected"], true], 1, 0],
         },
+        paint: {
+          "icon-opacity": 0,
+        },
       },
       {
         id: MAPLIBRE_LAYER_IDS.user,
@@ -593,10 +623,18 @@ export type StreetHeatPaintOp = {
   value: unknown;
 };
 
-/** Paint updates that crossfade heat ↔ street in one GPU scene (~240ms). */
-export function streetHeatPaintOps(street: boolean): StreetHeatPaintOp[] {
-  const heat = street ? 0 : 1;
+/**
+ * Numeric opacities for the live heat sheet. Region / prefecture /
+ * municipality fills stay in the GPU; zoom only changes these numbers.
+ */
+export function sheetPaintOps(heat: HeatCellLayer, street: boolean): StreetHeatPaintOp[] {
+  const heatOn = street ? 0 : 1;
   const roads = street ? 1 : 0;
+  const dots = !street && heat === "municipality" ? PIN_DOT_FILL_OPACITY : 0;
+  const icons = street ? 1 : 0;
+  const macro = !street && heat === "macro" ? 1 : 0;
+  const pref = !street && heat === "prefecture" ? 1 : 0;
+  const muni = !street && heat === "municipality" ? 1 : 0;
   return [
     {
       layer: MAPLIBRE_LAYER_IDS.background,
@@ -615,11 +653,14 @@ export function streetHeatPaintOps(street: boolean): StreetHeatPaintOp[] {
       value: street ? STREET_LAND_COLOR : MAP_LAND_COLOR,
     },
     { layer: MAPLIBRE_LAYER_IDS.coast, property: "line-opacity", value: street ? 0 : 1 },
-    { layer: MAPLIBRE_LAYER_IDS.heatFill, property: "fill-opacity", value: street ? 0 : 1 },
-    { layer: MAPLIBRE_LAYER_IDS.internalMacro, property: "line-opacity", value: heat },
-    { layer: MAPLIBRE_LAYER_IDS.internalPrefecture, property: "line-opacity", value: heat },
-    { layer: MAPLIBRE_LAYER_IDS.internalMunicipality, property: "line-opacity", value: heat },
-    { layer: MAPLIBRE_LAYER_IDS.dots, property: "circle-opacity", value: street ? 0 : PIN_DOT_FILL_OPACITY },
+    { layer: MAPLIBRE_LAYER_IDS.heatMacro, property: "fill-opacity", value: macro },
+    { layer: MAPLIBRE_LAYER_IDS.heatPrefecture, property: "fill-opacity", value: pref },
+    { layer: MAPLIBRE_LAYER_IDS.heatFill, property: "fill-opacity", value: muni },
+    { layer: MAPLIBRE_LAYER_IDS.internalMacro, property: "line-opacity", value: heatOn },
+    { layer: MAPLIBRE_LAYER_IDS.internalPrefecture, property: "line-opacity", value: heatOn },
+    { layer: MAPLIBRE_LAYER_IDS.internalMunicipality, property: "line-opacity", value: heatOn },
+    { layer: MAPLIBRE_LAYER_IDS.dots, property: "circle-opacity", value: dots },
+    { layer: MAPLIBRE_LAYER_IDS.icons, property: "icon-opacity", value: icons },
     { layer: MAPLIBRE_LAYER_IDS.areaLabel, property: "text-opacity", value: street ? 0 : 1 },
     { layer: MAPLIBRE_LAYER_IDS.park, property: "fill-opacity", value: street ? 1 : 0 },
     { layer: MAPLIBRE_LAYER_IDS.river, property: "line-opacity", value: roads },
@@ -634,6 +675,11 @@ export function streetHeatPaintOps(street: boolean): StreetHeatPaintOp[] {
     { layer: MAPLIBRE_LAYER_IDS.roadLabel, property: "text-opacity", value: roads },
     { layer: MAPLIBRE_LAYER_IDS.placeLabel, property: "text-opacity", value: roads },
   ];
+}
+
+/** Street on/off against the national (macro) sheet — boot / instant Japan reset. */
+export function streetHeatPaintOps(street: boolean): StreetHeatPaintOp[] {
+  return sheetPaintOps(street ? "municipality" : "macro", street);
 }
 
 export const MAPLIBRE_HOST_CSS =

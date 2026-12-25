@@ -10,6 +10,7 @@ import {
 import { japanLandCompactSource } from "../../../../packages/map/src/japanLandCompact";
 import { japanFillZoomSource } from "../../../../packages/map/src/lock";
 import { MAPLIBRE_WORLD_PX } from "../../../../packages/map/src/lock";
+import { evaluateSheetFromPayload } from "../../../../packages/map/src/liveTierStandalone";
 import {
   MAP_SEA_COLOR,
   MAPLIBRE_HOST_CSS,
@@ -18,14 +19,19 @@ import {
   OPENFREEMAP_MAXZOOM,
   OPENFREEMAP_MINZOOM,
   buildCitizenMapStyle,
-  streetHeatPaintOps,
+  sheetPaintOps,
 } from "../../../../packages/map/src/maplibreStyle";
 
 export { MAPLIBRE_INJECT_CHUNK, appendPayloadScript, payloadChunks } from "./maplibreInject";
 
 const STYLE_JSON = JSON.stringify(buildCitizenMapStyle());
-const PAINT_ON = JSON.stringify(streetHeatPaintOps(true));
-const PAINT_OFF = JSON.stringify(streetHeatPaintOps(false));
+const SHEET_PAINT_JSON = JSON.stringify({
+  macro: sheetPaintOps("macro", false),
+  prefecture: sheetPaintOps("prefecture", false),
+  municipality: sheetPaintOps("municipality", false),
+  street: sheetPaintOps("municipality", true),
+});
+const EVAL_SHEET_SRC = evaluateSheetFromPayload.toString();
 const GLYPHS_JSON = JSON.stringify(ISSUE_ICON_GLYPHS);
 const TYPES_JSON = JSON.stringify(ISSUE_ICON_TYPES);
 const COLORS_JSON = JSON.stringify(ISSUE_ICON_COLORS);
@@ -267,8 +273,10 @@ html, body, #map {
     ${japanLandCompactSource()}
     var SOURCE_IDS = ${SOURCE_IDS};
     var LAYER_IDS = ${LAYER_IDS};
-    var PAINT_ON = ${PAINT_ON};
-    var PAINT_OFF = ${PAINT_OFF};
+    var SHEET_PAINT = ${SHEET_PAINT_JSON};
+    var __CR_EVAL_SHEET = ${EVAL_SHEET_SRC};
+    window.__CR_EVAL_SHEET = __CR_EVAL_SHEET;
+    window.__CR_LIVE_PAYLOAD = { prefs: [], macros: [], munis: [], prefsReady: false };
     var ISSUE_GLYPHS = ${GLYPHS_JSON};
     var ISSUE_TYPES = ${TYPES_JSON};
     var ISSUE_COLORS = ${COLORS_JSON};
@@ -300,8 +308,12 @@ html, body, #map {
         map.setZoom(cam.zoom);
       }
     }
-    function applyStreet(street, instant) {
-      var ops = street ? PAINT_ON : PAINT_OFF;
+    var lastSheetKey = "";
+    var streetWanted = false;
+    function applySheet(heat, street, instant) {
+      var ops = street ? SHEET_PAINT.street : SHEET_PAINT[heat];
+      if (!ops) ops = SHEET_PAINT.macro;
+      lastSheetKey = heat + ":" + (street ? "1" : "0");
       var duration = instant ? 0 : CROSSFADE;
       for (var i = 0; i < ops.length; i++) {
         var op = ops[i];
@@ -309,6 +321,18 @@ html, body, #map {
         try { map.setPaintProperty(op.layer, op.property + "-transition", { duration: duration, delay: 0 }); } catch (e) {}
         map.setPaintProperty(op.layer, op.property, op.value);
       }
+      streetWanted = !!street;
+    }
+    function applyLiveSheet(instant) {
+      var payload = window.__CR_LIVE_PAYLOAD;
+      if (!payload || typeof __CR_EVAL_SHEET !== "function") {
+        if (instant) applySheet("macro", false, true);
+        return;
+      }
+      var sheet = __CR_EVAL_SHEET(currentView(), payload);
+      var key = sheet.heat + ":" + (sheet.street ? "1" : "0");
+      if (!instant && key === lastSheetKey) return;
+      applySheet(sheet.heat, sheet.street, instant);
     }
     function currentView() {
       var c = map.getCenter();
@@ -434,7 +458,6 @@ html, body, #map {
     var inFlight = false;
     var gesture = false;
     var endTimer = null;
-    var streetWanted = false;
 
     function beginFlight() {
       inFlight = true;
@@ -466,7 +489,16 @@ html, body, #map {
       if (endTimer) { clearTimeout(endTimer); endTimer = null; }
       if (!gesture) { gesture = true; post({ type: "gesture", active: true }); }
     });
+    var liveRaf = 0;
+    map.on("zoom", function() {
+      if (liveRaf) return;
+      liveRaf = requestAnimationFrame(function() {
+        liveRaf = 0;
+        applyLiveSheet(false);
+      });
+    });
     map.on("zoomend", function() {
+      applyLiveSheet(false);
       if (inFlight) return;
       if (gesture) scheduleGestureEnd();
       else post({ type: "view", view: currentView() });
@@ -479,7 +511,7 @@ html, body, #map {
     });
     map.on("resize", applyJapanFill);
     map.on("click", function(ev) {
-      var hits = map.queryRenderedFeatures(ev.point, { layers: [LAYER_IDS.dots, LAYER_IDS.icons, LAYER_IDS.heatFill] });
+      var hits = map.queryRenderedFeatures(ev.point, { layers: [LAYER_IDS.dots, LAYER_IDS.icons, LAYER_IDS.heatMacro, LAYER_IDS.heatPrefecture, LAYER_IDS.heatFill] });
       if (!hits.length) post({ type: "clearMarker" });
     });
     map.on("click", LAYER_IDS.dots, function(ev) {
@@ -510,13 +542,16 @@ html, body, #map {
       var props = ev.features && ev.features[0] && ev.features[0].properties;
       if (props && props.id) post({ type: "selectMarker", id: props.id });
     });
-    map.on("click", LAYER_IDS.heatFill, function(ev) {
+    function onHeatClick(ev) {
       if (streetWanted) return;
       if (ev.originalEvent && ev.originalEvent.stopPropagation) ev.originalEvent.stopPropagation();
       var feat = ev.features && ev.features[0];
       var id = feat && (feat.properties && feat.properties.id || feat.id);
       if (id) post({ type: "selectCell", id: String(id) });
-    });
+    }
+    map.on("click", LAYER_IDS.heatMacro, onHeatClick);
+    map.on("click", LAYER_IDS.heatPrefecture, onHeatClick);
+    map.on("click", LAYER_IDS.heatFill, onHeatClick);
 
     function bootReady() {
       if (window.__CR_READY) return;
@@ -525,7 +560,7 @@ html, body, #map {
       setFc(SOURCE_IDS.japanLand, typeof crDecodeLand === "function" ? crDecodeLand() : (window.__CR_LAND || EMPTY));
       mark("japan-land");
       applyJapanFill(true);
-      applyStreet(false, true);
+      applyLiveSheet(true);
       ensureIcons([]);
       window.__CR_READY = true;
       mark("ready");
@@ -554,18 +589,29 @@ html, body, #map {
       getView: currentView,
       setOverlay: function(data) {
         ensureIcons(data.pins);
+        if (data.heatMacro) setFc(SOURCE_IDS.heatMacro, data.heatMacro);
+        if (data.heatPrefecture) setFc(SOURCE_IDS.heatPrefecture, data.heatPrefecture);
         setFc(SOURCE_IDS.heat, data.heat);
         setFc(SOURCE_IDS.dots, data.dots);
         setFc(SOURCE_IDS.icons, data.icons);
-        if (!window.__CR_HEAT_MARKED && data && data.heat && data.heat.features && data.heat.features.length) {
+        if (!window.__CR_HEAT_MARKED && data && (
+          (data.heatMacro && data.heatMacro.features && data.heatMacro.features.length) ||
+          (data.heat && data.heat.features && data.heat.features.length)
+        )) {
           window.__CR_HEAT_MARKED = true;
           mark("first-heat");
         }
       },
+      setLivePayload: function(payload) {
+        window.__CR_LIVE_PAYLOAD = payload || window.__CR_LIVE_PAYLOAD;
+        applyLiveSheet(false);
+      },
       setLabels: function(fc) { setFc(SOURCE_IDS.labels, fc); },
       setStreetTiles: function(on, instant) {
-        streetWanted = !!on;
-        applyStreet(!!on, !!instant);
+        if (instant && !on) {
+          applySheet("macro", false, true);
+          return;
+        }
         if (on) prefetch();
       },
       setUser: function(lat, lng) {
@@ -586,8 +632,7 @@ html, body, #map {
         beginFlight();
         var national = !fitCoords && view && view.longitudeDelta > 15;
         if (national) {
-          streetWanted = false;
-          applyStreet(false, true);
+          applySheet("macro", false, true);
           map.__crPlaced = false;
           applyJapanFill();
           inFlight = false;

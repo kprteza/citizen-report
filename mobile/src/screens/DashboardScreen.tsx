@@ -16,6 +16,7 @@ import { configuredMapEngine } from "../../../packages/map/src/mapEngine";
 import { useHeatOverlayTransition } from "../hooks/useHeatOverlayTransition";
 import { mapLog } from "../components/map/mapDebug";
 import type {
+  HeatBank,
   HeatCellView,
   MapFocusTarget,
   MapMarker,
@@ -698,6 +699,32 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
     return cells;
   }, [heatState, mapView, observedSince, displayHeatLayer, layer, scopeReports, muniTick]);
 
+  const heatBank = useMemo((): HeatBank => {
+    const filteredReports =
+      layer === "all" ? scopeReports : scopeReports.filter((r) => r.issueType === layer);
+    const scopeStamp = `${layer}:${observedSince ?? "all"}`;
+    const reportsForHeat = loadedScopeKeyRef.current === scopeStamp ? filteredReports : [];
+    const make = (heatLayer: HeatCellLayer): HeatCellView[] => {
+      const cacheKey = heatQueryKey(layer, heatLayer, observedSince);
+      const countsLoaded = Boolean(
+        heatCacheRef.current.has(cacheKey) ||
+          (heatState.ready && heatState.layer === heatLayer && heatState.key === cacheKey),
+      );
+      const aggregates = resolveHeatAggregatesForLayer(heatLayer, heatState, {
+        cacheKey,
+        cache: heatCacheRef.current,
+        reports: reportsForHeat,
+        view: JAPAN_NATIONAL,
+      });
+      return heatCellsFromAggregates(aggregates, JAPAN_NATIONAL, heatLayer, countsLoaded);
+    };
+    return {
+      macro: make("macro"),
+      prefecture: make("prefecture"),
+      municipality: heatCellsImmediate.filter((cell) => cell.layer === "municipality"),
+    };
+  }, [heatState, observedSince, layer, scopeReports, muniTick, heatCellsImmediate]);
+
   const heatOverlay = useHeatOverlayTransition(displayHeatLayer, heatCellsImmediate);
   heatGestureHandlerRef.current = heatOverlay.onMapGestureChange;
 
@@ -830,6 +857,7 @@ export function DashboardScreen({ deviceId, regions, adsHidden }: Props) {
           focusTarget={focusTarget}
           markers={markers}
           heatCells={mapHeatCells}
+          heatBank={heatBank}
           heatFillReveal={heatFillReveal}
           heatTier={mapHeatTier}
           heatCrossfade={heatOverlay.crossfade}

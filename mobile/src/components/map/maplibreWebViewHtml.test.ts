@@ -65,6 +65,14 @@ test("compiled WebView HTML embeds compact land, skips attribution, and stays un
   assert.doesNotMatch(MAPLIBRE_HTML, /planet\/\{z\}\/\{x\}\/\{y\}\.pbf/);
   assert.match(MAPLIBRE_HTML, /style\.load/);
   assert.doesNotMatch(MAPLIBRE_HTML, /fetch\(String\(url\)\)/);
+  assert.match(MAPLIBRE_HTML, /map\.on\("zoom"/);
+  assert.match(MAPLIBRE_HTML, /requestAnimationFrame/);
+  assert.match(MAPLIBRE_HTML, /__CR_EVAL_SHEET/);
+  assert.match(MAPLIBRE_HTML, /setLivePayload/);
+  assert.match(MAPLIBRE_HTML, /heatMacro/);
+  assert.match(MAPLIBRE_HTML, /heatPrefecture/);
+  assert.doesNotMatch(MAPLIBRE_HTML, /"visibility"\s*:\s*"none"/);
+  assert.doesNotMatch(src, /visibility:\s*['"]none['"]/);
 });
 
 test("payloadChunks stay under the Android Binder limit", () => {

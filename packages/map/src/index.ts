@@ -197,6 +197,7 @@ export {
   japanLngLatMaxBoundsForSize,
   minZoomForSize,
   nationalCamera,
+  sheetPaintOps,
   streetHeatPaintOps,
   viewFromBounds,
 } from "./maplibreStyle";
@@ -217,4 +218,9 @@ export {
   japanLandCompactSource,
 } from "./japanLandCompact";
 export { reportDotsFromMarkers } from "./municipalityDots";
+export {
+  buildLiveTierPayload,
+  evaluateSheetFromPayload,
+  liveHeatSheet,
+} from "./liveTierStandalone";
 export { idsAreSuperset, reportsAreSuperset } from "./timeFilterSuperset";

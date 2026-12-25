@@ -29,6 +29,13 @@ export interface HeatCellView {
   color: string;
 }
 
+/** Nationwide heat polygons for every zoom tier, kept in the MapLibre GPU. */
+export interface HeatBank {
+  macro: HeatCellView[];
+  prefecture: HeatCellView[];
+  municipality: HeatCellView[];
+}
+
 export interface MapFocusTarget {
   view: MapRegionView;
   /** Monotonic key so repeated taps on the same target still animate. */
@@ -51,6 +58,8 @@ export interface ReportMapProps {
   focusTarget?: MapFocusTarget | null;
   markers: MapMarker[];
   heatCells?: HeatCellView[];
+  /** Cached region + prefecture + municipality fills. MapLibre fades these on zoom. */
+  heatBank?: HeatBank;
   /** 0–1 fade of heat fills after nationwide counts arrive. 1 if cached. */
   heatFillReveal?: number;
   /** When set, drives heat geometry/strokes instead of inferring from {@link heatCells}. */
